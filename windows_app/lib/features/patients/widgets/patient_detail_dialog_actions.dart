@@ -9,7 +9,7 @@ import '../../../models/patient_medical_record.dart';
 import '../../../providers/medical_record_provider.dart';
 import '../../../widgets/success_toast.dart';
 import '../../../features/financial/widgets/financial_record_edit_dialog.dart'
-    show FinancialRecordEditDialog;
+    show showFinancialRecordEditDialog;
 import '../../../utils/log_manager.dart';
 
 /// 患者详情页弹窗打开流程收口
@@ -28,13 +28,10 @@ class PatientDetailDialogActions {
     required FinancialRecord record,
   }) async {
     try {
-      final result = await showDialog<bool>(
+      final result = await showFinancialRecordEditDialog(
         context: context,
-        barrierDismissible: false,
-        builder: (context) => FinancialRecordEditDialog(
-          patient: patient,
-          record: record,
-        ),
+        patient: patient,
+        record: record,
       );
 
       return result ?? false;

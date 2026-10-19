@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-
 import '../../../theme/theme_context_extensions.dart';
 import '../../../widgets/mysql_connection_warning.dart';
 import '../../../widgets/pagination_control.dart';

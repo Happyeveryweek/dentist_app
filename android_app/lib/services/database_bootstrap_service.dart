@@ -1,3 +1,4 @@
+import 'data_sync/sync_session_factory.dart';
 import 'dart:io';
 
 import '../models/database_config.dart';
@@ -42,6 +43,11 @@ class DatabaseBootstrapService {
 
     AppLogger.info('开始加载数据库配置...');
     final dbConfig = await DatabaseConfig.loadConfig();
+    final standalone = SyncSessionFactory.standaloneSqlitePath;
+    if (standalone != null) {
+      dbConfig.dbType = 'sqlite';
+      dbConfig.sqlite.path = standalone;
+    }
 
     var dbType = dbConfig.dbType;
     var dbPath = '';

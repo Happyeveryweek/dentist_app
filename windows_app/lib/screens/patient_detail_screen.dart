@@ -55,6 +55,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
   // 标记数据是否已更改，用于通知父页面是否需要刷新
   bool _dataChanged = false;
   bool _dataLoaded = false;
+  PatientProvider? _patientProvider;
   // 患者数据同步状态
   PatientSyncStatus _syncStatus = PatientSyncStatus.checking;
   bool _isSyncing = false;
@@ -70,14 +71,32 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final provider = context.read<PatientProvider>();
+    if (!identical(_patientProvider, provider)) {
+      _patientProvider?.removeListener(_adoptMappedPatientId);
+      _patientProvider = provider;
+      provider.addListener(_adoptMappedPatientId);
+    }
+    final patientId = widget.patient.id;
+    if (patientId != null) provider.noteOpenDetail(patientId);
     if (!_dataLoaded) {
       _loadPatientData();
       _dataLoaded = true;
     }
   }
 
+  void _adoptMappedPatientId() {
+    final provider = _patientProvider;
+    final currentId = _patient?.id ?? widget.patient.id;
+    if (provider == null || currentId == null || !mounted) return;
+    final resolved = provider.resolveDisplayedPatientId(currentId);
+    if (resolved == currentId) return;
+    _loadPatientData(showLoading: false);
+  }
+
   @override
   void dispose() {
+    _patientProvider?.removeListener(_adoptMappedPatientId);
     _tabController.dispose();
     _dentalScrollController.dispose(); // 释放牙齿状况滚动控制器
     super.dispose();
@@ -1243,10 +1262,10 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
     if (!mounted) return;
 
     // 实现添加收费记录功能
-    await showDialog<bool>(
+    await showFinancialFormDialog(
       context: context,
       barrierDismissible: false,
-      builder: (context) => FinancialFormDialog(
+      dialog: FinancialFormDialog(
         contextPatient: financialContextPatient,
         onResult: (success) {
           if (success) {
@@ -1416,9 +1435,8 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
     }
 
     try {
-      final result = await showDialog<PatientMedicalRecord>(
+      final result = await showMedicalRecordFormDialog(
         context: context,
-        barrierDismissible: false,
         builder: (context) => MedicalRecordFormDialog(
           patient: patient,
           onSave: (record) async {
@@ -1512,9 +1530,8 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
     }
 
     try {
-      final result = await showDialog<PatientMedicalRecord>(
+      final result = await showMedicalRecordFormDialog(
         context: context,
-        barrierDismissible: false,
         builder: (context) => MedicalRecordFormDialog(
           patient: patient,
           medicalRecord: record,

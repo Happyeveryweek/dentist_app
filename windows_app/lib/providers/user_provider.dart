@@ -1,3 +1,5 @@
+import '../services/data_sync/replica_provider_mixin.dart';
+import '../services/data_sync/replica_data_sources.dart';
 import 'package:flutter/material.dart';
 import 'package:mysql1/mysql1.dart';
 
@@ -14,7 +16,15 @@ import '../utils/log_manager.dart';
 
 /// 用户管理提供者
 /// 负责处理所有与用户相关的数据库操作
-class UserProvider extends ChangeNotifier {
+class UserProvider extends ChangeNotifier with ReplicaProviderMixin {
+  @override
+  void invalidateReplicaCaches() {
+    _cacheHelper.clearCache();
+    _cacheHelper.clearPermissionsCache();
+    _permissionService = null;
+    _usersNeedRefresh = true;
+  }
+
   final PasswordService _passwordService = PasswordService();
   final UserAuthenticationService _authenticationService =
       UserAuthenticationService();
@@ -54,6 +64,7 @@ class UserProvider extends ChangeNotifier {
 
   // Getters
   bool get initialized =>
+      protocolSession?.readyForRead == true ||
       _dataSourceInitializerGetter.database != null ||
       _dataSourceInitializerGetter.mysqlConnection != null;
   String get dataSourceType =>
@@ -69,6 +80,8 @@ class UserProvider extends ChangeNotifier {
 
   // 获取当前数据源（必须可用，否则抛出异常）
   UserDataSource get _currentDataSource {
+    final session = protocolSession;
+    if (session != null) return ReplicaUserDataSource(session);
     return _dataSourceInitializerGetter.currentDataSource;
   }
 
@@ -121,6 +134,7 @@ class UserProvider extends ChangeNotifier {
     Map<String, String>? moduleDataSources,
     String? dataSourceMode,
   }) async {
+    if (protocolSession != null) { return; }
     try {
       await _dataSourceInitializerGetter.initializeFromDatabase(
         dbProvider,
@@ -159,6 +173,7 @@ class UserProvider extends ChangeNotifier {
 
   // 获取所有用户（使用缓存机制和数据源架构）
   Future<List<User>> getAllUsers({bool forceRefresh = false}) async {
+    protocolSession;
     try {
       // 如果强制刷新或缓存无效，从数据源获取数据
       if (forceRefresh || !_cacheHelper.isCacheValid()) {
@@ -273,7 +288,8 @@ class UserProvider extends ChangeNotifier {
       );
 
       // 调用新的数据源方法
-      await createUser(user);
+      final id = await createUser(user);
+      if (id == 0) throw StateError(lastError ?? '创建用户失败');
     } catch (e) {
       LogManager.e('UserProvider', '添加用户时出错', error: e);
       rethrow;
@@ -313,7 +329,8 @@ class UserProvider extends ChangeNotifier {
       );
 
       // 调用新的数据源方法
-      await updateUserData(updatedUser);
+      final saved = await updateUserData(updatedUser);
+      if (!saved) throw StateError(lastError ?? '更新用户失败');
     } catch (e) {
       LogManager.e('UserProvider', '更新用户信息时出错', error: e);
       rethrow;
@@ -376,6 +393,9 @@ class UserProvider extends ChangeNotifier {
       dataSource: _currentDataSource,
       username: username,
       password: password,
+      upgradeMode: protocolSession != null || dataSourceType == 'mysql'
+          ? PasswordUpgradeMode.deferToSyncCommand
+          : PasswordUpgradeMode.legacyStandalone,
     );
     if (user != null) {
       setCurrentUser(user);
@@ -467,7 +487,7 @@ class UserProvider extends ChangeNotifier {
   Future<int> createUser(User user) async {
     try {
       final id = await _currentDataSource.createUser(user);
-      if (id > 0) {
+      if (id > 0 || (id < 0 && boundReplicaSession != null)) {
         clearCache(); // 清除缓存
 
         // 如果当前使用的是SQLite数据源，需要同步到MySQL

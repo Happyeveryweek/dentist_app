@@ -17,6 +17,7 @@ import 'package:path/path.dart' as path;
 import 'package:permission_handler/permission_handler.dart';
 import 'package:dentist_app/widgets/confirm_dialogs.dart';
 import '../utils/snackbar_util.dart';
+import '../services/data_sync/sync_runtime.dart';
 import '../features/settings/widgets/database_source_section.dart';
 import '../features/settings/widgets/sync_config_section.dart';
 import '../features/settings/widgets/system_settings_section.dart';
@@ -660,6 +661,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         listen: false,
       );
 
+      await SyncRuntime.instance.releaseSession();
       userProvider.logout();
       await patientProvider.forceRefreshPatients();
       appointmentsProvider.clearCache();

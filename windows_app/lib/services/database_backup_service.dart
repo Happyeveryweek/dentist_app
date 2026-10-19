@@ -1,4 +1,9 @@
+import 'data_sync/sync_runtime.dart';
+import 'data_sync/patient_sync_session.dart';
+import 'data_sync/replica_backup_service.dart';
+import 'data_sync/sync_protocol.dart';
 import 'dart:io';
+import 'data_sync/restore_guard.dart';
 import 'dart:convert';
 import 'dart:async';
 import 'package:crypto/crypto.dart';
@@ -30,6 +35,33 @@ class DatabaseBackupService {
   });
 
   bool get _isSqliteDataSource => dataSourceType.isSqliteDataSource;
+
+  void _requireRestorePlan(String path, {required BackupKind assumedKind}) {
+    final decision = RestoreGuard().evaluate(
+      backup: BackupDescriptor(
+        kind: assumedKind,
+        manifestId:
+            assumedKind == BackupKind.legacyBusiness ? 'legacy_business' : null,
+        databaseUuid: null,
+        deviceId: null,
+        hashMatches: true,
+        hasProtocolTables: false,
+      ),
+      plan: RestorePlan(
+        confirmed: false,
+        targetKind: dataSourceType.isMySqlDataSource
+            ? BackupKind.mysqlPrimary
+            : BackupKind.standaloneSqlite,
+        targetUuid: null,
+        targetDeviceId: null,
+        activeTasks: 0,
+        unfinishedRepair: false,
+      ),
+    );
+    if (!decision.allowWrite) {
+      throw StateError('恢复被拒绝：$path ${decision.reason}');
+    }
+  }
 
   /// 统一备份接口
   Future<String> backupDatabase({
@@ -112,6 +144,13 @@ class DatabaseBackupService {
 
   /// SQLite 数据库备份方法 - 使用文件复制
   Future<String> backupSQLiteDatabase({String? backupPath}) async {
+    final session = SyncRuntime.instance.session;
+    if (session is PatientSyncSession) {
+      if (backupPath == null || backupPath.isEmpty) {
+        throw SyncProtocolException('validation', '请设置备份目录');
+      }
+      return ReplicaBackupService().backup(session, backupPath);
+    }
     try {
       // 确保数据库连接已初始化
       final db = sqliteDatabase;
@@ -469,6 +508,7 @@ class DatabaseBackupService {
       }
 
       if (dataSourceType.isMySqlDataSource) {
+        _requireRestorePlan(filePath, assumedKind: BackupKind.mysqlPrimary);
         await restoreFromMySQLDump(filePath);
       } else {
         // 检查文件扩展名
@@ -491,6 +531,23 @@ class DatabaseBackupService {
     String backupFilePath, {
     String? targetDatabasePath,
   }) async {
+    if (SyncRuntime.instance.session != null ||
+        SyncRuntime.instance.requiresConfiguredSession) {
+      throw SyncProtocolException(
+          'not_ready', 'MySQL 副本必须通过同步维护中的完整副本恢复，不能使用旧文件覆盖');
+    }
+    sqfliteFfiInit();
+    final source = await databaseFactoryFfi.openDatabase(backupFilePath,
+        options: OpenDatabaseOptions(readOnly: true, singleInstance: false));
+    try {
+      final protocol = await source.rawQuery(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'app_local_outbox'");
+      if (protocol.isNotEmpty) {
+        throw SyncProtocolException('identity_mismatch', '副本备份不能恢复成独立业务库');
+      }
+    } finally {
+      await source.close();
+    }
     try {
       if (!_isSqliteDataSource) {
         throw Exception('当前数据源不是 SQLite，不能执行 SQLite 文件恢复');
@@ -599,6 +656,10 @@ class DatabaseBackupService {
   /// 从备份文件恢复数据库（JSON 格式）
   Future<void> restoreFromBackup(String backupFilePath) async {
     try {
+      _requireRestorePlan(
+        backupFilePath,
+        assumedKind: BackupKind.legacyBusiness,
+      );
       final backupFile = File(backupFilePath);
       if (!await backupFile.exists()) {
         throw Exception('备份文件不存在');
@@ -690,6 +751,7 @@ class DatabaseBackupService {
     String dumpFilePath, {
     Function(String)? onLogOperation,
   }) async {
+    _requireRestorePlan(dumpFilePath, assumedKind: BackupKind.mysqlPrimary);
     final mysqlConnection = this.mysqlConnection;
     if (!dataSourceType.isMySqlDataSource || mysqlConnection == null) {
       throw Exception('当前数据源不是 MySQL 或连接未建立');

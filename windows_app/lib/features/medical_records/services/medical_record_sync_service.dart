@@ -1,3 +1,4 @@
+import '../../../services/data_sync/sync_runtime.dart';
 import 'package:mysql1/mysql1.dart';
 import '../../patients/services/patient_sync_log_helper.dart';
 import '../../../models/patient_sync_log.dart';
@@ -16,7 +17,9 @@ class MedicalRecordSyncService {
   });
 
   /// 判断是否需要同步（当前使用 SQLite 数据源时需要同步到 MySQL）
-  bool get needsSync => getEffectiveDataSourceType().isSqliteDataSource;
+  bool get needsSync =>
+      SyncRuntime.instance.session == null &&
+      getEffectiveDataSourceType().isSqliteDataSource;
 
   /// 尝试将SQLite中的病历记录同步到MySQL（非阻塞操作）
   Future<void> syncMedicalRecordToMySQL(
@@ -335,24 +338,7 @@ class MedicalRecordSyncService {
     required int patientId,
     required Set<int> localIds,
   }) async {
-    final conn = getSyncMysqlConnection();
-    if (conn == null) return false;
-    try {
-      final rows = await conn.query(
-        'SELECT id FROM patient_medical_records WHERE patient_id = ?',
-        [patientId],
-      );
-      for (final row in rows) {
-        final recordId = _intValue(row['id']);
-        if (recordId == null || localIds.contains(recordId)) continue;
-        final deleted = await deleteMedicalRecordFromMySQL(recordId);
-        if (!deleted) return false;
-      }
-      return true;
-    } catch (e) {
-      LogManager.e('MedicalRecordSyncService', '删除 MySQL 中多余病历失败', error: e);
-      return false;
-    }
+    throw StateError('delete_missing_locally_retired');
   }
 
   /// 对比该患者 SQLite 与 MySQL 病历是否一致，包括本地已删除的记录。

@@ -1,3 +1,7 @@
+import '../services/data_sync/patient_sync_session.dart';
+import '../services/data_sync/sync_protocol.dart';
+import '../services/data_sync/replica_data_sources.dart';
+import '../services/data_sync/replica_provider_mixin.dart';
 import 'package:flutter/foundation.dart';
 import 'package:dentist_app/models/purchase_item.dart';
 import 'package:dentist_app/models/purchase_record.dart';
@@ -16,7 +20,12 @@ import 'package:mysql1/mysql1.dart';
 import 'dart:async';
 import '../utils/app_logger.dart';
 
-class PurchaseProvider extends ChangeNotifier {
+class PurchaseProvider extends ChangeNotifier with ReplicaProviderMixin {
+  @override
+  void invalidateReplicaCaches() {
+    _cacheService?.clearCache();
+  }
+
   // 数据库连接
   Database? _database;
   MySqlConnection? _mysqlConnection;
@@ -105,6 +114,8 @@ class PurchaseProvider extends ChangeNotifier {
 
   // 获取当前数据源（必须可用，否则抛出异常）
   PurchaseDataSource get _currentDataSource {
+    final session = protocolSession;
+    if (session != null) return ReplicaPurchaseDataSource(session);
     if (_dataSourceType == 'mysql') {
       final dataSource = _mysqlDataSource;
       if (dataSource == null) {
@@ -145,6 +156,7 @@ class PurchaseProvider extends ChangeNotifier {
 
   // 从DatabaseProvider获取数据库连接（保持向后兼容）
   Future<void> initializeFromDatabase(dynamic dbProvider) async {
+    if (protocolSession != null) _isInitializedFlag = false;
     if (_isInitializedFlag && _hasActiveDataSource) return;
 
     final existingFuture = _initializationFuture;
@@ -377,15 +389,56 @@ class PurchaseProvider extends ChangeNotifier {
     }
   }
 
+  Future<int> savePurchaseAggregate(
+    PurchaseRecord record,
+    List<PurchaseItem> items,
+  ) async {
+    final session = protocolSession;
+    if (session == null) throw StateError('主库会话未绑定');
+    final old =
+        record.id == null
+            ? <PurchaseItem>[]
+            : await getPurchaseItemsByRecordId(record.id as int);
+    final kept = items.map((i) => i.id).toSet();
+    final id = await session.saveAggregate(
+      type: CommandType.purchaseSave,
+      id: record.id,
+      fields: replicaFields(session, 'purchase_records', record.toMap()),
+      children: [
+        for (final item in items)
+          AggregateChildInput(
+            table: 'purchase_items',
+            id: item.id,
+            mutation:
+                item.id == null ? MutationKind.create : MutationKind.update,
+            fields: replicaFields(session, 'purchase_items', item.toMap())
+              ..remove('purchase_record_id'),
+          ),
+        for (final item in old)
+          if (item.id != null && !kept.contains(item.id))
+            AggregateChildInput(
+              table: 'purchase_items',
+              id: item.id,
+              mutation: MutationKind.delete,
+            ),
+      ],
+    );
+    clearCache();
+    markPurchasesNeedRefresh();
+    return id;
+  }
+
   // 添加采购记录
   Future<int> addPurchaseRecord(PurchaseRecord record) async {
-    if (!(_permissionService?.hasAccess() ?? false)) return -1;
+    if (!(_permissionService?.hasAccess() ?? false)) {
+      return replicaFailureId('权限不足或数据库未初始化');
+    }
     if (!initialized) {
       throw Exception('数据库未初始化');
     }
 
     final wrapper = _dbWrapper;
-    if (wrapper == null) return -1;
+    if (wrapper == null) return replicaFailureId('权限不足或数据库未初始化');
 
     return await wrapper.wrapOperation('addPurchaseRecord', () async {
       try {
@@ -393,7 +446,7 @@ class PurchaseProvider extends ChangeNotifier {
         final id = await _currentDataSource.createPurchase(record);
         AppLogger.info('✅ 数据源模式添加成功，ID: $id');
 
-        if (id > 0) {
+        if (id > 0 || (id < 0 && boundReplicaSession != null)) {
           // 清除缓存并标记需要刷新
           clearCache();
           markPurchasesNeedRefresh();
@@ -521,7 +574,7 @@ class PurchaseProvider extends ChangeNotifier {
         // 使用数据源模式（统一接口）
         final id = await _currentDataSource.createPurchaseItemWithTotals(item);
 
-        if (id > 0) {
+        if (id > 0 || (id < 0 && boundReplicaSession != null)) {
           _cacheService?.clearCache();
           markPurchasesNeedRefresh();
         }

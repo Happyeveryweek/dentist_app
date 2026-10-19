@@ -1,3 +1,4 @@
+import '../../../services/data_sync/replica_form_mixin.dart';
 import 'package:flutter/material.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
 import '../../../models/medical_template.dart';
@@ -23,7 +24,8 @@ class MedicalTemplateEditDialog extends StatefulWidget {
       _MedicalTemplateEditDialogState();
 }
 
-class _MedicalTemplateEditDialogState extends State<MedicalTemplateEditDialog> {
+class _MedicalTemplateEditDialogState extends State<MedicalTemplateEditDialog>
+    with ReplicaFormMixin<MedicalTemplateEditDialog> {
   final _formKey = GlobalKey<FormState>();
   final _titleController = TextEditingController();
   final _contentController = TextEditingController();
@@ -33,6 +35,7 @@ class _MedicalTemplateEditDialogState extends State<MedicalTemplateEditDialog> {
   @override
   void initState() {
     super.initState();
+    initializeReplicaEdit();
     _initializeForm();
   }
 
@@ -385,7 +388,9 @@ class _MedicalTemplateEditDialogState extends State<MedicalTemplateEditDialog> {
     );
   }
 
-  Future<void> _saveTemplate() async {
+  Future<void> _saveTemplate() => runReplicaEdit(_persistReplicaForm);
+
+  Future<void> _persistReplicaForm() async {
     if (_formKey.currentState?.validate() != true) {
       return;
     }
@@ -401,6 +406,7 @@ class _MedicalTemplateEditDialogState extends State<MedicalTemplateEditDialog> {
         title: _titleController.text.trim(),
         content: _contentController.text.trim(),
         type: widget.templateType,
+        createdAt: widget.template?.createdAt,
         sortOrder: widget.template?.sortOrder ?? 999, // 新模板放在最后
       );
 

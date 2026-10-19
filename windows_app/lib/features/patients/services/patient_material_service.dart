@@ -119,33 +119,24 @@ class PatientMaterialService {
     if (!syncService.needsSync) return true;
     try {
       final materials = await getPatientMaterials(patientId);
-      final localMaterialIds = <int>{};
-      final localImageIdsByMaterial = <int, Set<int>>{};
       for (final material in materials) {
         final materialId = material.id;
         if (materialId == null) continue;
-        localMaterialIds.add(materialId);
         final materialSynced =
             await syncService.upsertPatientMaterial(material, materialId);
         if (!materialSynced) return false;
 
         final images = await getMaterialImages(materialId);
-        final localImageIds = <int>{};
         for (final image in images) {
           final imageId = image.id;
           if (imageId == null) continue;
-          localImageIds.add(imageId);
           final imageSynced =
               await syncService.upsertMaterialImage(image, imageId);
           if (!imageSynced) return false;
         }
-        localImageIdsByMaterial[materialId] = localImageIds;
       }
-      return syncService.deleteMaterialsMissingLocally(
-        patientId: patientId,
-        localMaterialIds: localMaterialIds,
-        localImageIdsByMaterial: localImageIdsByMaterial,
-      );
+      // 本地缺失不再删除远端。补写只保留显式 upsert。
+      return true;
     } catch (e) {
       LogManager.e('PatientMaterialService', '手动同步患者材料失败', error: e);
       return false;

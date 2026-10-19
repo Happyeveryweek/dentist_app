@@ -44,7 +44,11 @@ class FinancialItem {
       processingFee: p.doubleValue('processing_fee'),
       quantity: p.integer('quantity'),
       totalPrice: p.doubleValue('total_price'),
-      chargeDate: p.dateTime('charge_date'), // 新增：收费日期
+      chargeDate: p.required('charge_date', (value) {
+        if (value is String && RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value)) return DateTime.parse(value);
+        if (value is DateTime) return value;
+        return DateTimeFormatter.fromDbString(value.toString());
+      }), // 新增：收费日期
       createdAt: p.dateTime('created_at'), // 新增：创建时间
       updatedAt: p.dateTime('updated_at'), // 新增：更新时间
     );

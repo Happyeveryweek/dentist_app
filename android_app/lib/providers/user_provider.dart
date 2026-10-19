@@ -1,3 +1,5 @@
+import '../services/data_sync/replica_data_sources.dart';
+import '../services/data_sync/replica_provider_mixin.dart';
 import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:mysql1/mysql1.dart';
@@ -21,7 +23,12 @@ import '../features/users/services/user_permission_service.dart';
 import '../features/users/services/user_current_permission_service.dart';
 import '../utils/app_logger.dart';
 
-class UserProvider extends ChangeNotifier {
+class UserProvider extends ChangeNotifier with ReplicaProviderMixin {
+  @override
+  void invalidateReplicaCaches() {
+    _cacheService.clearCache();
+  }
+
   // 数据库连接
   Database? _database;
   MySqlConnection? _mysqlConnection;
@@ -104,6 +111,8 @@ class UserProvider extends ChangeNotifier {
 
   // 获取当前数据源（必须可用，否则抛出异常）
   UserDataSource get _currentDataSource {
+    final session = protocolSession;
+    if (session != null) return ReplicaUserDataSource(session);
     if (_dataSourceType == 'mysql') {
       final dataSource = _mysqlDataSource;
       if (dataSource == null) {
@@ -251,6 +260,17 @@ class UserProvider extends ChangeNotifier {
 
   // 从DatabaseProvider获取数据库连接（保持向后兼容）
   Future<void> initializeFromDatabase(dynamic dbProvider) async {
+    final replica = protocolSession;
+    if (replica != null) {
+      _databaseProvider = dbProvider;
+      _database = replica.cache;
+      _mysqlConnection = null;
+      _dataSourceType = 'sqlite';
+      _isInitializedFlag = replica.readyForRead;
+      _dbWrapper = DatabaseOperationWrapper(dbProvider);
+      setSqliteDataSource(replica.cache);
+      return;
+    }
     final targetDataSourceType = dbProvider.dbType as String;
     if (_isInitializedFlag && _dataSourceType == targetDataSourceType) return;
 
@@ -389,6 +409,7 @@ class UserProvider extends ChangeNotifier {
         sqliteDataSource,
         username,
         password,
+        upgradeMode: PasswordUpgradeMode.deferToSyncCommand,
       );
       if (user != null) {
         _sqliteDataSource = sqliteDataSource;

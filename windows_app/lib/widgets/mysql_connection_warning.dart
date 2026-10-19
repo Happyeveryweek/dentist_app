@@ -9,14 +9,14 @@ import '../providers/appointment_provider.dart';
 import '../providers/patient_provider.dart';
 import '../providers/medical_record_provider.dart';
 import '../providers/settings_provider.dart';
+import '../services/data_sync/sync_runtime.dart';
+import '../services/data_sync/sync_session_factory.dart';
 
 /// MySQL 连接失败警告提示框
 /// 用于在 MySQL 依赖的模块中显示统一的连接失败提示
 /// 只在 MySQL 连接失败并降级到 SQLite 时显示，主动选择 SQLite 时不显示
 ///
-/// 支持模块化数据源配置：
-/// - 只有当前模块配置为MySQL且连接失败时才显示警告
-/// - 其他模块的MySQL连接失败不会影响当前模块
+/// 新版会话由全局 SyncStatusBanner 报告真实状态，本组件仅处理旧全局连接。
 class MySQLConnectionWarning extends StatelessWidget {
   /// 模块名称（中文）
   final String moduleName;
@@ -43,6 +43,11 @@ class MySQLConnectionWarning extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (SyncRuntime.instance.session != null ||
+        SyncRuntime.instance.requiresConfiguredSession ||
+        SyncSessionFactory.standaloneSqlitePath != null) {
+      return const SizedBox.shrink();
+    }
     final tokens = context.tokens;
     // 获取模块标识
     final key = moduleKey ?? _moduleKeyMap[moduleName];
@@ -67,48 +72,41 @@ class MySQLConnectionWarning extends StatelessWidget {
         case 'materials':
           final provider =
               Provider.of<MaterialProvider>(context, listen: false);
-          configuredDataSource =
-              _getModuleConfiguredDataSource(settingsProvider, 'materials');
+          configuredDataSource = settingsProvider.dataSourceType;
           actualDataSource = provider.dataSourceType;
           break;
         case 'purchase':
           final provider =
               Provider.of<PurchaseProvider>(context, listen: false);
-          configuredDataSource =
-              _getModuleConfiguredDataSource(settingsProvider, 'purchase');
+          configuredDataSource = settingsProvider.dataSourceType;
           actualDataSource = provider.dataSourceType;
           break;
         case 'financial':
           final provider =
               Provider.of<FinancialProvider>(context, listen: false);
-          configuredDataSource =
-              _getModuleConfiguredDataSource(settingsProvider, 'financial');
+          configuredDataSource = settingsProvider.dataSourceType;
           actualDataSource = provider.dataSourceType;
           break;
         case 'users':
           final provider = Provider.of<UserProvider>(context, listen: false);
-          configuredDataSource =
-              _getModuleConfiguredDataSource(settingsProvider, 'users');
+          configuredDataSource = settingsProvider.dataSourceType;
           actualDataSource = provider.dataSourceType;
           break;
         case 'appointments':
           final provider =
               Provider.of<AppointmentProvider>(context, listen: false);
-          configuredDataSource =
-              _getModuleConfiguredDataSource(settingsProvider, 'appointments');
+          configuredDataSource = settingsProvider.dataSourceType;
           actualDataSource = provider.dataSourceType;
           break;
         case 'patients':
           final provider = Provider.of<PatientProvider>(context, listen: false);
-          configuredDataSource =
-              _getModuleConfiguredDataSource(settingsProvider, 'patients');
+          configuredDataSource = settingsProvider.dataSourceType;
           actualDataSource = provider.dataSourceType;
           break;
         case 'medical':
           final provider =
               Provider.of<MedicalRecordProvider>(context, listen: false);
-          configuredDataSource = _getModuleConfiguredDataSource(
-              settingsProvider, 'patients'); // 病历管理跟随患者管理
+          configuredDataSource = settingsProvider.dataSourceType;
           actualDataSource = provider.dataSourceType;
           break;
       }
@@ -167,21 +165,5 @@ class MySQLConnectionWarning extends StatelessWidget {
         ],
       ),
     );
-  }
-
-  /// 获取模块配置的数据源类型
-  String _getModuleConfiguredDataSource(
-      SettingsProvider settingsProvider, String moduleKey) {
-    // 如果是模块化模式，检查模块配置
-    if (settingsProvider.dataSourceMode == 'modular') {
-      final moduleDataSources = settingsProvider.moduleDataSources;
-      final configured = moduleDataSources[moduleKey];
-      if (configured != null) {
-        return configured;
-      }
-    }
-
-    // 否则返回全局配置
-    return settingsProvider.dataSourceType;
   }
 }

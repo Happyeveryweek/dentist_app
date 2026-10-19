@@ -1117,9 +1117,9 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
   // 编辑收费记录明细项
   Future<void> _editFinancialItem(
       FinancialRecord record, FinancialItem item, Patient patient) async {
-    final result = await showDialog<bool>(
+    final result = await showFinancialFormDialog(
       context: context,
-      builder: (context) => FinancialFormDialog(
+      dialog: FinancialFormDialog(
         record: record,
         contextPatient: patient,
         item: item,
@@ -1303,9 +1303,9 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
   // 显示财务记录对话框
   Future<bool> _showFinancialRecordDialog(
       [FinancialRecord? record, Patient? contextPatient]) async {
-    final result = await showDialog<bool>(
+    final result = await showFinancialFormDialog(
       context: context,
-      builder: (context) => FinancialFormDialog(
+      dialog: FinancialFormDialog(
         record: record,
         contextPatient: contextPatient,
       ),
@@ -1319,13 +1319,10 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
       Patient patient, FinancialRecord record) async {
     try {
       // 显示完整的编辑对话框，包含收费信息列表和备注编辑
-      final result = await showDialog<bool>(
+      final result = await showFinancialRecordEditDialog(
         context: context,
-        barrierDismissible: false,
-        builder: (context) => FinancialRecordEditDialog(
-          patient: patient,
-          record: record,
-        ),
+        patient: patient,
+        record: record,
       );
 
       return result ?? false;

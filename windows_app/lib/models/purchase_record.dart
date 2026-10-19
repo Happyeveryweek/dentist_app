@@ -63,8 +63,10 @@ class PurchaseRecord {
         if (map['purchase_date'] is DateTime) {
           purchaseDate = map['purchase_date'];
         } else {
-          purchaseDate =
-              DateTimeFormatter.fromDbString(map['purchase_date'].toString());
+          final value = map['purchase_date'].toString();
+          purchaseDate = RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value)
+              ? DateFormat('yyyy-MM-dd').parseStrict(value)
+              : DateTimeFormatter.fromDbString(value);
         }
       } catch (e) {
         LogManager.e(

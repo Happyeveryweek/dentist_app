@@ -1,3 +1,4 @@
+import '../../../services/data_sync/replica_form_mixin.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'dart:io';
@@ -12,6 +13,7 @@ import '../../../utils/image_compressor.dart';
 import '../../../widgets/clickable.dart';
 import '../../../widgets/success_toast.dart';
 import '../../../utils/log_manager.dart';
+import '../../../services/data_sync/replica_data_sources.dart';
 
 /// 单组材料编辑器
 /// 用于添加新材料组或编辑现有材料组
@@ -33,7 +35,8 @@ class SingleMaterialEditor extends StatefulWidget {
   State<SingleMaterialEditor> createState() => _SingleMaterialEditorState();
 }
 
-class _SingleMaterialEditorState extends State<SingleMaterialEditor> {
+class _SingleMaterialEditorState extends State<SingleMaterialEditor>
+    with ReplicaFormMixin<SingleMaterialEditor> {
   final TextEditingController _descriptionController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
 
@@ -52,6 +55,11 @@ class _SingleMaterialEditorState extends State<SingleMaterialEditor> {
   @override
   void initState() {
     super.initState();
+    final initialReplicaRow = widget.material?.material;
+    initializeReplicaEdit(displayedRows: {
+      if (initialReplicaRow != null && initialReplicaRow.id != null)
+        'patient_materials:${initialReplicaRow.id}': initialReplicaRow.toMap(),
+    });
     _initializeData();
   }
 
@@ -123,7 +131,7 @@ class _SingleMaterialEditorState extends State<SingleMaterialEditor> {
 
   bool _isExistingImage(MaterialImage image) {
     final imageId = image.id;
-    return imageId != null && imageId > 0;
+    return imageId != null && imageId != 0;
   }
 
   bool _isPendingLocalImage(MaterialImage image) {
@@ -157,7 +165,7 @@ class _SingleMaterialEditorState extends State<SingleMaterialEditor> {
 
     setState(() {
       // 如果是现有图片（有ID），记录到删除列表
-      if (imageId != null && imageId > 0) {
+      if (imageId != null && imageId != 0) {
         _imagesToDelete.add(imageId);
       }
 
@@ -165,7 +173,9 @@ class _SingleMaterialEditorState extends State<SingleMaterialEditor> {
     });
   }
 
-  Future<void> _saveMaterial() async {
+  Future<void> _saveMaterial() => runReplicaEdit(_persistReplicaForm);
+
+  Future<void> _persistReplicaForm() async {
     final formState = _formKey.currentState;
     if (formState == null || !formState.validate()) {
       return;
@@ -212,8 +222,11 @@ class _SingleMaterialEditorState extends State<SingleMaterialEditor> {
       }
 
       // 保存材料描述
+      final aggregate = boundReplicaSession != null;
       PatientMaterial savedMaterial;
-      if (material.id == null) {
+      if (aggregate) {
+        savedMaterial = material;
+      } else if (material.id == null) {
         savedMaterial = await patientProvider.addPatientMaterial(material);
       } else {
         await patientProvider.updatePatientMaterial(material);
@@ -221,7 +234,7 @@ class _SingleMaterialEditorState extends State<SingleMaterialEditor> {
       }
 
       // 处理要删除的图片
-      for (int imageId in _imagesToDelete) {
+      for (int imageId in aggregate ? <int>[] : _imagesToDelete) {
         try {
           await patientProvider.deleteMaterialImage(imageId);
         } catch (e) {
@@ -231,7 +244,7 @@ class _SingleMaterialEditorState extends State<SingleMaterialEditor> {
 
       // 处理新添加的图片
       List<MaterialImage> finalImages = [];
-      final savedMaterialId = savedMaterial.id;
+      final savedMaterialId = savedMaterial.id ?? (aggregate ? 0 : null);
       if (savedMaterialId == null) {
         throw Exception('保存材料后ID为空');
       }
@@ -327,8 +340,9 @@ class _SingleMaterialEditorState extends State<SingleMaterialEditor> {
             hasThumbnail: true,
           );
 
-          final savedImage =
-              await patientProvider.addMaterialImage(materialImage);
+          final savedImage = aggregate
+              ? materialImage
+              : await patientProvider.addMaterialImage(materialImage);
           finalImages.add(savedImage);
           _showSaveProgress(
             current: index + 1,
@@ -359,6 +373,19 @@ class _SingleMaterialEditorState extends State<SingleMaterialEditor> {
             ),
           );
         }
+      }
+
+      if (aggregate) {
+        if (failedCount > 0) {
+          throw StateError('有 $failedCount 张图片处理失败，本次材料尚未保存，请重试');
+        }
+        savedMaterial = await patientProvider.savePatientMaterialAggregate(
+            material,
+            finalImages.where((image) => image.id == null).toList(),
+            _imagesToDelete);
+        final id = savedMaterial.id;
+        if (id == null) throw StateError('保存材料后 ID 为空');
+        finalImages = await patientProvider.getMaterialImages(id);
       }
 
       if (total > 0 && mounted) {

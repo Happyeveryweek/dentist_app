@@ -1,3 +1,5 @@
+import '../services/data_sync/replica_data_sources.dart';
+import '../services/data_sync/replica_provider_mixin.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import '../models/patient_medical_record.dart';
@@ -12,8 +14,30 @@ import 'package:mysql1/mysql1.dart';
 import '../utils/app_logger.dart';
 
 /// 病历管理提供者，专门处理病历相关的数据库操作
-/// Android端专注于查看和PDF导出功能，不包含编辑权限控制
-class MedicalRecordProvider extends ChangeNotifier {
+/// 病历读写通过当前数据源执行；绑定主库时由同步命令复核权限。
+class MedicalRecordProvider extends ChangeNotifier with ReplicaProviderMixin {
+  int replicaRevision = 0;
+  @override
+  void invalidateReplicaCaches() {
+    replicaRevision++;
+    _cachedTemplates = null;
+    _cachedRecordsByPatientId.clear();
+    _lastCacheTime = null;
+  }
+
+  Future<int> saveMedicalRecord(PatientMedicalRecord record) async {
+    final id = record.id;
+    final result =
+        id == null
+            ? await _currentDataSource.createMedicalRecord(record)
+            : (await _currentDataSource.updateMedicalRecord(record)
+                ? id
+                : throw StateError('病历保存失败'));
+    invalidateReplicaCaches();
+    _safeNotifyListeners();
+    return result;
+  }
+
   // 缓存数据
   List<MedicalRecordTemplate>? _cachedTemplates;
   final Map<int, _CachedPatientMedicalRecords> _cachedRecordsByPatientId = {};
@@ -82,6 +106,8 @@ class MedicalRecordProvider extends ChangeNotifier {
 
   // 获取当前数据源（必须可用，否则抛出异常）
   MedicalRecordDataSource get _currentDataSource {
+    final session = protocolSession;
+    if (session != null) return ReplicaMedicalRecordDataSource(session);
     if (_dataSourceType == 'mysql') {
       final dataSource = _mysqlDataSource;
       if (dataSource == null) {
@@ -114,6 +140,7 @@ class MedicalRecordProvider extends ChangeNotifier {
 
   // 统一的数据库初始化方法
   Future<void> initializeFromDatabase(dynamic dbProvider) async {
+    if (protocolSession != null) initialized = false;
     if (initialized) return;
 
     try {
@@ -342,6 +369,7 @@ class MedicalRecordProvider extends ChangeNotifier {
 
   // 初始化默认模板数据（如果数据库中没有模板数据）
   Future<void> initializeDefaultTemplates() async {
+    if (protocolSession != null) return;
     final wrapper = _dbWrapper;
     if (wrapper == null) return;
 

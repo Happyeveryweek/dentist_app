@@ -1,3 +1,4 @@
+import '../services/data_sync/replica_data_sources.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -225,6 +226,7 @@ class _FinancialDetailScreenState extends State<FinancialDetailScreen> {
 
   /// 更新财务记录的收费项数量和更新时间
   Future<void> _updateFinancialRecordAfterItemChange() async {
+    if (boundReplicaSession != null) return;
     try {
       final provider = Provider.of<FinancialProvider>(context, listen: false);
 

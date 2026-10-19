@@ -9,12 +9,14 @@ import '../utils/datetime_formatter.dart';
 import '../utils/log_manager.dart';
 
 class BackupLog {
+  final String? batchId, target, identity, trigger;
   final DateTime backupDate;
   final String backupPath;
   final bool success;
   final String? errorMessage;
 
   BackupLog({
+    this.batchId, this.target, this.identity, this.trigger,
     required this.backupDate,
     required this.backupPath,
     required this.success,
@@ -23,6 +25,7 @@ class BackupLog {
 
   Map<String, dynamic> toJson() {
     return {
+      'batchId': batchId, 'target': target, 'identity': identity, 'trigger': trigger,
       'backupDate': DateTimeFormatter.toDbString(backupDate),
       'backupPath': backupPath,
       'success': success,
@@ -32,6 +35,8 @@ class BackupLog {
 
   factory BackupLog.fromJson(Map<String, dynamic> json) {
     return BackupLog(
+      batchId: json['batchId'] as String?, target: json['target'] as String?,
+      identity: json['identity'] as String?, trigger: json['trigger'] as String?,
       backupDate: DateTimeFormatter.fromDbString(json['backupDate']),
       backupPath: json['backupPath'],
       success: json['success'],

@@ -6,6 +6,9 @@ import 'appointment_status.dart';
 
 class Appointment {
   final int? id;
+
+  /// Immutable revision carried by a cached form; never written as a business column.
+  final int? syncRevision;
   final int? patientId;
   Patient? patient; // 不再为final，允许后续设置
   final DateTime appointmentDate;
@@ -19,6 +22,7 @@ class Appointment {
 
   Appointment({
     this.id,
+    this.syncRevision,
     required this.patientId,
     this.patient,
     required this.appointmentDate,
@@ -75,6 +79,7 @@ class Appointment {
   // 创建具有新属性的Appointment副本
   Appointment copyWith({
     int? id,
+    int? syncRevision,
     int? patientId,
     Patient? patient,
     DateTime? appointmentDate,
@@ -88,6 +93,7 @@ class Appointment {
   }) {
     return Appointment(
       id: id ?? this.id,
+      syncRevision: syncRevision ?? this.syncRevision,
       patientId: patientId ?? this.patientId,
       patient: patient ?? this.patient,
       appointmentDate: appointmentDate ?? this.appointmentDate,

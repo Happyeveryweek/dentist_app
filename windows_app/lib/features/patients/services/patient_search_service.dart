@@ -39,18 +39,41 @@ class PatientSearchService {
     final patients = await ds.searchPatients(
       hasAdvancedCriteria && normalizedQuery.isEmpty ? '' : normalizedQuery,
     );
+    return applyLoaded(
+      patients,
+      query: normalizedQuery,
+      sortField: sortField,
+      sortAscending: sortAscending,
+      startDate: startDate,
+      endDate: endDate,
+      dateFilterType: dateFilterType,
+      advancedCriteria: advancedCriteria,
+    );
+  }
 
+  /// 对已经读出的患者做搜索、日期和排序。绑定新协议时列表不再回旧数据源。
+  List<Patient> applyLoaded(
+    List<Patient> patients, {
+    required String query,
+    String? sortField,
+    bool sortAscending = false,
+    DateTime? startDate,
+    DateTime? endDate,
+    String dateFilterType = 'first_visit_date',
+    Map<String, String>? advancedCriteria,
+  }) {
+    final normalizedQuery = query.trim();
+    final hasAdvancedCriteria =
+        advancedCriteria != null && advancedCriteria.isNotEmpty;
     final filtered = patients.where((patient) {
       if (normalizedQuery.isNotEmpty &&
           !_matchesText(patient, normalizedQuery)) {
         return false;
       }
-
       if (hasAdvancedCriteria &&
           !_matchesAdvancedCriteria(patient, advancedCriteria)) {
         return false;
       }
-
       if (startDate != null && endDate != null) {
         final targetDate = _getDateForFilter(patient, dateFilterType);
         if (targetDate == null ||
@@ -59,16 +82,13 @@ class PatientSearchService {
           return false;
         }
       }
-
       return true;
     }).toList();
-
     _sortPatients(
       filtered,
       sortField: sortField,
       sortAscending: sortAscending,
     );
-
     return filtered;
   }
 

@@ -1,0 +1,1963 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:sqflite/sqflite.dart';
+
+import 'command_applier.dart';
+import 'replica_row_codec.dart';
+import 'local_outbox_store.dart';
+import 'mysql_command_executor.dart';
+import 'mysql_primary_store.dart';
+import 'primary_store.dart';
+import 'reconnecting_primary_store.dart';
+import 'sqlite_primary_store.dart';
+import 'sync_protocol.dart';
+import 'sync_runtime.dart';
+import 'sync_table_registry.dart';
+import 'local_command_transaction.dart';
+
+part 'aggregate_sync_session.dart';
+part 'sync_maintenance_session.dart';
+
+/// 已绑定缓存上的患者读写会话。
+/// 回执只记录终态，不推进 last_pulled_revision。游标只在增量收敛时更新。
+class PatientSyncSession implements SyncSession {
+  PatientSyncSession({
+    required this.store,
+    required this.cache,
+    required this.databaseUuid,
+    required this.deviceId,
+    required this.actorUserId,
+    required this.registry,
+    required this.reconnectSeconds,
+    this.offline = false,
+  });
+
+  final PrimaryStore store;
+  final Database cache;
+  @override
+  final String databaseUuid;
+  final String deviceId;
+  int actorUserId;
+  final SyncTableRegistry registry;
+  int reconnectSeconds;
+  bool _authenticationMismatch = false;
+  void changeReconnectInterval(int seconds) {
+    if (!reconnectIntervalSeconds.contains(seconds)) {
+      throw SyncProtocolException('validation', '非法重连周期');
+    }
+    reconnectSeconds = seconds;
+    final coordinator = SyncRuntime.instance.coordinator;
+    coordinator.reconnectSeconds = seconds;
+    if (offline) {
+      coordinator.reconnectProbe = probe;
+      coordinator.setReconnectInterval(seconds, persistedKnown: true);
+    }
+    _notifyStateChanged();
+  }
+
+  final Map<String, int> priorIds = <String, int>{};
+  final Map<int, int> baselines = <int, int>{};
+  late final MysqlCommandExecutor executor = MysqlCommandExecutor(
+    store: store,
+    applier: CommandApplier(registry),
+    databaseUuid: databaseUuid,
+    priorIdMap: priorIds,
+    readBlob: _readStoredBlob,
+  );
+
+  Future<Uint8List?> _readStoredBlob(String hash, int length) async {
+    final rows = await cache.query(
+      'app_local_blobs',
+      where: 'blob_sha256 = ? AND byte_length = ?',
+      whereArgs: [hash, length],
+    );
+    return rows.isEmpty ? null : rows.single['bytes'] as Uint8List;
+  }
+
+  bool offline;
+  bool _closed = false;
+  bool _authenticated = false;
+  Future<void>? _probePending;
+  bool snapshotComplete = false;
+  bool repairPending = false;
+  String? blockedMessage;
+  String? degradedNotice;
+  void Function(int from, int to)? onPatientIdRemapped;
+  void Function(int from, int to)? onAppointmentIdRemapped;
+  void Function()? onStateChanged;
+  final Set<void Function()> _stateListeners = {};
+  void addStateListener(void Function() listener) =>
+      _stateListeners.add(listener);
+  void removeStateListener(void Function() listener) =>
+      _stateListeners.remove(listener);
+  void _notifyStateChanged() {
+    onStateChanged?.call();
+    for (final listener in List<void Function()>.from(_stateListeners)) {
+      listener();
+    }
+  }
+
+  bool get readyForRead => snapshotComplete;
+  bool get authenticatedForMaintenance =>
+      _authenticated && !_authenticationMismatch;
+
+  Future<void> downloadPrimarySnapshot() => SyncRuntime.instance.enqueue(() async {
+        if (!authenticatedForMaintenance) {
+          throw SyncProtocolException('permission_denied', '请先登录当前主库账号');
+        }
+        await restoreLocalState();
+        if (repairPending) {
+          throw SyncProtocolException('not_ready', '请先完成未结束的同步恢复');
+        }
+        try {
+          await _checkPrimaryConnection();
+          await _publishSnapshot(replaceSettledReplica: true);
+        } catch (error) {
+          if (isSyncConnectionFailure(error)) {
+            markOffline('下载时主库连接不可用，原本地副本已保留');
+          }
+          rethrow;
+        }
+        offline = false;
+        degradedNotice = null;
+        blockedMessage = null;
+        SyncRuntime.instance.coordinator.stopReconnect();
+        _notifyStateChanged();
+      });
+
+  Future<void> publishInitialSnapshot({String? repairId}) =>
+      _publishSnapshot(repairId: repairId);
+
+  Future<void> _publishSnapshot({
+    String? repairId,
+    bool replaceSettledReplica = false,
+  }) async {
+    if (snapshotComplete && repairId == null && !replaceSettledReplica) return;
+    if (repairId != null) {
+      final repairs = await cache.query(
+        'app_local_repairs',
+        where: 'repair_id = ? AND phase = ?',
+        whereArgs: [repairId, 'refreshing'],
+      );
+      if (!repairPending || repairs.length != 1) {
+        throw SyncProtocolException('not_ready', '没有可恢复的已终结批次');
+      }
+    }
+    final pending = await cache.query(
+      'app_local_outbox',
+      where: activeOutboxWhere,
+      limit: 1,
+    );
+    if (pending.isNotEmpty) {
+      throw SyncProtocolException('not_ready', '本地有待回传或冲突任务，请先同步处理，不能重新下载覆盖');
+    }
+    final bundle = await store.repeatableRead((tx) async {
+      final meta = await tx.lockMeta();
+      if (meta.databaseUuid != databaseUuid ||
+          meta.protocolVersion != protocolVersion ||
+          meta.schemaVersion != schemaVersion) {
+        throw SyncProtocolException('schema_mismatch', '主库协议身份不符，不能发布缓存');
+      }
+      final states = await tx.listRowStates();
+      final tables = <String, List<Map<String, Object?>>>{};
+      for (final table in registry.replicationOrder) {
+        tables[table.name] = await tx.listRows(table.name);
+      }
+      return (revision: meta.currentRevision, tables: tables, states: states);
+    });
+    final revisionOf = <String, int>{};
+    final deleted = <Map<String, Object?>>[];
+    for (final state in bundle.states) {
+      final table = state['table_name'];
+      final id = state['record_id'];
+      final revision = state['revision'];
+      if (table is! String || id is! int || revision is! int) {
+        throw SyncProtocolException('schema_mismatch', '行版本字段无效');
+      }
+      revisionOf['$table:$id'] = revision;
+      if (state['is_deleted'] == 1) deleted.add(state);
+    }
+    for (final table in registry.replicationOrder) {
+      for (final row in bundle.tables[table.name] ?? const []) {
+        final id = row['id'];
+        if (id is! int || !revisionOf.containsKey('${table.name}:$id')) {
+          throw SyncProtocolException('schema_mismatch', '业务行没有对应版本，已停止快照');
+        }
+      }
+    }
+    final codec = ReplicaRowCodec(registry);
+    final encodedTables = <String, List<EncodedReplicaRow>>{};
+    var collectedBytes = 0;
+    for (final table in registry.replicationOrder) {
+      final encodedRows = <EncodedReplicaRow>[];
+      for (final row in bundle.tables[table.name] ?? const []) {
+        final encoded = codec.encode(tableName: table.name, driverRow: row);
+        collectedBytes += encoded.byteLength;
+        if (collectedBytes > maxCollectedReplicaBytes) {
+          throw SyncProtocolException('not_ready', '本次快照超过数据预算，已保留未发布缓存');
+        }
+        encodedRows.add(encoded);
+      }
+      encodedTables[table.name] = encodedRows;
+    }
+    await cache.transaction((txn) async {
+      await txn.execute('PRAGMA defer_foreign_keys = ON');
+      for (final table in registry.replicationOrder) {
+        await txn.delete(table.name);
+      }
+      await txn.delete('app_local_row_state');
+      for (final table in registry.replicationOrder) {
+        for (final encoded in encodedTables[table.name] ?? const []) {
+          final id = encoded.values['id'] as int;
+          await txn.insert(table.name, _sqliteRow(encoded.values));
+          await txn.insert('app_local_row_state', {
+            'table_name': table.name,
+            'record_id': id,
+            'revision': revisionOf['${table.name}:$id'],
+            'is_deleted': 0,
+          });
+        }
+      }
+      for (final state in deleted) {
+        await txn.insert('app_local_row_state', {
+          'table_name': state['table_name'],
+          'record_id': state['record_id'],
+          'revision': state['revision'],
+          'is_deleted': 1,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+      if (repairId != null) {
+        final repair =
+            (await txn.query(
+              'app_local_repairs',
+              where: 'repair_id = ?',
+              whereArgs: [repairId],
+            )).single;
+        await txn.update(
+          'app_local_repairs',
+          {
+            'phase': repair['action'] == 'discard' ? 'completed' : 'rebuilding',
+            'snapshot_revision': bundle.revision,
+            'updated_at': _stamp,
+          },
+          where: 'repair_id = ?',
+          whereArgs: [repairId],
+        );
+        if (repair['action'] == 'discard') {
+          await txn.update('app_local_conflicts', {
+            'resolution': 'discarded',
+          }, where: 'resolution IS NULL');
+        }
+      }
+      await txn.insert('app_local_sync_state', {
+        'database_uuid': databaseUuid,
+        'device_id': deviceId,
+        'protocol_version': protocolVersion,
+        'schema_version': schemaVersion,
+        'last_pulled_revision': bundle.revision,
+        'snapshot_complete': 1,
+        'last_success_at': null,
+        'generation': 1,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    });
+    snapshotComplete = true;
+  }
+
+  Future<void> restoreLocalState() async {
+    final rows = await cache.query('app_local_sync_state');
+    if (rows.isEmpty) {
+      snapshotComplete = false;
+      return;
+    }
+    final row = rows.single;
+    if (row['database_uuid'] != databaseUuid ||
+        row['device_id'] != deviceId ||
+        row['protocol_version'] != protocolVersion ||
+        row['schema_version'] != schemaVersion) {
+      throw SyncProtocolException('identity_mismatch', '缓存身份与配置不一致');
+    }
+    snapshotComplete = row['snapshot_complete'] == 1;
+    final maps = await cache.query('app_local_id_map');
+    for (final item in maps) {
+      final table = item['table_name'];
+      final temporary = item['temporary_id'];
+      final serverId = item['server_id'];
+      if (table is! String || temporary is! int || serverId is! int) continue;
+      priorIds['local:$deviceId:$table:$temporary'] = serverId;
+    }
+    final contexts = await cache.query(
+      'app_local_edit_contexts',
+      orderBy: 'rowid',
+    );
+    for (final context in contexts) {
+      final root = context['root_ref'];
+      final raw = context['base_versions_json'];
+      if (root is! String || raw is! String) continue;
+      final ref = RowRef.parse(root);
+      final decoded = jsonDecode(raw);
+      if (decoded is Map && decoded['revision'] is int) {
+        baselines[ref.id] = decoded['revision'] as int;
+      }
+    }
+    final repairs = await cache.query(
+      'app_local_repairs',
+      where: "phase != 'completed'",
+    );
+    repairPending = repairs.isNotEmpty;
+    if (snapshotComplete && !repairPending) {
+      await cache.transaction((txn) async {
+        await txn.execute('PRAGMA defer_foreign_keys = ON');
+        final unfinished = await txn.query(
+          'app_local_outbox',
+          where:
+              "status IN ('prepared', 'sending', 'pending') AND local_applied = 0",
+          orderBy: 'local_seq',
+        );
+        for (final task in unfinished) {
+          await _applyLocalCommand(txn, _restoreCommand(task));
+          await txn.update(
+            'app_local_outbox',
+            {'local_applied': 1},
+            where: 'operation_id = ?',
+            whereArgs: [task['operation_id']],
+          );
+        }
+      });
+    }
+  }
+
+  Future<int> cursor() async {
+    final rows = await cache.query('app_local_sync_state');
+    if (rows.isEmpty) return 0;
+    final value = rows.single['last_pulled_revision'];
+    if (value is! int) {
+      throw SyncProtocolException('schema_mismatch', '拉取游标不是整数');
+    }
+    return value;
+  }
+
+  Future<int> createPatient(Map<String, Object?> fields) {
+    return SyncRuntime.instance.enqueue(() => _createPatientNow(fields));
+  }
+
+  /// 新患者和本次预约在同一条 patient.save 中提交。
+  Future<int> createPatientWithAppointments(
+    Map<String, Object?> fields,
+    List<Map<String, Object?>> appointments,
+  ) {
+    return SyncRuntime.instance.enqueue(
+      () => _createPatientNow(fields, appointments: appointments),
+    );
+  }
+
+  Future<int> _createPatientNow(
+    Map<String, Object?> fields, {
+    List<Map<String, Object?>> appointments = const [],
+  }) async {
+    _requireWritable();
+    if (offline || await _queueBusy()) {
+      return _offlineMutation(
+        mutation: MutationKind.create,
+        fields: fields,
+        patientId: null,
+        expectedRevision: null,
+        appointments: appointments,
+      );
+    }
+    final localId = await _allocateId();
+    final children = await _appointmentChildren(localId, appointments);
+    late final int committed;
+    try {
+      committed = await _commitOnline(
+        mutation: MutationKind.create,
+        fields: fields,
+        patientId: localId,
+        expectedRevision: null,
+        children: children,
+      );
+    } on SyncProtocolException {
+      rethrow;
+    } catch (error) {
+      if (!isSyncConnectionFailure(error)) rethrow;
+      await _keepInputAfterDisconnect(
+        mutation: MutationKind.create,
+        fields: fields,
+        patientId: localId,
+      );
+      markOffline('与主库的连接已断开，本次患者输入已保留在本机');
+      return localId;
+    }
+    await _convergeAfterCommit();
+    return committed;
+  }
+
+  Future<void> updatePatient(
+    int patientId,
+    Map<String, Object?> fields, {
+    int? expectedRevision,
+  }) {
+    return SyncRuntime.instance.enqueue(
+      () => _updatePatientNow(
+        patientId,
+        fields,
+        expectedRevision: expectedRevision,
+      ),
+    );
+  }
+
+  Future<void> updatePatientWithAppointments(
+    int patientId,
+    Map<String, Object?> fields,
+    List<Map<String, Object?>> appointments, {
+    int? expectedRevision,
+  }) {
+    return SyncRuntime.instance.enqueue(
+      () => _updatePatientNow(
+        patientId,
+        fields,
+        appointments: appointments,
+        expectedRevision: expectedRevision,
+      ),
+    );
+  }
+
+  Future<void> _updatePatientNow(
+    int patientId,
+    Map<String, Object?> fields, {
+    List<Map<String, Object?>> appointments = const [],
+    int? expectedRevision,
+  }) async {
+    _requireWritable();
+    final resolved = await resolvePatientId(patientId);
+    final expected = await _formRevision(
+      'patients',
+      resolved,
+      expectedRevision ?? await _baselineRevision(resolved),
+    );
+    if (offline || await _queueBusy()) {
+      await _offlineMutation(
+        mutation: MutationKind.update,
+        fields: fields,
+        patientId: resolved,
+        expectedRevision: expected,
+        appointments: appointments,
+      );
+      return;
+    }
+    final children = await _appointmentChildren(resolved, appointments);
+    try {
+      await _commitOnline(
+        mutation: MutationKind.update,
+        fields: fields,
+        patientId: resolved,
+        expectedRevision: expected,
+        children: children,
+      );
+    } on SyncProtocolException {
+      rethrow;
+    } catch (error) {
+      if (!isSyncConnectionFailure(error)) rethrow;
+      await _keepInputAfterDisconnect(
+        mutation: MutationKind.update,
+        fields: fields,
+        patientId: resolved,
+        expectedRevision: expected,
+      );
+      markOffline('与主库的连接已断开，本次患者输入已保留在本机');
+      return;
+    }
+    await _convergeAfterCommit();
+  }
+
+  Future<void> deletePatient(int patientId) {
+    return SyncRuntime.instance.enqueue(() => _deletePatientNow(patientId));
+  }
+
+  Future<void> _deletePatientNow(int patientId) async {
+    _requireWritable();
+    final resolved = await resolvePatientId(patientId);
+    final expected = await _localRevision(resolved);
+    if (offline || await _queueBusy()) {
+      await _offlineMutation(
+        mutation: MutationKind.delete,
+        fields: const {},
+        patientId: resolved,
+        expectedRevision: expected,
+      );
+      return;
+    }
+    try {
+      await _commitOnline(
+        mutation: MutationKind.delete,
+        fields: const {},
+        patientId: resolved,
+        expectedRevision: expected,
+      );
+    } on SyncProtocolException {
+      rethrow;
+    } catch (error) {
+      if (!isSyncConnectionFailure(error)) rethrow;
+      await _keepInputAfterDisconnect(
+        mutation: MutationKind.delete,
+        fields: const {},
+        patientId: resolved,
+        expectedRevision: expected,
+      );
+      markOffline('与主库的连接已断开，本次患者删除已保留在本机队列');
+      return;
+    }
+    await _convergeAfterCommit();
+  }
+
+  Future<void> _convergeAfterCommit() async {
+    try {
+      await converge();
+    } catch (error) {
+      if (!isSyncConnectionFailure(error)) rethrow;
+      // 回执已确认；镜像失败不能再为同一输入创建第二条写入命令。
+      markOffline('主库已确认提交，本地镜像待连接恢复后更新');
+    }
+  }
+
+  /// 提交到主库并保存回执，不推进拉取游标。
+  Future<int> commitOnlineCreateWithoutPull(Map<String, Object?> fields) async {
+    _requireWritable();
+    final localId = await _allocateId();
+    return _commitOnline(
+      mutation: MutationKind.create,
+      fields: fields,
+      patientId: localId,
+      expectedRevision: null,
+    );
+  }
+
+  Future<void> captureEditBaseline(int patientId) async {
+    _requireSnapshot();
+    final resolved = await resolvePatientId(patientId);
+    final revision = await _localRevision(resolved);
+    final row = await readPatient(resolved);
+    baselines[resolved] = revision;
+    baselines[patientId] = revision;
+    final rootRef =
+        resolved < 0
+            ? 'local:$deviceId:patients:$resolved'
+            : 'server:patients:$resolved';
+    await cache.insert('app_local_edit_contexts', {
+      'context_id': newSyncHexId(),
+      'database_uuid': databaseUuid,
+      'actor_user_id': actorUserId,
+      'generation': 1,
+      'root_ref': rootRef,
+      'base_rows_json': jsonEncode(row ?? const <String, Object?>{}),
+      'base_versions_json': jsonEncode({'revision': revision}),
+      'base_members_json': jsonEncode(await _memberRefs(resolved)),
+      'draft_json': '{}',
+      'created_at': _stamp,
+    });
+  }
+
+  Future<Map<String, List<ChildMutation>>> _appointmentChildren(
+    int patientLocalId,
+    List<Map<String, Object?>> appointments,
+  ) async {
+    final rootRef = _ref('patients', patientLocalId);
+    final children = <ChildMutation>[];
+    for (final fields in appointments) {
+      final sequence = await _allocateIdFor('appointments');
+      children.add(
+        ChildMutation(
+          ref: 'local:$deviceId:appointments:$sequence',
+          mutationKind: MutationKind.create,
+          fields: {
+            ..._appointmentColumns(fields),
+            'patient_id': {'ref': rootRef},
+          },
+        ),
+      );
+    }
+    if (children.isEmpty) return const {};
+    return {'appointments': children};
+  }
+
+  Future<List<Map<String, Object?>>> listAppointments() async {
+    _requireSnapshot();
+    final rows = await cache.query('appointments', orderBy: 'id');
+    return [
+      for (final row in rows)
+        {
+          ...row,
+          '_sync_revision': await _tableRevision(
+            'appointments',
+            row['id'] as int,
+          ),
+        },
+    ];
+  }
+
+  Future<int> createAppointment(Map<String, Object?> fields) {
+    return SyncRuntime.instance.enqueue(
+      () => _mutateAppointment(MutationKind.create, null, fields),
+    );
+  }
+
+  Future<void> updateAppointment(
+    int appointmentId,
+    Map<String, Object?> fields, {
+    int? expectedRevision,
+  }) {
+    return SyncRuntime.instance.enqueue(() async {
+      await _mutateAppointment(
+        MutationKind.update,
+        appointmentId,
+        fields,
+        expectedRevision: expectedRevision,
+      );
+    });
+  }
+
+  Future<void> deleteAppointmentRecord(int appointmentId) {
+    return SyncRuntime.instance.enqueue(() async {
+      await _mutateAppointment(MutationKind.delete, appointmentId, const {});
+    });
+  }
+
+  Future<int> _mutateAppointment(
+    MutationKind mutation,
+    int? appointmentId,
+    Map<String, Object?> fields, {
+    int? expectedRevision,
+  }) async {
+    _requireWritable();
+    final id =
+        appointmentId == null
+            ? await _allocateIdFor('appointments')
+            : await resolveAppointmentId(appointmentId);
+    final values = Map<String, Object?>.from(fields);
+    final patientId = values['patient_id'];
+    if (patientId is int) {
+      values['patient_id'] = {
+        'ref': _ref('patients', await resolvePatientId(patientId)),
+      };
+    }
+    final expected =
+        mutation == MutationKind.create
+            ? null
+            : await _formRevision(
+              'appointments',
+              id,
+              expectedRevision ?? await _tableRevision('appointments', id),
+            );
+    if (offline || await _queueBusy()) {
+      return _offlineMutation(
+        mutation: mutation,
+        fields: values,
+        patientId: id,
+        expectedRevision: expected,
+        rootTable: 'appointments',
+      );
+    }
+    late final int committed;
+    try {
+      committed = await _commitOnline(
+        mutation: mutation,
+        fields: values,
+        patientId: id,
+        expectedRevision: expected,
+        rootTable: 'appointments',
+      );
+    } catch (error) {
+      if (!isSyncConnectionFailure(error)) rethrow;
+      await _keepInputAfterDisconnect(
+        mutation: mutation,
+        fields: values,
+        patientId: id,
+        expectedRevision: expected,
+        rootTable: 'appointments',
+      );
+      markOffline('与主库连接已断开，预约输入已保留在本机，尽量暂停录入');
+      return id;
+    }
+    await _convergeAfterCommit();
+    return committed;
+  }
+
+  String _ref(String table, int id) =>
+      id < 0 ? 'local:$deviceId:$table:$id' : 'server:$table:$id';
+
+  Future<int> resolveAppointmentId(int id) => _resolveId('appointments', id);
+
+  Future<int> _resolveId(String table, int id) async {
+    if (id >= 0) return id;
+    final rows = await cache.query(
+      'app_local_id_map',
+      where: 'table_name = ? AND temporary_id = ?',
+      whereArgs: [table, id],
+    );
+    return rows.isEmpty ? id : rows.single['server_id'] as int;
+  }
+
+  Future<int> _formRevision(String table, int id, int revision) async {
+    if (revision != 0 || id < 0) return revision;
+    // A form may stay open while its temporary ID becomes a server ID.
+    // Retain its creation baseline, never substitute the latest server version.
+    final maps = await cache.query(
+      'app_local_id_map',
+      where: 'table_name = ? AND server_id = ?',
+      whereArgs: [table, id],
+    );
+    if (maps.isEmpty) return revision;
+    final receipts = await cache.query(
+      'app_local_outbox',
+      columns: ['receipt_json'],
+      where: 'operation_id = ?',
+      whereArgs: [maps.single['create_operation_id']],
+    );
+    if (receipts.isEmpty || receipts.single['receipt_json'] is! String) {
+      return revision;
+    }
+    final receipt =
+        jsonDecode(receipts.single['receipt_json'] as String) as Map;
+    for (final row in receipt['changed_rows'] as List) {
+      if (row is Map &&
+          row['table_name'] == table &&
+          row['record_id'] == id &&
+          row['revision'] is int) {
+        return row['revision'] as int;
+      }
+    }
+    return revision;
+  }
+
+  Future<int> _tableRevision(String table, int id) async {
+    final rows = await cache.query(
+      'app_local_row_state',
+      where: 'table_name = ? AND record_id = ?',
+      whereArgs: [table, id],
+    );
+    if (rows.isEmpty) return 0;
+    final revision = rows.single['revision'];
+    if (revision is! int) {
+      throw SyncProtocolException('schema_mismatch', '预约行版本不是整数');
+    }
+    return revision;
+  }
+
+  Future<List<Map<String, Object?>>> listPatients() async {
+    _requireSnapshot();
+    final rows = await cache.query('patients', orderBy: 'id');
+    return [
+      for (final row in rows)
+        {
+          ...row,
+          '_sync_revision': await _tableRevision('patients', row['id'] as int),
+        },
+    ];
+  }
+
+  Future<Map<String, Object?>?> readPatient(int id) async {
+    _requireSnapshot();
+    final resolved = await resolvePatientId(id);
+    final rows = await cache.query(
+      'patients',
+      where: 'id = ?',
+      whereArgs: [resolved],
+    );
+    if (rows.isEmpty) return null;
+    return {
+      ...rows.single,
+      '_sync_revision': await _tableRevision('patients', resolved),
+    };
+  }
+
+  Future<List<Map<String, Object?>>> searchPatients(String query) async {
+    final needle = query.trim().toLowerCase();
+    final rows = await listPatients();
+    if (needle.isEmpty) return rows;
+    return [
+      for (final row in rows)
+        if (_rowText(row, 'name').contains(needle) ||
+            _rowText(row, 'name_pinyin').contains(needle) ||
+            _rowText(row, 'name_initials').contains(needle) ||
+            _rowText(row, 'phone').contains(needle) ||
+            _rowText(row, 'medical_record_number').contains(needle) ||
+            _rowText(row, 'address').contains(needle))
+          row,
+    ];
+  }
+
+  Map<String, int> summarizePatients(List<Map<String, Object?>> rows) {
+    var male = 0;
+    var female = 0;
+    var unknown = 0;
+    for (final row in rows) {
+      if (row['gender'] == '男') {
+        male += 1;
+      } else if (row['gender'] == '女') {
+        female += 1;
+      } else {
+        unknown += 1;
+      }
+    }
+    return {
+      'total': rows.length,
+      'male': male,
+      'female': female,
+      'unknown': unknown,
+    };
+  }
+
+  Future<int> resolvePatientId(int id) async {
+    var current = id;
+    final seen = <int>{};
+    while (current < 0 && seen.add(current)) {
+      final rows = await cache.query(
+        'app_local_id_map',
+        where: 'table_name = ? AND temporary_id = ?',
+        whereArgs: ['patients', current],
+      );
+      if (rows.isEmpty) return current;
+      final serverId = rows.single['server_id'];
+      if (serverId is! int) return current;
+      current = serverId;
+    }
+    return current;
+  }
+
+  Future<List<Map<String, Object?>>> pendingTasks() async {
+    return cache.query(
+      'app_local_outbox',
+      where: "status IN ('prepared', 'sending', 'pending')",
+      orderBy: 'local_seq',
+    );
+  }
+
+  void markOffline(String message) {
+    offline = true;
+    degradedNotice = message;
+    _notifyStateChanged();
+    SyncRuntime.instance.coordinator.reconnectProbe = probe;
+    SyncRuntime.instance.coordinator.setReconnectInterval(
+      reconnectSeconds,
+      persistedKnown: true,
+    );
+  }
+
+  Future<SyncRunResult> recoverAfterAuthentication(int userId) async {
+    if (!snapshotComplete) {
+      return SyncRunResult(ok: false, message: '首次快照未完成，不能同步或离线录入');
+    }
+    final tasks = await repairScope();
+    final repairs = await cache.query(
+      'app_local_repairs',
+      where: "phase != 'completed'",
+    );
+    const mismatchMessage = '队列属于其他用户，已拒绝自动代传；当前会话只读';
+    if (tasks.any((task) => task['actor_user_id'] != userId) ||
+        repairs.any((repair) => repair['actor_user_id'] != userId)) {
+      _authenticated = false;
+      _authenticationMismatch = true;
+      blockedMessage = mismatchMessage;
+      _notifyStateChanged();
+      return SyncRunResult(ok: false, message: mismatchMessage);
+    }
+    actorUserId = userId;
+    _authenticationMismatch = false;
+    if (blockedMessage == mismatchMessage) blockedMessage = null;
+    _authenticated = true;
+    if (offline) {
+      markOffline('当前使用完整缓存，主库恢复后将继续同步');
+      return SyncRunResult(ok: true, message: '已离线登录，待主库恢复后同步');
+    }
+    return synchronize();
+  }
+
+  @override
+  Future<SyncRunResult> synchronize() {
+    return SyncRuntime.instance.enqueue(() async {
+      try {
+        return await _synchronizeNow();
+      } catch (error) {
+        if (!isSyncConnectionFailure(error)) rethrow;
+        markOffline('同步时连接断开，原任务已保留，将按所选周期重试');
+        return SyncRunResult(ok: false, message: degradedNotice ?? '主库连接不可用');
+      }
+    });
+  }
+
+  Future<SyncRunResult> _synchronizeNow() async {
+    if (!snapshotComplete) {
+      return SyncRunResult(ok: false, message: '首次快照未完成，不能同步或离线录入');
+    }
+    await restoreLocalState();
+    if (repairPending) {
+      blockedMessage = '有未完成的整批恢复，已暂停发送和拉取';
+      return SyncRunResult(ok: false, message: blockedMessage!);
+    }
+    final blocked = await cache.query(
+      'app_local_outbox',
+      where:
+          "status = 'blocked' OR (status = 'rejected' AND local_applied = 1)",
+      limit: 1,
+    );
+    if (blocked.isNotEmpty) {
+      blockedMessage ??= '同一患者在其他设备已变更，本地输入已保留';
+      return SyncRunResult(ok: false, message: blockedMessage!);
+    }
+    try {
+      await _checkPrimaryConnection();
+    } catch (error) {
+      if (!isSyncConnectionFailure(error)) rethrow;
+      markOffline('主库仍不可用，将按所选周期再次尝试');
+      return SyncRunResult(ok: false, message: degradedNotice ?? '主库连接不可用');
+    }
+    final tasks = await pendingTasks();
+    for (final task in tasks) {
+      try {
+        await _replay(task);
+      } on SyncProtocolException catch (error) {
+        if (isSyncConnectionFailure(error)) rethrow;
+        blockedMessage = '本地任务未被主库接受，输入已保留，请在同步维护中处理：${error.message}';
+        await _keepConflict(task, error);
+        _notifyStateChanged();
+        return SyncRunResult(ok: false, message: blockedMessage!);
+      }
+    }
+    final pulled = await converge();
+    offline = false;
+    degradedNotice = null;
+    SyncRuntime.instance.coordinator.stopReconnect();
+    _notifyStateChanged();
+    return SyncRunResult(ok: true, message: '患者同步完成', pulled: pulled);
+  }
+
+  Future<int> converge() async {
+    final before = await cursor();
+    final remote = await store.readCommitted((tx) async {
+      final meta = await tx.lockMeta();
+      if (meta.databaseUuid != databaseUuid) {
+        throw SyncProtocolException('identity_mismatch', '主库身份不一致');
+      }
+      final states = await tx.listRowStates(afterRevision: before);
+      final rows = <Map<String, Object?>>[];
+      for (final state in states) {
+        final table = state['table_name'];
+        final id = state['record_id'];
+        final revision = state['revision'];
+        if (table is! String || id is! int || revision is! int) {
+          throw SyncProtocolException('schema_mismatch', '增量行版本无效');
+        }
+        if (state['is_deleted'] == 1) {
+          rows.add({
+            'table_name': table,
+            'id': id,
+            'deleted': true,
+            'revision': revision,
+          });
+          continue;
+        }
+        final row = await tx.readRow(table, id);
+        if (row == null) {
+          throw SyncProtocolException('schema_mismatch', '版本存在但业务行缺失');
+        }
+        rows.add({
+          'table_name': table,
+          ...row,
+          'deleted': false,
+          'revision': revision,
+        });
+      }
+      return (head: meta.currentRevision, rows: rows);
+    });
+    if (remote.head < before) {
+      throw SyncProtocolException('identity_mismatch', '主库版本倒退，已停止推进游标');
+    }
+    final upserts = [
+      for (final row in remote.rows)
+        if (row['deleted'] != true) row,
+    ];
+    final deletions = [
+      for (final row in remote.rows)
+        if (row['deleted'] == true) row,
+    ];
+    upserts.sort(
+      (a, b) => _orderOf(
+        a['table_name'] as String,
+      ).compareTo(_orderOf(b['table_name'] as String)),
+    );
+    deletions.sort(
+      (a, b) => _orderOf(
+        b['table_name'] as String,
+      ).compareTo(_orderOf(a['table_name'] as String)),
+    );
+    await cache.transaction((txn) async {
+      await txn.execute('PRAGMA defer_foreign_keys = ON');
+      for (final row in upserts) {
+        final table = row['table_name'] as String;
+        final id = row['id'] as int;
+        final values =
+            Map<String, Object?>.from(row)
+              ..remove('table_name')
+              ..remove('deleted')
+              ..remove('revision');
+        await txn.insert(
+          table,
+          _sqliteRow(values),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+        await _writeLocalState(txn, table, id, row['revision'] as int, false);
+      }
+      for (final row in deletions) {
+        final table = row['table_name'] as String;
+        final id = row['id'] as int;
+        await txn.delete(table, where: 'id = ?', whereArgs: [id]);
+        await _writeLocalState(txn, table, id, row['revision'] as int, true);
+      }
+      await txn.update(
+        'app_local_sync_state',
+        {'last_pulled_revision': remote.head},
+        where: 'database_uuid = ?',
+        whereArgs: [databaseUuid],
+      );
+    });
+    return remote.head;
+  }
+
+  @override
+  Future<int> savePatient(Map<String, Object?> fields) {
+    return createPatient(fields);
+  }
+
+  @override
+  void probe() {
+    if (_closed || _probePending != null) return;
+    final pending = SyncRuntime.instance.enqueue(() async {
+      try {
+        await _probeAndSync();
+      } finally {
+        _probePending = null;
+      }
+    });
+    _probePending = pending;
+    unawaited(pending);
+  }
+
+  Future<void> _checkPrimaryConnection() async {
+    final minimumRevision = await cursor();
+    final primary = store;
+    if (primary is ReconnectingPrimaryStore) {
+      if (!primary.connected) {
+        await primary.reconnect(minimumRevision: minimumRevision);
+      } else {
+        try {
+          await primary.verifyIdentity(minimumRevision: minimumRevision);
+        } catch (error) {
+          if (!isSyncConnectionFailure(error)) rethrow;
+          await primary.reconnect(minimumRevision: minimumRevision);
+        }
+      }
+      return;
+    }
+    final meta = await primary.readCommitted((tx) => tx.lockMeta());
+    if (meta.databaseUuid != databaseUuid ||
+        meta.currentRevision < minimumRevision) {
+      throw SyncProtocolException('identity_mismatch', '主库身份或版本不符，已阻止续传');
+    }
+    if (meta.protocolVersion != protocolVersion ||
+        meta.schemaVersion != schemaVersion) {
+      throw SyncProtocolException('schema_mismatch', '主库协议或结构版本不符');
+    }
+  }
+
+  Future<void> _probeAndSync() async {
+    if (_closed) return;
+    try {
+      await _checkPrimaryConnection();
+      if (_closed) return;
+      if (_authenticated && !repairPending && blockedMessage == null) {
+        final result = await _synchronizeNow();
+        if (!result.ok) return;
+      }
+      offline = false;
+      degradedNotice = _authenticated ? null : '主库已连接，登录后恢复同步';
+      SyncRuntime.instance.coordinator.stopReconnect();
+      _notifyStateChanged();
+    } catch (error) {
+      if (_closed) return;
+      if (isSyncConnectionFailure(error)) {
+        markOffline('主库仍不可用，将按所选周期再次尝试');
+      } else {
+        blockedMessage =
+            error is SyncProtocolException
+                ? error.message
+                : '主库检测失败，已暂停同步，请检查配置与数据库状态';
+        SyncRuntime.instance.coordinator.stopReconnect();
+        _notifyStateChanged();
+      }
+    }
+  }
+
+  @override
+  Future<void> close() async {
+    if (_closed) return;
+    _closed = true;
+    _stateListeners.clear();
+    await cache.close();
+    final primary = store;
+    if (primary is ReconnectingPrimaryStore) {
+      await primary.close();
+    } else if (primary is SqlitePrimaryStore) {
+      await primary.database.close();
+    } else if (primary is MysqlPrimaryStore) {
+      await primary.connection.close();
+    }
+  }
+
+  void _requireSnapshot() {
+    if (_closed) {
+      throw SyncProtocolException('not_ready', '同步会话已关闭');
+    }
+    if (!snapshotComplete) {
+      throw SyncProtocolException('not_ready', '首次快照未完成，已阻止本次患者操作');
+    }
+  }
+
+  void _requireWritable() {
+    _requireSnapshot();
+    if (_authenticationMismatch) {
+      throw SyncProtocolException('permission_denied', '当前账号不能写入其他账号的离线会话');
+    }
+    if (repairPending) {
+      throw SyncProtocolException('not_ready', '有未完成的整批恢复，已暂停患者写入');
+    }
+    if (blockedMessage != null) {
+      throw SyncProtocolException('version_conflict', blockedMessage!);
+    }
+  }
+
+  Future<int> _commitOnline({
+    required MutationKind mutation,
+    required Map<String, Object?> fields,
+    required int? patientId,
+    required int? expectedRevision,
+    Map<String, List<ChildMutation>> children = const {},
+    String rootTable = 'patients',
+  }) async {
+    final operationId = newSyncHexId();
+    final table = rootTable;
+    final rootRef =
+        mutation == MutationKind.create
+            ? 'local:$deviceId:$table:$patientId'
+            : (patientId! < 0
+                ? 'local:$deviceId:$table:$patientId'
+                : 'server:$table:$patientId');
+    final members =
+        table == 'patients' && mutation == MutationKind.delete
+            ? await _memberRefs(patientId!)
+            : const <String>[];
+    final command = _command(
+      operationId: operationId,
+      mutation: mutation,
+      rootRef: rootRef,
+      fields: fields,
+      expectedRevision: expectedRevision,
+      expectedMembers: members,
+      dependencies: const [],
+      previousOperation: null,
+      children: children,
+      commandType:
+          table == 'appointments'
+              ? (mutation == MutationKind.delete
+                  ? CommandType.appointmentDelete
+                  : CommandType.appointmentSave)
+              : null,
+    );
+    await _insertOutbox(command, status: 'sending', localApplied: 0);
+    final cursorBefore = await cursor();
+    try {
+      final receipt = await executor.execute(command);
+      final cursorAfterCommit = await cursor();
+      if (cursorAfterCommit != cursorBefore) {
+        throw SyncProtocolException('protocol_error', '回执提前推进了拉取游标');
+      }
+      await _acknowledge(command.operationId, receipt);
+      return _patientIdFromReceipt(receipt);
+    } on SyncProtocolException catch (error) {
+      if (error.code == 'version_conflict') {
+        blockedMessage = '同一患者在其他设备已变更，本地输入已保留';
+        await _keepConflict({
+          'operation_id': operationId,
+          'payload_json': jsonEncode({
+            'command_type': command.commandType.wireName,
+            'payload': command.payload.toWire(),
+          }),
+        }, error);
+      } else {
+        await cache.update(
+          'app_local_outbox',
+          {'status': 'rejected', 'error_code': error.code},
+          where: 'operation_id = ?',
+          whereArgs: [operationId],
+        );
+      }
+      rethrow;
+    }
+  }
+
+  Future<int> _offlineMutation({
+    required MutationKind mutation,
+    required Map<String, Object?> fields,
+    required int? patientId,
+    required int? expectedRevision,
+    List<Map<String, Object?>> appointments = const [],
+    String rootTable = 'patients',
+  }) async {
+    final members =
+        rootTable == 'patients' &&
+                mutation == MutationKind.delete &&
+                patientId != null
+            ? await _memberRefs(patientId)
+            : const <String>[];
+    return cache.transaction((txn) async {
+      await txn.execute('PRAGMA defer_foreign_keys = ON');
+      final id = patientId ?? await _allocateNamed(txn, rootTable);
+      final root = _ref(rootTable, id);
+      final previous = await _openDependencies(txn, root);
+      final dependencies = <String>{...previous};
+      // Parent creation and member changes must precede this immutable command.
+      final patient = fields['patient_id'];
+      if (patient is Map && patient['ref'] is String) {
+        dependencies.addAll(
+          await _openDependencies(txn, patient['ref'] as String),
+        );
+      }
+      for (final member in members) {
+        dependencies.addAll(await _openDependencies(txn, member));
+      }
+      final children = <ChildMutation>[];
+      for (final appointment in appointments) {
+        final childId = await _allocateNamed(txn, 'appointments');
+        children.add(
+          ChildMutation(
+            ref: _ref('appointments', childId),
+            mutationKind: MutationKind.create,
+            fields: {
+              ..._appointmentColumns(appointment),
+              'patient_id': {'ref': root},
+            },
+          ),
+        );
+      }
+      final command = _command(
+        operationId: newSyncHexId(),
+        mutation: mutation,
+        rootRef: root,
+        fields: fields,
+        expectedRevision: expectedRevision,
+        expectedMembers: members,
+        dependencies: dependencies.toList(),
+        previousOperation: previous.isEmpty ? null : previous.last,
+        children: children.isEmpty ? const {} : {'appointments': children},
+        commandType:
+            rootTable == 'appointments'
+                ? (mutation == MutationKind.delete
+                    ? CommandType.appointmentDelete
+                    : CommandType.appointmentSave)
+                : null,
+      );
+      await _persistCommand(txn, command, 'pending', 1);
+      await _applyLocalCommand(txn, command);
+      for (final dependency in dependencies) {
+        await txn.insert('app_local_dependencies', {
+          'operation_id': command.operationId,
+          'depends_on_operation_id': dependency,
+        });
+      }
+      return id;
+    });
+  }
+
+  Future<void> _applyLocalCommand(Transaction txn, SyncCommand command) async {
+    if (command.commandType.rootTable != 'patients' &&
+        command.commandType.rootTable != 'appointments') {
+      await applyLocalAggregate(txn, command, registry, deviceId, priorIds);
+      return;
+    }
+    final payload = command.payload;
+    final root = RowRef.parse(payload.rootRef);
+    final id = priorIds[payload.rootRef] ?? root.id;
+    Map<String, Object?> localFields(Map<String, Object?> fields) =>
+        _sqliteRow({
+          for (final entry in fields.entries)
+            entry.key:
+                entry.value is Map && (entry.value as Map)['ref'] is String
+                    ? (priorIds[(entry.value as Map)['ref']] ??
+                        RowRef.parse((entry.value as Map)['ref'] as String).id)
+                    : entry.value,
+        });
+    if (payload.mutationKind == MutationKind.create) {
+      await txn.insert(root.table, {'id': id, ...localFields(payload.fields)});
+    } else if (payload.mutationKind == MutationKind.update) {
+      final count = await txn.update(
+        root.table,
+        localFields(payload.fields),
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      if (count != 1) throw SyncProtocolException('validation', '待编辑记录不存在');
+    } else if (root.table == 'patients') {
+      await _deleteLocalMembers(txn, id, payload.expectedMembers);
+    } else {
+      await txn.delete(root.table, where: 'id = ?', whereArgs: [id]);
+    }
+    for (final entry in payload.children.entries) {
+      for (final child in entry.value) {
+        final childRef = RowRef.parse(child.ref);
+        await txn.insert(entry.key, {
+          'id': childRef.id,
+          ...localFields(child.fields),
+        });
+      }
+    }
+  }
+
+  Future<void> _keepInputAfterDisconnect({
+    required MutationKind mutation,
+    required Map<String, Object?> fields,
+    required int patientId,
+    int? expectedRevision,
+    String rootTable = 'patients',
+  }) async {
+    // Serialized writes ensure at most one sending command for this root. Never
+    // select a different root or allocate a new operation after an unknown commit.
+    await cache.transaction((txn) async {
+      final rows = await txn.query(
+        'app_local_outbox',
+        where: "status = 'sending'",
+        orderBy: 'local_seq DESC',
+      );
+      final root = _ref(rootTable, patientId);
+      final matches =
+          rows.where((row) {
+            final raw = jsonDecode(row['payload_json'] as String) as Map;
+            return (raw['payload'] as Map)['root_ref'] == root;
+          }).toList();
+      if (matches.length != 1) {
+        throw SyncProtocolException('protocol_error', '无法唯一定位断线操作，原队列已保留');
+      }
+      final task = matches.single;
+      final raw = jsonDecode(task['payload_json'] as String) as Map;
+      final command = SyncCommand(
+        protocolVersion: protocolVersion,
+        databaseUuid: databaseUuid,
+        deviceId: deviceId,
+        operationId: task['operation_id'] as String,
+        actorUserId: actorUserId,
+        commandType: CommandType.parse(raw['command_type'] as String),
+        payload: SyncPayload.parse(raw['payload']),
+      );
+      await txn.execute('PRAGMA defer_foreign_keys = ON');
+      if (task['local_applied'] == 0) await _applyLocalCommand(txn, command);
+      await txn.update(
+        'app_local_outbox',
+        {'status': 'pending', 'local_applied': 1},
+        where: 'operation_id = ?',
+        whereArgs: [command.operationId],
+      );
+    });
+  }
+
+  Future<void> _replay(Map<String, Object?> task) async {
+    final payload = jsonDecode(task['payload_json'] as String);
+    if (payload is! Map) {
+      throw SyncProtocolException('protocol_error', '队列内容无法读取');
+    }
+    final body = payload['payload'];
+    if (body is! Map) {
+      throw SyncProtocolException('protocol_error', '队列内容无法读取');
+    }
+    final command = SyncCommand(
+      protocolVersion: protocolVersion,
+      databaseUuid: databaseUuid,
+      deviceId: deviceId,
+      operationId: task['operation_id'] as String,
+      actorUserId: actorUserId,
+      commandType: CommandType.parse(payload['command_type'] as String),
+      payload: SyncPayload.parse(body),
+    );
+    final cursorBefore = await cursor();
+    final receipt =
+        command.commandType.onlineOnly
+            ? await executor.fence(command, auditActorId: actorUserId)
+            : await executor.execute(command);
+    if (receipt.outcome == 'cancelled') {
+      await cache.update(
+        'app_local_outbox',
+        {'status': 'cancelled', 'receipt_json': receipt.resultText},
+        where: 'operation_id = ?',
+        whereArgs: [command.operationId],
+      );
+      return;
+    }
+    if (await cursor() != cursorBefore) {
+      throw SyncProtocolException('protocol_error', '回执提前推进了拉取游标');
+    }
+    await _acknowledge(command.operationId, receipt);
+  }
+
+  Future<void> _acknowledge(String operationId, SyncReceipt receipt) async {
+    final remappedPatients = <(int, int)>[];
+    final remappedAppointments = <(int, int)>[];
+    await cache.transaction((txn) async {
+      await txn.execute('PRAGMA defer_foreign_keys = ON');
+      final tasks = await txn.query(
+        'app_local_outbox',
+        where: 'operation_id = ?',
+        whereArgs: [operationId],
+      );
+      if (tasks.length != 1) {
+        throw SyncProtocolException('protocol_error', '回执没有唯一的本地任务');
+      }
+      if (tasks.single['local_applied'] == 0) {
+        final command = _restoreCommand(tasks.single);
+        if (command.commandType != CommandType.initialDataImport) {
+          await _applyLocalCommand(txn, command);
+        }
+      }
+      await txn.update(
+        'app_local_outbox',
+        {
+          'status': 'acknowledged',
+          'receipt_json': receipt.resultText,
+          'local_applied': 1,
+        },
+        where: 'operation_id = ?',
+        whereArgs: [operationId],
+      );
+      final outbox = LocalOutboxStore(cache, registry);
+      for (final mapping in receipt.idMap) {
+        final ref = RowRef.parse(mapping.localRef);
+        final rows = await txn.query(
+          ref.table,
+          where: 'id = ?',
+          whereArgs: [ref.id],
+        );
+        if (rows.isNotEmpty) {
+          await outbox.remapTemporaryId(
+            table: ref.table,
+            temporaryId: ref.id,
+            serverId: mapping.serverId,
+            operationId: operationId,
+            txn: txn,
+          );
+        } else {
+          final mapped = await txn.query(
+            'app_local_id_map',
+            where: 'table_name = ? AND temporary_id = ?',
+            whereArgs: [ref.table, ref.id],
+          );
+          if (mapped.isEmpty) {
+            await txn.insert('app_local_id_map', {
+              'table_name': ref.table,
+              'temporary_id': ref.id,
+              'server_id': mapping.serverId,
+              'create_operation_id': operationId,
+            });
+          }
+        }
+        if (ref.table == 'patients') {
+          remappedPatients.add((ref.id, mapping.serverId));
+        } else if (ref.table == 'appointments') {
+          remappedAppointments.add((ref.id, mapping.serverId));
+        }
+      }
+    });
+    // Publish in-memory mappings only after the SQLite transaction commits.
+    for (final mapping in receipt.idMap) {
+      priorIds[mapping.localRef] = mapping.serverId;
+    }
+    for (final mapping in remappedPatients) {
+      baselines.remove(mapping.$1);
+      baselines.remove(mapping.$2);
+      onPatientIdRemapped?.call(mapping.$1, mapping.$2);
+    }
+    for (final row in receipt.changedRows) {
+      if (row.tableName == 'patients') baselines.remove(row.recordId);
+    }
+    for (final mapping in remappedAppointments) {
+      onAppointmentIdRemapped?.call(mapping.$1, mapping.$2);
+    }
+    if (receipt.idMap.isNotEmpty) _notifyStateChanged();
+  }
+
+  Future<void> _keepConflict(
+    Map<String, Object?> task,
+    SyncProtocolException error,
+  ) async {
+    final root = RowRef.parse(
+      _restoreCommand({...task, 'actor_user_id': actorUserId}).payload.rootRef,
+    );
+    final localId = await _resolveId(root.table, root.id);
+    final localRow =
+        await _readLocal(localId, table: root.table) ??
+        const <String, Object?>{};
+    Map<String, Object?> remote = const {};
+    if (localId > 0) {
+      final row = await store.readCommitted(
+        (tx) => tx.readRow(root.table, localId),
+      );
+      if (row != null) remote = row;
+    }
+    final attempted = _attemptedFields(task);
+    await cache.insert('app_local_conflicts', {
+      'operation_id': task['operation_id'],
+      'error_code': error.code,
+      'base_json': task['payload_json'],
+      'local_json': jsonEncode(attempted.isEmpty ? localRow : attempted),
+      'remote_json': jsonEncode(
+        remote.isEmpty ? {'message': error.message} : remote,
+      ),
+      'detected_at': _stamp,
+      'resolution': null,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await cache.update(
+      'app_local_outbox',
+      {'status': 'blocked', 'error_code': error.code},
+      where: 'operation_id = ?',
+      whereArgs: [task['operation_id']],
+    );
+    _notifyStateChanged();
+  }
+
+  Future<Map<String, Object?>?> _readLocal(
+    int id, {
+    String table = 'patients',
+  }) async {
+    final rows = await cache.query(table, where: 'id = ?', whereArgs: [id]);
+    if (rows.isEmpty) return null;
+    return Map<String, Object?>.from(rows.single);
+  }
+
+  Future<void> _insertOutbox(
+    SyncCommand command, {
+    required String status,
+    required int localApplied,
+  }) async {
+    await cache.transaction(
+      (txn) => _persistCommand(txn, command, status, localApplied),
+    );
+  }
+
+  SyncCommand _restoreCommand(Map<String, Object?> task) {
+    final raw = jsonDecode(task['payload_json'] as String) as Map;
+    return SyncCommand(
+      protocolVersion: protocolVersion,
+      databaseUuid: databaseUuid,
+      deviceId: deviceId,
+      operationId: task['operation_id'] as String,
+      actorUserId: task['actor_user_id'] as int,
+      commandType: CommandType.parse(raw['command_type'] as String),
+      payload: SyncPayload.parse(raw['payload']),
+    );
+  }
+
+  Future<void> _persistCommand(
+    Transaction txn,
+    SyncCommand command,
+    String status,
+    int localApplied,
+  ) async {
+    final ref = RowRef.parse(command.payload.rootRef);
+    final rows = await txn.query(
+      ref.table,
+      where: 'id = ?',
+      whereArgs: [ref.id],
+    );
+    await txn.insert('app_local_edit_contexts', {
+      'context_id': command.operationId,
+      'database_uuid': databaseUuid,
+      'actor_user_id': actorUserId,
+      'generation': 1,
+      'root_ref': command.payload.rootRef,
+      'base_rows_json': jsonEncode(rows.isEmpty ? {} : rows.single),
+      'base_versions_json': jsonEncode(
+        command.payload.toWire()['expected_rows'],
+      ),
+      'base_members_json': jsonEncode(command.payload.expectedMembers),
+      'draft_json': jsonEncode(command.payload.toWire()),
+      'created_at': _stamp,
+    });
+    await txn.insert(
+      'app_local_outbox',
+      _outboxRow(command, status, localApplied),
+    );
+  }
+
+  Map<String, Object?> _outboxRow(
+    SyncCommand command,
+    String status,
+    int localApplied,
+  ) {
+    return {
+      'operation_id': command.operationId,
+      'database_uuid': databaseUuid,
+      'device_id': deviceId,
+      'actor_user_id': actorUserId,
+      'protocol_version': protocolVersion,
+      'command_type': command.commandType.wireName,
+      'payload_json': jsonEncode({
+        'command_type': command.commandType.wireName,
+        'payload': command.payload.toWire(),
+      }),
+      'payload_hash': command.payloadHash,
+      'edit_context_id': command.operationId,
+      'status': status,
+      'local_applied': localApplied,
+      'attempt_count': 0,
+      'receipt_json': null,
+      'error_code': null,
+      'created_at': _stamp,
+      'updated_at': _stamp,
+    };
+  }
+
+  SyncCommand _command({
+    required String operationId,
+    required MutationKind mutation,
+    required String rootRef,
+    required Map<String, Object?> fields,
+    required int? expectedRevision,
+    required List<String> expectedMembers,
+    required List<String> dependencies,
+    required String? previousOperation,
+    Map<String, List<ChildMutation>> children = const {},
+    CommandType? commandType,
+  }) {
+    final expected = <String, ExpectedVersion>{};
+    if (mutation != MutationKind.create) {
+      if (previousOperation != null) {
+        expected[rootRef] = ExpectedVersion.previousOperation(
+          operationId: previousOperation,
+          rowRef: rootRef,
+        );
+      } else {
+        expected[rootRef] = ExpectedVersion.server(expectedRevision ?? 0);
+      }
+    }
+    return SyncCommand(
+      protocolVersion: protocolVersion,
+      databaseUuid: databaseUuid,
+      deviceId: deviceId,
+      operationId: operationId,
+      actorUserId: actorUserId,
+      commandType:
+          commandType ??
+          (mutation == MutationKind.delete
+              ? CommandType.patientDelete
+              : CommandType.patientSave),
+      payload: SyncPayload(
+        schemaVersion: schemaVersion,
+        rootRef: rootRef,
+        mutationKind: mutation,
+        fields:
+            commandType == CommandType.appointmentSave ||
+                    commandType == CommandType.appointmentDelete
+                ? _appointmentColumns(fields)
+                : _patientColumns(fields),
+        children: children,
+        expectedRows: expected,
+        expectedMembers: expectedMembers,
+        blobRefs: const [],
+        dependencies: dependencies,
+      ),
+    );
+  }
+
+  Map<String, Object?> _patientColumns(Map<String, Object?> fields) {
+    const names = {
+      'name',
+      'gender',
+      'age',
+      'phone',
+      'doctor',
+      'address',
+      'medical_record_number',
+      'first_visit_date',
+      'created_at',
+      'updated_at',
+      'total_cost',
+      'name_pinyin',
+      'name_initials',
+      'medical_history',
+      'dental_condition',
+      'treatment_items',
+      'identification_number',
+      'address_pinyin',
+    };
+    return {
+      for (final entry in fields.entries)
+        if (names.contains(entry.key)) entry.key: entry.value,
+    };
+  }
+
+  Future<int> _baselineRevision(int patientId) async {
+    final saved = baselines[patientId];
+    if (saved != null) return saved;
+    await captureEditBaseline(patientId);
+    final revision = baselines[patientId];
+    if (revision == null) {
+      throw SyncProtocolException('validation', '没有可用的患者编辑基准');
+    }
+    return revision;
+  }
+
+  Future<int> _localRevision(int patientId) async {
+    final rows = await cache.query(
+      'app_local_row_state',
+      where: 'table_name = ? AND record_id = ?',
+      whereArgs: ['patients', patientId],
+    );
+    if (rows.isEmpty) return 0;
+    final revision = rows.single['revision'];
+    if (revision is! int) {
+      throw SyncProtocolException('schema_mismatch', '本地行版本不是整数');
+    }
+    return revision;
+  }
+
+  Future<List<String>> _memberRefs(int patientId) async {
+    final refs = <String>[];
+    void add(String table, Object? id) {
+      if (id is! int || id == 0) return;
+      refs.add(_ref(table, id));
+    }
+
+    final materials = await cache.query(
+      'patient_materials',
+      columns: ['id'],
+      where: 'patient_id = ?',
+      whereArgs: [patientId],
+    );
+    for (final material in materials) {
+      add('patient_materials', material['id']);
+      final images = await cache.query(
+        'material_images',
+        columns: ['id'],
+        where: 'material_id = ?',
+        whereArgs: [material['id']],
+      );
+      for (final image in images) {
+        add('material_images', image['id']);
+      }
+    }
+    final records = await cache.query(
+      'financial_records',
+      columns: ['id'],
+      where: 'patient_id = ?',
+      whereArgs: [patientId],
+    );
+    for (final record in records) {
+      add('financial_records', record['id']);
+      final items = await cache.query(
+        'financial_items',
+        columns: ['id'],
+        where: 'financial_record_id = ?',
+        whereArgs: [record['id']],
+      );
+      for (final item in items) {
+        add('financial_items', item['id']);
+      }
+    }
+    final appointments = await cache.query(
+      'appointments',
+      columns: ['id'],
+      where: 'patient_id = ?',
+      whereArgs: [patientId],
+    );
+    for (final row in appointments) {
+      add('appointments', row['id']);
+    }
+    final medical = await cache.query(
+      'patient_medical_records',
+      columns: ['id'],
+      where: 'patient_id = ?',
+      whereArgs: [patientId],
+    );
+    for (final row in medical) {
+      add('patient_medical_records', row['id']);
+    }
+    return refs;
+  }
+
+  Future<void> _deleteLocalMembers(
+    Transaction txn,
+    int patientId,
+    List<String> members,
+  ) async {
+    final ordered = [...members]..sort(
+      (a, b) => _orderOf(
+        RowRef.parse(b).table,
+      ).compareTo(_orderOf(RowRef.parse(a).table)),
+    );
+    for (final member in ordered) {
+      final ref = RowRef.parse(member);
+      await txn.delete(
+        ref.table,
+        where: 'id = ?',
+        whereArgs: [priorIds[member] ?? ref.id],
+      );
+    }
+    await txn.delete('patients', where: 'id = ?', whereArgs: [patientId]);
+  }
+
+  Future<int> _allocateId() {
+    return cache.transaction(_allocate);
+  }
+
+  Future<int> _allocateIdFor(String table) {
+    return cache.transaction((txn) => _allocateNamed(txn, table));
+  }
+
+  Future<int> _allocate(Transaction txn) => _allocateNamed(txn, 'patients');
+
+  Future<int> _allocateNamed(Transaction txn, String table) async {
+    final rows = await txn.query(
+      'app_local_id_allocators',
+      where: 'table_name = ?',
+      whereArgs: [table],
+    );
+    final next = rows.isEmpty ? -1 : rows.single['next_temporary_id'] as int;
+    if (rows.isEmpty) {
+      await txn.insert('app_local_id_allocators', {
+        'table_name': table,
+        'next_temporary_id': next - 1,
+      });
+    } else {
+      await txn.update(
+        'app_local_id_allocators',
+        {'next_temporary_id': next - 1},
+        where: 'table_name = ?',
+        whereArgs: [table],
+      );
+    }
+    return next;
+  }
+
+  Map<String, Object?> _appointmentColumns(Map<String, Object?> fields) {
+    const names = {
+      'patient_id',
+      'appointment_date',
+      'appointment_time',
+      'status',
+      'treatment_type',
+      'notes',
+      'cost',
+      'created_at',
+      'updated_at',
+    };
+    return {
+      for (final entry in fields.entries)
+        if (names.contains(entry.key)) entry.key: entry.value,
+    };
+  }
+
+  Future<bool> _queueBusy() async {
+    final rows = await cache.query(
+      'app_local_outbox',
+      where: activeOutboxWhere,
+      limit: 1,
+    );
+    return rows.isNotEmpty;
+  }
+
+  Future<List<String>> _openDependencies(Transaction txn, String root) async {
+    final rows = await txn.query(
+      'app_local_outbox',
+      columns: ['operation_id', 'payload_json'],
+      where: "status IN ('pending', 'sending', 'prepared')",
+      orderBy: 'local_seq',
+    );
+    final matches = <String>[];
+    for (final row in rows) {
+      final raw = row['payload_json'];
+      if (raw is! String) continue;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) continue;
+      final body = decoded['payload'];
+      if (body is Map &&
+          (body['root_ref'] == root ||
+              (body['children'] is Map &&
+                  (body['children'] as Map).values.any(
+                    (children) =>
+                        children is List &&
+                        children.any(
+                          (child) => child is Map && child['ref'] == root,
+                        ),
+                  )))) {
+        final operationId = row['operation_id'];
+        if (operationId is String) matches.add(operationId);
+      }
+    }
+    if (matches.isEmpty) return const [];
+    return [matches.last];
+  }
+
+  Future<void> _writeLocalState(
+    Transaction txn,
+    String table,
+    int id,
+    int revision,
+    bool deleted,
+  ) async {
+    await txn.insert('app_local_row_state', {
+      'table_name': table,
+      'record_id': id,
+      'revision': revision,
+      'is_deleted': deleted ? 1 : 0,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  int _orderOf(String table) => registry.byName[table]?.replicationOrder ?? 0;
+
+  int _patientIdFromReceipt(SyncReceipt receipt) {
+    for (final row in receipt.changedRows) {
+      if (row.tableName == 'patients' && !row.isDeleted) return row.recordId;
+    }
+    if (receipt.changedRows.isEmpty) {
+      throw SyncProtocolException('protocol_error', '患者命令没有变更行');
+    }
+    return receipt.changedRows.first.recordId;
+  }
+
+  Map<String, Object?> _attemptedFields(Map<String, Object?> task) {
+    final raw = task['payload_json'];
+    if (raw is! String) return const {};
+    final payload = jsonDecode(raw);
+    if (payload is! Map) return const {};
+    final body = payload['payload'];
+    if (body is! Map || body['fields'] is! Map) return const {};
+    return Map<String, Object?>.from(body['fields'] as Map);
+  }
+
+  String _rowText(Map<String, Object?> row, String key) {
+    final value = row[key];
+    if (value == null) return '';
+    return value.toString().toLowerCase();
+  }
+}
+
+const _stamp = '2026-10-18 00:00:00';
+
+Map<String, Object?> _sqliteRow(Map<String, Object?> row) {
+  final copy = <String, Object?>{};
+  for (final entry in row.entries) {
+    final value = entry.value;
+    if (value is List<int> && value is! Uint8List) {
+      copy[entry.key] = Uint8List.fromList(value);
+    } else {
+      copy[entry.key] = value;
+    }
+  }
+  return copy;
+}

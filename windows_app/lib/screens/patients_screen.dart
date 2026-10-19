@@ -501,6 +501,11 @@ class _PatientsScreenState extends State<PatientsScreen> {
         context,
         listen: false,
       );
+      final summary = await patientProvider.patientGenderSummary();
+      final summaryTotal = summary['total'];
+      if (summaryTotal is! int || summaryTotal < 0) {
+        throw StateError('患者统计没有可用总数');
+      }
 
       final hasAdvancedSearch = _hasAdvancedSearch;
       final allPatients = hasAdvancedSearch

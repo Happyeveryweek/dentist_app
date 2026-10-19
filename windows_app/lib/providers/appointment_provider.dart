@@ -1,8 +1,8 @@
+import '../services/data_sync/replica_provider_mixin.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:flutter/foundation.dart';
 import 'package:mysql1/mysql1.dart';
 
 import '../models/appointment.dart';
@@ -15,12 +15,23 @@ import '../providers/user_provider.dart';
 import '../data_sources/appointment_data_source.dart';
 import '../features/appointments/services/appointment_sync_service.dart';
 import '../services/module_mysql_connection_service.dart';
+import '../services/data_sync/patient_sync_session.dart';
+import '../services/data_sync/sync_protocol.dart';
+import '../utils/datetime_formatter.dart';
 import '../utils/log_manager.dart';
 import '../utils/timed_cache.dart';
 
 /// 预约管理提供者
 /// 负责处理所有与预约相关的数据库操作
-class AppointmentProvider extends ChangeNotifier {
+class AppointmentProvider extends ChangeNotifier with ReplicaProviderMixin {
+  @override
+  void invalidateReplicaCaches() {
+    _cachedAppointments = null;
+    _lastCacheTime = null;
+    _doctorAppointmentsCache.clear();
+    _appointmentsNeedRefresh = true;
+  }
+
   static const String _noAppointmentAccessReason = '当前登录身份无预约访问权限';
   // 数据库实例
   Database? _database;
@@ -84,7 +95,10 @@ class AppointmentProvider extends ChangeNotifier {
   String? _lastError;
 
   // Getters
-  bool get initialized => _database != null || _mysqlConnection != null;
+  bool get initialized =>
+      _boundSession()?.readyForRead == true ||
+      _database != null ||
+      _mysqlConnection != null;
   String get dataSourceType => _effectiveDataSourceType;
   bool get appointmentsNeedRefresh => _appointmentsNeedRefresh;
   bool get isConnected => _isConnected;
@@ -301,6 +315,7 @@ class AppointmentProvider extends ChangeNotifier {
     PatientProvider? patientProvider,
     UserProvider? userProvider,
   }) async {
+    if (protocolSession != null) { if (userProvider != null) _userProvider = userProvider; if (patientProvider != null) _patientProvider = patientProvider; return; }
     try {
       LogManager.w('AppointmentProvider',
           '🔧 AppointmentProvider.initializeFromDatabase 开始初始化');
@@ -444,6 +459,13 @@ class AppointmentProvider extends ChangeNotifier {
 
   // 获取患者的预约（使用数据源架构）
   Future<List<Appointment>> getAppointmentsByPatient(int patientId) async {
+    final session = _boundSession();
+    if (session != null) {
+      final id = await session.resolvePatientId(patientId);
+      return (await getAllAppointments())
+          .where((a) => a.patientId == id)
+          .toList();
+    }
     try {
       return await _currentDataSource.getAppointmentsByPatient(patientId);
     } catch (e) {
@@ -456,6 +478,11 @@ class AppointmentProvider extends ChangeNotifier {
   // 根据日期获取预约（使用数据源架构，支持权限过滤）
 
   Future<List<Appointment>> getAppointmentsByDate(DateTime date) async {
+    if (_boundSession() != null) {
+      return (await getAllAppointments())
+          .where((a) => DateUtils.isSameDay(a.appointmentDate, date))
+          .toList();
+    }
     try {
       List<Appointment> appointments =
           await _currentDataSource.getAppointmentsByDate(date);
@@ -472,8 +499,71 @@ class AppointmentProvider extends ChangeNotifier {
   }
 
   // 获取所有预约（使用缓存机制和数据源架构，支持权限过滤）
+  PatientSyncSession? _boundSession() {
+    return protocolSession;
+  }
+
+  List<Appointment> _appointmentsFromRows(List<Map<String, Object?>> rows) {
+    return rows.map((row) {
+      final date = row['appointment_date'];
+      if (row['id'] is! int ||
+          row['patient_id'] is! int ||
+          date is! String ||
+          DateTime.tryParse(date) == null) {
+        throw SyncProtocolException('schema_mismatch', '缓存预约缺少有效 ID、患者或日期');
+      }
+      return Appointment.fromMap(row)
+          .copyWith(syncRevision: row['_sync_revision'] as int?);
+    }).toList();
+  }
+
+  Map<String, Object?> _appointmentFields(Appointment appointment) {
+    final cost = appointment.cost;
+    return {
+      'patient_id': appointment.patientId,
+      'appointment_date': DateTimeFormatter.toDbString(
+        appointment.appointmentDate,
+      ),
+      'appointment_time': appointment.toMap()['appointment_time'],
+      'status': appointment.status,
+      'treatment_type': appointment.treatmentType,
+      'notes': appointment.notes,
+      'cost': cost?.toString(),
+      'created_at': DateTimeFormatter.toDbString(appointment.createdAt),
+      'updated_at': DateTimeFormatter.toDbString(appointment.updatedAt),
+    };
+  }
+
   Future<List<Appointment>> getAllAppointments(
       {bool forceRefresh = false}) async {
+    final session = _boundSession();
+    if (session != null) {
+      final cached = _appointmentsFromRows(await session.listAppointments());
+      if (cached.isNotEmpty) {
+        final patientProvider = _patientProvider;
+        if (patientProvider == null) {
+          throw SyncProtocolException('not_ready', '预约患者信息尚未初始化');
+        }
+        final ids = cached.map((appointment) => appointment.patientId)
+            .whereType<int>().toSet().toList();
+        final patients = await patientProvider.getPatientsByIds(
+          ids,
+          enforceDoctorFilter: false,
+        );
+        final patientsById = {for (final patient in patients) patient.id: patient};
+        for (final appointment in cached) {
+          final id = appointment.patientId;
+          if (id != null) {
+            appointment.patient = patientsById[id] ??
+                patientsById[patientProvider.resolveDisplayedPatientId(id)];
+          }
+        }
+      }
+      final appointments = await _applyPermissionFilter(cached);
+      _updateCache(appointments);
+      _appointmentsNeedRefresh = false;
+      return appointments;
+    }
     try {
       // 检查缓存是否有效
       if (!forceRefresh && _isCacheValid()) {
@@ -513,6 +603,14 @@ class AppointmentProvider extends ChangeNotifier {
 
   // 添加预约（使用数据源架构）
   Future<int> addAppointment(Appointment appointment) async {
+    final session = _boundSession();
+    if (session != null) {
+      final id =
+          await session.createAppointment(_appointmentFields(appointment));
+      await getAllAppointments(forceRefresh: true);
+      notifyListeners();
+      return id;
+    }
     try {
       final id = await _currentDataSource.createAppointment(appointment);
       if (id > 0) {
@@ -541,6 +639,17 @@ class AppointmentProvider extends ChangeNotifier {
       throw Exception('更新预约时必须提供ID');
     }
 
+    final session = _boundSession();
+    if (session != null) {
+      await session.updateAppointment(
+        appointmentId,
+        _appointmentFields(appointment),
+        expectedRevision: appointment.syncRevision,
+      );
+      await getAllAppointments(forceRefresh: true);
+      notifyListeners();
+      return 1;
+    }
     try {
       final success = await _currentDataSource.updateAppointment(appointment);
       if (success) {
@@ -565,6 +674,13 @@ class AppointmentProvider extends ChangeNotifier {
 
   // 删除预约（使用数据源架构）
   Future<void> deleteAppointment(int appointmentId) async {
+    final session = _boundSession();
+    if (session != null) {
+      await session.deleteAppointmentRecord(appointmentId);
+      await getAllAppointments(forceRefresh: true);
+      notifyListeners();
+      return;
+    }
     try {
       final success = await _currentDataSource.deleteAppointment(appointmentId);
       if (success) {
@@ -599,6 +715,14 @@ class AppointmentProvider extends ChangeNotifier {
 
   // 获取今日预约（使用数据源架构）
   Future<List<Appointment>> getTodayAppointments({String? doctorName}) async {
+    if (_boundSession() != null) {
+      final rows = doctorName == null
+          ? await getAllAppointments()
+          : await getAppointmentsByDoctor(doctorName);
+      return rows
+          .where((a) => DateUtils.isSameDay(a.appointmentDate, DateTime.now()))
+          .toList();
+    }
     try {
       return await _currentDataSource.getTodayAppointments(
           doctorName: doctorName);
@@ -611,6 +735,17 @@ class AppointmentProvider extends ChangeNotifier {
 
   // 获取特定医生的所有预约（使用数据源架构）
   Future<List<Appointment>> getAppointmentsByDoctor(String doctorName) async {
+    if (_boundSession() != null) {
+      final result = <Appointment>[];
+      for (final appointment in await getAllAppointments()) {
+        final id = appointment.patientId;
+        if (id != null &&
+            (await _patientProvider?.getPatient(id))?.doctor == doctorName) {
+          result.add(appointment);
+        }
+      }
+      return result;
+    }
     try {
       final key = buildCacheKey([_effectiveDataSourceType, doctorName]);
       final cached = _doctorAppointmentsCache.get(key);
@@ -683,6 +818,14 @@ class AppointmentProvider extends ChangeNotifier {
 
   // 根据ID获取预约
   Future<Appointment?> getAppointmentById(int id) async {
+    final session = _boundSession();
+    if (session != null) {
+      final resolved = await session.resolveAppointmentId(id);
+      for (final appointment in await getAllAppointments()) {
+        if (appointment.id == resolved) return appointment;
+      }
+      return null;
+    }
     try {
       return await _currentDataSource.getAppointmentById(id);
     } catch (e) {
@@ -694,6 +837,7 @@ class AppointmentProvider extends ChangeNotifier {
 
   // 创建预约（使用数据源架构）
   Future<int> createAppointment(Appointment appointment) async {
+    if (_boundSession() != null) return addAppointment(appointment);
     try {
       final id = await _currentDataSource.createAppointment(appointment);
       if (id > 0) {

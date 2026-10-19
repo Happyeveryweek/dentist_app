@@ -1,3 +1,4 @@
+import '../../../services/data_sync/replica_data_sources.dart';
 import 'package:sqflite/sqflite.dart';
 import 'user_connection_service.dart';
 import 'user_mysql_role_repair_service.dart';
@@ -21,10 +22,13 @@ class UserDataRepairService {
        _mySqlRoleRepairService = UserMySqlRoleRepairService(
          connectionService: connectionService,
        ),
-       _sqliteRoleRepairService = UserSqliteRoleRepairService(database: database);
+       _sqliteRoleRepairService = UserSqliteRoleRepairService(
+         database: database,
+       );
 
   /// 修复数据库中的无效角色值
   Future<void> fixInvalidRoles() async {
+    if (boundReplicaSession != null) return;
     try {
       AppLogger.info('开始修复数据库中的无效角色值...');
 

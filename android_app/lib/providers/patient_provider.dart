@@ -1,3 +1,5 @@
+import '../services/data_sync/replica_data_sources.dart';
+import '../services/data_sync/replica_provider_mixin.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import '../models/database_models.dart';
@@ -14,7 +16,12 @@ import '../features/patients/services/patient_deletion_service.dart';
 import '../utils/app_logger.dart';
 
 // 患者管理提供者，专门处理患者相关的状态管理和流程编排
-class PatientProvider extends ChangeNotifier {
+class PatientProvider extends ChangeNotifier with ReplicaProviderMixin {
+  @override
+  void invalidateReplicaCaches() {
+    _cacheHelper.clearCache();
+  }
+
   // 初始化服务
   final PatientInitializationService _initService =
       PatientInitializationService();
@@ -56,6 +63,8 @@ class PatientProvider extends ChangeNotifier {
 
   // 获取当前数据源（必须可用，否则抛出异常）
   PatientDataSource get _currentDataSource {
+    final session = protocolSession;
+    if (session != null) return ReplicaPatientDataSource(session);
     return _initService.currentDataSource;
   }
 
@@ -64,6 +73,7 @@ class PatientProvider extends ChangeNotifier {
     dynamic dbProvider, {
     UserProvider? userProvider,
   }) async {
+    if (protocolSession != null) initialized = false;
     if (initialized) return;
 
     if (userProvider != null) {
@@ -348,14 +358,14 @@ class PatientProvider extends ChangeNotifier {
 
   // 添加患者
   Future<int> addPatient(Patient patient) async {
-    if (!_hasPatientAccess) return -1;
+    if (!_hasPatientAccess) return replicaFailureId('权限不足或数据库未初始化');
     final user = _userProvider?.currentUser;
     final doctor = user?.doctor?.trim();
     if (doctor != null && doctor.isNotEmpty) {
       patient.doctor = doctor;
     }
     final wrapper = _dbWrapper;
-    if (wrapper == null) return -1;
+    if (wrapper == null) return replicaFailureId('权限不足或数据库未初始化');
 
     return await wrapper.wrapOperation('addPatient', () async {
       try {
@@ -381,7 +391,7 @@ class PatientProvider extends ChangeNotifier {
 
     return await wrapper.wrapOperation('updatePatient', () async {
       try {
-        AppLogger.info('开始更新患者数据: ${patient.toMap()}');
+        AppLogger.info('开始更新患者数据');
 
         // 生成更新时间
         patient.updatedAt = DateTime.now();

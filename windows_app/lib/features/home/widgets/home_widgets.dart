@@ -11,6 +11,7 @@ import '../../../providers/financial_provider.dart';
 import '../../../providers/medical_record_provider.dart';
 import '../../../providers/material_provider.dart';
 import '../../../widgets/success_toast.dart';
+import '../../../services/data_sync/sync_runtime.dart';
 
 class NavigationItem {
   final IconData icon;
@@ -57,57 +58,59 @@ class UserInfoSection extends StatelessWidget {
                     height: 44,
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: context.tokens.primaryAccent, width: 2),
+                      border: Border.all(
+                          color: context.tokens.primaryAccent, width: 2),
                     ),
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(6),
                       child: () {
                         final imageData = currentUser.imageData;
                         return imageData != null && imageData.isNotEmpty
-                          ? Image.memory(
-                              Uint8List.fromList(imageData),
-                              width: 44,
-                              height: 44,
-                              fit: BoxFit.cover,
-                              gaplessPlayback: true,
-                              errorBuilder: (context, error, stackTrace) {
-                                return Container(
-                                  color: context.tokens.border,
-                                  child: Icon(
-                                    Icons.error_outline,
-                                    size: 18,
-                                    color: context.tokens.textMuted,
-                                  ),
-                                );
-                              },
-                            )
-                          : Container(
-                              color: context.tokens.inputBackground,
-                              child: currentUser.role == 'doctor' ||
-                                      currentUser.role == 'admin'
-                                  ? Image.asset(
-                                      'assets/icons/doctor.png',
-                                      width: 44,
-                                      height: 44,
-                                      fit: BoxFit.cover,
-                                      gaplessPlayback: true,
-                                    )
-                                  : Image.asset(
-                                      'assets/icons/nurse.png',
-                                      width: 44,
-                                      height: 44,
-                                      fit: BoxFit.cover,
-                                      gaplessPlayback: true,
+                            ? Image.memory(
+                                Uint8List.fromList(imageData),
+                                width: 44,
+                                height: 44,
+                                fit: BoxFit.cover,
+                                gaplessPlayback: true,
+                                errorBuilder: (context, error, stackTrace) {
+                                  return Container(
+                                    color: context.tokens.border,
+                                    child: Icon(
+                                      Icons.error_outline,
+                                      size: 18,
+                                      color: context.tokens.textMuted,
                                     ),
-                            );
-                        }(),
+                                  );
+                                },
+                              )
+                            : Container(
+                                color: context.tokens.inputBackground,
+                                child: currentUser.role == 'doctor' ||
+                                        currentUser.role == 'admin'
+                                    ? Image.asset(
+                                        'assets/icons/doctor.png',
+                                        width: 44,
+                                        height: 44,
+                                        fit: BoxFit.cover,
+                                        gaplessPlayback: true,
+                                      )
+                                    : Image.asset(
+                                        'assets/icons/nurse.png',
+                                        width: 44,
+                                        height: 44,
+                                        fit: BoxFit.cover,
+                                        gaplessPlayback: true,
+                                      ),
+                              );
+                      }(),
                     ),
                   )
                 : Container(
                     width: 44,
                     height: 44,
                     decoration: BoxDecoration(
-                      color: context.tokens.primaryAccent.withValues(alpha: 0.1),
+                      color:
+                          context.tokens.primaryAccent.withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Icon(
@@ -182,6 +185,7 @@ class UserInfoSection extends StatelessWidget {
     final medicalRecordProvider = context.read<MedicalRecordProvider>();
     final materialProvider = context.read<MaterialProvider>();
 
+    await SyncRuntime.instance.releaseSession();
     await userProvider.clearSession();
     await databaseProvider.clearSession();
     patientProvider.clearCache();

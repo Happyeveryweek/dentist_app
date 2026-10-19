@@ -1,3 +1,5 @@
+import '../../../services/data_sync/replica_form_mixin.dart';
+import '../../../services/data_sync/replica_data_sources.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
@@ -30,7 +32,8 @@ class FinancialRecordDialog extends StatefulWidget {
   State<FinancialRecordDialog> createState() => _FinancialRecordDialogState();
 }
 
-class _FinancialRecordDialogState extends State<FinancialRecordDialog> {
+class _FinancialRecordDialogState extends State<FinancialRecordDialog>
+    with ReplicaFormMixin<FinancialRecordDialog> {
   FinancialRecord get _record {
     final record = widget.record;
     if (record == null) {
@@ -75,6 +78,13 @@ class _FinancialRecordDialogState extends State<FinancialRecordDialog> {
   @override
   void initState() {
     super.initState();
+    final original = widget.record;
+    initializeReplicaEdit(
+      displayedRows: {
+        if (original != null && original.id != null)
+          'financial_records:${original.id}': original.toMap(),
+      },
+    );
     _isEditing = widget.record != null;
     _initializeControllers();
     if (widget.isEditingNotesOnly) {
@@ -294,7 +304,9 @@ class _FinancialRecordDialogState extends State<FinancialRecordDialog> {
     });
   }
 
-  Future<void> _saveFinancialRecord() async {
+  Future<void> _saveFinancialRecord() => runReplicaEdit(_persistReplicaForm);
+
+  Future<void> _persistReplicaForm() async {
     final formState = _formKey.currentState;
     if (formState == null || !formState.validate()) {
       return;
@@ -320,9 +332,10 @@ class _FinancialRecordDialogState extends State<FinancialRecordDialog> {
         context,
         listen: false,
       );
-      final existingPatient = selectedPatientId == null
-          ? null
-          : await patientProvider.getPatientById(selectedPatientId);
+      final existingPatient =
+          selectedPatientId == null
+              ? null
+              : await patientProvider.getPatientById(selectedPatientId);
       if (existingPatient == null) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -354,6 +367,53 @@ class _FinancialRecordDialogState extends State<FinancialRecordDialog> {
         listen: false,
       );
 
+      if (boundReplicaSession != null) {
+        final now = DateTimeFormatter.nowLocal();
+        final old = widget.record;
+        final patientId = selectedPatientId ?? old?.patientId;
+        if (patientId == null) throw StateError('请选择患者');
+        final record = FinancialRecord(
+          id: old?.id,
+          patientId: patientId,
+          totalQuantity: old?.totalQuantity ?? 0,
+          notes: _notesController.text.trim(),
+          createdAt: old?.createdAt ?? now,
+          updatedAt: now,
+        );
+        final previous = _financialItems.isEmpty ? null : _financialItems.first;
+        final date = DateTimeFormatter.fromDbString(
+          '${_chargeDateController.text} 00:00:00',
+        );
+        await financialProvider.saveFinancialAggregate(
+          record,
+          widget.isEditingNotesOnly
+              ? <FinancialItem>[]
+              : [
+                FinancialItem(
+                  id: previous?.id,
+                  financialRecordId: old?.id ?? 0,
+                  itemName: _itemNameController.text.trim(),
+                  paymentMethod: FinancialPaymentMethodHelper.toStorageValue(
+                    _paymentMethod,
+                  ),
+                  itemPrice:
+                      double.tryParse(_receivableAmountController.text) ?? 0,
+                  processingFee:
+                      double.tryParse(_processingFeeController.text) ?? 0,
+                  quantity: previous?.quantity ?? 1,
+                  totalPrice:
+                      double.tryParse(_collectedAmountController.text) ?? 0,
+                  chargeDate: date,
+                  createdAt: previous?.createdAt ?? now,
+                  updatedAt: now,
+                ),
+              ],
+        );
+        if (!mounted) return;
+        Navigator.of(context).pop(true);
+        SuccessToastManager.show(context, message: '财务记录保存成功');
+        return;
+      }
       if (_isEditing) {
         // 更新现有记录
         final selectedPatient = _selectedPatient;

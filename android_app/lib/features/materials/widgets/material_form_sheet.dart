@@ -1,3 +1,5 @@
+import '../../../services/data_sync/replica_form_mixin.dart';
+import '../../../services/data_sync/replica_data_sources.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -18,7 +20,8 @@ class MaterialFormPage extends StatefulWidget {
   State<MaterialFormPage> createState() => _MaterialFormPageState();
 }
 
-class _MaterialFormPageState extends State<MaterialFormPage> {
+class _MaterialFormPageState extends State<MaterialFormPage>
+    with ReplicaFormMixin<MaterialFormPage> {
   late final TextEditingController _nameController;
   late final TextEditingController _codeController;
   late final TextEditingController _quantityController;
@@ -36,6 +39,13 @@ class _MaterialFormPageState extends State<MaterialFormPage> {
   @override
   void initState() {
     super.initState();
+    final original = widget.material;
+    initializeReplicaEdit(
+      displayedRows: {
+        if (original != null && original.id != null)
+          'materials:${original.id}': original.toMap(),
+      },
+    );
     final material = widget.material;
     _nameController = TextEditingController(text: material?.materialName ?? '');
     _codeController = TextEditingController(
@@ -125,7 +135,9 @@ class _MaterialFormPageState extends State<MaterialFormPage> {
     onSelected(selected);
   }
 
-  Future<void> _submit() async {
+  Future<void> _submit() => runReplicaEdit(_persistReplicaForm);
+
+  Future<void> _persistReplicaForm() async {
     if (_saving) return;
     if (!isMaterialNameValid(_nameController.text)) {
       SuccessToastManager.showError(context, message: '请输入材料名称');
@@ -159,7 +171,7 @@ class _MaterialFormPageState extends State<MaterialFormPage> {
       final success =
           _isEditing
               ? await provider.updateMaterial(draft) > 0
-              : await provider.addMaterial(draft) > 0;
+              : isSavedMaterialId(await provider.addMaterial(draft));
       if (!mounted) return;
       if (success) {
         Navigator.of(context).pop(true);
@@ -375,3 +387,6 @@ class _MaterialFormPageState extends State<MaterialFormPage> {
     );
   }
 }
+
+bool isSavedMaterialId(int id) =>
+    id > 0 || (id < 0 && boundReplicaSession != null);

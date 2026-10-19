@@ -1,3 +1,4 @@
+import '../../../services/data_sync/sync_runtime.dart';
 import 'package:mysql1/mysql1.dart';
 import '../../../utils/log_manager.dart';
 import '../../../models/data_source.dart';
@@ -14,7 +15,9 @@ class MaterialSyncService {
   });
 
   /// 判断是否需要同步（当前使用 SQLite 数据源时需要同步到 MySQL）
-  bool get needsSync => getEffectiveDataSourceType().isSqliteDataSource;
+  bool get needsSync =>
+      SyncRuntime.instance.session == null &&
+      getEffectiveDataSourceType().isSqliteDataSource;
 
   /// 尝试将SQLite中的材料同步到MySQL（非阻塞操作）
   Future<void> syncMaterialToMySQL(

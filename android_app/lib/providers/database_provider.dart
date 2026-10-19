@@ -1,3 +1,5 @@
+import '../services/data_sync/sync_runtime.dart';
+import '../services/data_sync/replica_data_sources.dart';
 import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:mysql1/mysql1.dart';
@@ -86,6 +88,10 @@ class DatabaseProvider extends ChangeNotifier {
 
   // 强制数据同步（供外部调用）
   Future<bool> forceDataSync() async {
+    if (SyncRuntime.instance.session != null ||
+        SyncRuntime.instance.requiresConfiguredSession) {
+      return (await SyncRuntime.instance.synchronize()).ok;
+    }
     return await _syncService.forceDataSync();
   }
 
@@ -144,6 +150,15 @@ class DatabaseProvider extends ChangeNotifier {
 
   // 初始化数据库
   Future<void> initDatabase() async {
+    final session = boundReplicaSession;
+    if (session != null) {
+      _healthService.stopHealthMonitoring();
+      _dbType = 'sqlite';
+      _dbPath = session.cache.path;
+      _initialized = session.readyForRead;
+      notifyListeners();
+      return;
+    }
     if (_initialized) {
       AppLogger.info('数据库已经初始化，跳过初始化过程');
       return;
@@ -231,6 +246,8 @@ class DatabaseProvider extends ChangeNotifier {
 
   // 获取SQLite数据库实例（供其他Provider使用）
   Future<Database?> get sqliteDatabase async {
+    final session = boundReplicaSession;
+    if (session != null) return session.cache;
     if (_dbType == 'sqlite' && _initialized) {
       return await _sqliteInitService.getDatabase();
     }

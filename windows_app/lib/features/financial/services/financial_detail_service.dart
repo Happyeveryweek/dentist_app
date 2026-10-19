@@ -1,3 +1,4 @@
+import '../../../services/data_sync/replica_data_sources.dart';
 import '../../../models/financial_record.dart';
 import '../../../models/financial_item.dart';
 import '../../../providers/financial_provider.dart';
@@ -87,7 +88,7 @@ class FinancialDetailService {
 
         final recordId = await financialProvider.addFinancialRecord(newRecord);
 
-        if (recordId > 0) {
+        if (recordId > 0 || (recordId < 0 && boundReplicaSession != null)) {
           // 返回创建的记录
           return newRecord.copyWith(id: recordId);
         } else {

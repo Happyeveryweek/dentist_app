@@ -46,6 +46,25 @@ void main() {
     expect(source.upgradedPassword, isNotNull);
   });
 
+  test('MySQL 模式登录只验证，不在认证里升级密码', () async {
+    final source = _FakeUserDataSource(User(
+      id: 4,
+      username: 'mysql-user',
+      password: md5.convert('legacy-password'.codeUnits).toString(),
+      role: 'doctor',
+    ));
+
+    final user = await authenticationService.authenticate(
+      dataSource: source,
+      username: 'mysql-user',
+      password: 'legacy-password',
+      upgradeMode: PasswordUpgradeMode.deferToSyncCommand,
+    );
+
+    expect(user, isNotNull);
+    expect(source.upgradedPassword, isNull);
+  });
+
   test('固定默认密码不能绕过普通账户认证', () async {
     final source = _FakeUserDataSource(User(
       id: 2,

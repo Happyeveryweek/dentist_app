@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../../../theme/theme_context_extensions.dart';
 import '../../../models/backup_log.dart';
+import '../../../services/data_sync/database_targets.dart';
 import '../../../widgets/success_toast.dart';
 
 /// 备份日志对话框
@@ -78,6 +79,8 @@ class BackupLogDialog extends StatelessWidget {
                               .format(log.backupDate),
                           style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
+                        Text(log.target == null ? '历史记录' : '${BackupTarget.parse(log.target)?.label ?? log.target} · ${log.trigger == 'automatic' ? '自动' : '手动'}'),
+                        if (log.batchId != null) SelectableText('批次：${log.batchId}\n对象：${log.identity ?? ''}'),
                         const SizedBox(height: 4),
                         if (log.success)
                           Text('备份路径: ${log.backupPath}')

@@ -9,6 +9,9 @@ import '../../../utils/log_manager.dart';
 import '../../../utils/pinyin_util.dart';
 import '../../../data_sources/patient_data_source.dart';
 import '../../../models/data_source.dart';
+import '../../../services/data_sync/patient_sync_session.dart';
+import '../../../services/data_sync/sync_protocol.dart';
+import '../../../services/data_sync/sync_runtime.dart';
 
 /// 患者核心业务服务
 /// 负责处理增删改业务逻辑、数据同步以及二进制格式转换
@@ -29,8 +32,75 @@ class PatientCoreService {
     required this.getEffectiveDataSourceType,
   });
 
+  PatientSyncSession? get _boundPatientSession {
+    final current = SyncRuntime.instance.session;
+    if (current is! PatientSyncSession) return null;
+    return current;
+  }
+
+  Map<String, Object?> _protocolFields(Patient patient) {
+    return {
+      'name': patient.name,
+      'gender': patient.gender,
+      'age': patient.age,
+      'phone': patient.phone,
+      'doctor': patient.doctor,
+      'address': patient.address,
+      'address_pinyin': patient.addressPinyin,
+      'medical_record_number': patient.medicalRecordNumber,
+      'identification_number': patient.identificationNumber,
+      'dental_condition': patient.dentalCondition,
+      'treatment_items': patient.treatmentItems,
+      'medical_history': patient.medicalHistory,
+      'name_pinyin': patient.namePinyin ?? PinyinUtil.toPinyin(patient.name),
+      'name_initials':
+          patient.nameInitials ?? PinyinUtil.getInitials(patient.name),
+      'first_visit_date': DateTimeFormatter.toDbString(patient.firstVisitDate),
+      'created_at': DateTimeFormatter.toDbString(patient.createdAt),
+      'updated_at': DateTimeFormatter.toDbString(patient.updatedAt),
+      'total_cost': patient.totalCost.toString(),
+    };
+  }
+
+  Future<int> addPatientWithAppointments(
+    Patient patient,
+    List<Map<String, Object?>> appointments,
+  ) async {
+    final bound = _boundPatientSession;
+    if (bound == null) {
+      return addPatient(patient);
+    }
+    return bound.createPatientWithAppointments(
+      _protocolFields(patient),
+      appointments,
+    );
+  }
+
+  Future<void> updatePatientWithAppointments(
+      Patient patient, List<Map<String, Object?>> appointments,
+      {Map<String, Object?>? changedFields}) async {
+    final bound = _boundPatientSession;
+    final id = patient.id;
+    if (bound == null || id == null) throw StateError('聚合更新需要已绑定会话和患者 ID');
+    await bound.updatePatientWithAppointments(
+        id, changedFields ?? _protocolFields(patient), appointments,
+        expectedRevision: patient.syncRevision);
+  }
+
   /// 添加患者
   Future<int> addPatient(Patient patient) async {
+    final bound = _boundPatientSession;
+    if (bound != null) {
+      return bound.createPatient(_protocolFields(patient));
+    }
+    final runtime = SyncRuntime.instance;
+    if (runtime.ownsWrites) {
+      final current = runtime.session;
+      if (current == null) {
+        throw SyncProtocolException('not_ready', '同步会话丢失');
+      }
+      return current.savePatient(_protocolFields(patient));
+    }
     final dataSource = getCurrentDataSource();
     if (dataSource == null) throw Exception('数据源未初始化');
 
@@ -55,6 +125,16 @@ class PatientCoreService {
 
   /// 更新患者
   Future<bool> updatePatient(Patient patient) async {
+    final bound = _boundPatientSession;
+    if (bound != null) {
+      final patientId = patient.id;
+      if (patientId == null) {
+        throw SyncProtocolException('validation', '更新患者必须提供 ID');
+      }
+      await bound.updatePatient(patientId, _protocolFields(patient),
+          expectedRevision: patient.syncRevision);
+      return true;
+    }
     final dataSource = getCurrentDataSource();
     if (dataSource == null) throw Exception('数据源未初始化');
     if (patient.id == null) throw Exception('更新患者必须提供ID');
@@ -82,6 +162,11 @@ class PatientCoreService {
   /// 删除患者
   Future<bool> deletePatient(int patientId,
       {String? patientName, dynamic medicalRecordNumber}) async {
+    final bound = _boundPatientSession;
+    if (bound != null) {
+      await bound.deletePatient(patientId);
+      return true;
+    }
     final dataSource = getCurrentDataSource();
     if (dataSource == null) throw Exception('数据源未初始化');
 
@@ -200,6 +285,14 @@ class PatientCoreService {
   /// 检查病历号是否存在
   Future<bool> checkMedicalRecordExists(int medicalRecordNumber,
       [int? excludePatientId]) async {
+    final bound = _boundPatientSession;
+    if (bound != null) {
+      final rows = await bound.listPatients();
+      return rows.any((row) {
+        if (row['medical_record_number'] != medicalRecordNumber) return false;
+        return excludePatientId == null || row['id'] != excludePatientId;
+      });
+    }
     final dataSource = getCurrentDataSource();
     if (dataSource == null) throw Exception('数据源未初始化');
     return await dataSource.checkMedicalRecordExists(
@@ -209,6 +302,14 @@ class PatientCoreService {
   /// 检查姓名是否存在
   Future<bool> checkPatientNameExists(String name,
       [int? excludePatientId]) async {
+    final bound = _boundPatientSession;
+    if (bound != null) {
+      final rows = await bound.listPatients();
+      return rows.any((row) {
+        if (row['name'] != name) return false;
+        return excludePatientId == null || row['id'] != excludePatientId;
+      });
+    }
     final dataSource = getCurrentDataSource();
     if (dataSource == null) throw Exception('数据源未初始化');
     return await dataSource.checkPatientNameExists(name, excludePatientId);
@@ -263,6 +364,11 @@ class PatientCoreService {
 
   /// 手动同步单个患者到 MySQL，等待完成并返回是否成功
   Future<bool> syncPatientToMySQL(int patientId) async {
+    final bound = _boundPatientSession;
+    if (bound != null) {
+      final result = await bound.synchronize();
+      return result.ok;
+    }
     if (!getEffectiveDataSourceType().isSqliteDataSource) return false;
     final dataSource = getCurrentDataSource();
     if (dataSource == null) return false;
@@ -289,6 +395,16 @@ class PatientCoreService {
   /// 对比 SQLite 与 MySQL 中同一患者数据是否一致
   /// 返回 true=一致 / false=不一致 / null=无法比较（连接不可用或非 SQLite 主库）
   Future<bool?> comparePatientSyncStatus(int patientId) async {
+    final bound = _boundPatientSession;
+    if (bound != null) {
+      if (!bound.readyForRead ||
+          bound.offline ||
+          bound.blockedMessage != null) {
+        return null;
+      }
+      final pending = await bound.pendingTasks();
+      return pending.isEmpty;
+    }
     if (!getEffectiveDataSourceType().isSqliteDataSource) return null;
 
     try {

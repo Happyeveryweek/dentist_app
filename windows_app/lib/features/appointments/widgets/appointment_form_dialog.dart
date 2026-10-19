@@ -17,6 +17,7 @@ import './appointment_cost_status_section.dart';
 import './appointment_notes_section.dart';
 import '../../../widgets/patient_selection_dialog.dart';
 import '../../../utils/log_manager.dart';
+import '../../../services/data_sync/sync_protocol.dart';
 import '../services/latest_patient_teeth.dart';
 import 'appointment_treatment_utils.dart';
 
@@ -24,12 +25,14 @@ class AppointmentFormDialog extends StatefulWidget {
   final DateTime initialDate;
   final Appointment? appointment;
   final Patient? preselectedPatient;
+  final Future<void> Function(Appointment)? onSave;
 
   const AppointmentFormDialog({
     Key? key,
     required this.initialDate,
     this.appointment,
     this.preselectedPatient,
+    this.onSave,
   }) : super(key: key);
 
   @override
@@ -52,6 +55,8 @@ class _AppointmentFormDialogState extends State<AppointmentFormDialog> {
       TextEditingController();
   List<Patient> _patients = [];
   bool _isLoadingPatients = true;
+  bool _isSaving = false;
+  String? _saveError;
 
   // 牙齿情况数据。版本号只在按患者重新加载时递增，避免输入时重建输入框。
   List<Map<String, String>> _teethData = blankAppointmentTeethData();
@@ -323,6 +328,7 @@ class _AppointmentFormDialogState extends State<AppointmentFormDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final saveError = _saveError;
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
       backgroundColor: Colors.transparent,
@@ -418,7 +424,9 @@ class _AppointmentFormDialogState extends State<AppointmentFormDialog> {
                       child: IconButton(
                         icon: Icon(Icons.close,
                             color: context.colors.onPrimary, size: 18),
-                        onPressed: () => Navigator.of(context).pop(),
+                        onPressed: _isSaving
+                            ? null
+                            : () => Navigator.of(context).pop(),
                         splashRadius: 16,
                         tooltip: '关闭',
                         padding: const EdgeInsets.all(4),
@@ -514,6 +522,13 @@ class _AppointmentFormDialogState extends State<AppointmentFormDialog> {
                 ),
               ),
 
+              if (saveError != null)
+                Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                  child: Text(saveError,
+                      style: TextStyle(color: context.tokens.error)),
+                ),
               // 底部操作按钮
               Container(
                 padding: const EdgeInsets.all(12),
@@ -528,7 +543,8 @@ class _AppointmentFormDialogState extends State<AppointmentFormDialog> {
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
                     TextButton(
-                      onPressed: () => Navigator.of(context).pop(),
+                      onPressed:
+                          _isSaving ? null : () => Navigator.of(context).pop(),
                       style: TextButton.styleFrom(
                         padding: const EdgeInsets.symmetric(
                             horizontal: 24, vertical: 12),
@@ -547,43 +563,71 @@ class _AppointmentFormDialogState extends State<AppointmentFormDialog> {
                     ),
                     const SizedBox(width: 16),
                     ElevatedButton(
-                      onPressed: () {
-                        final selectedPatient = _selectedPatient;
-                        if (_formKey.currentState?.validate() != true ||
-                            selectedPatient == null) {
-                          return;
-                        }
-                        _ensurePendingTreatmentInputIncluded();
-                        final appointmentDateTime = DateTime(
-                          _date.year,
-                          _date.month,
-                          _date.day,
-                          _time.hour,
-                          _time.minute,
-                        );
+                      onPressed: _isSaving
+                          ? null
+                          : () async {
+                              final selectedPatient = _selectedPatient;
+                              if (_formKey.currentState?.validate() != true ||
+                                  selectedPatient == null) {
+                                return;
+                              }
+                              _ensurePendingTreatmentInputIncluded();
+                              final appointmentDateTime = DateTime(
+                                _date.year,
+                                _date.month,
+                                _date.day,
+                                _time.hour,
+                                _time.minute,
+                              );
 
-                        // 构建预约对象
-                        final appointment = Appointment(
-                          id: widget.appointment?.id,
-                          patientId: selectedPatient.id,
-                          patient: selectedPatient,
-                          appointmentDate: appointmentDateTime,
-                          status: _status,
-                          treatmentType: _buildTreatmentTypeData(),
-                          notes: _notesController.text.isEmpty
-                              ? null
-                              : _notesController.text,
-                          cost: _costController.text.isEmpty
-                              ? null
-                              : double.tryParse(_costController.text),
-                          createdAt:
-                              widget.appointment?.createdAt ?? DateTime.now(),
-                          updatedAt: DateTime.now(),
-                        );
+                              // 构建预约对象
+                              final appointment = Appointment(
+                                id: widget.appointment?.id,
+                                syncRevision: widget.appointment?.syncRevision,
+                                patientId: selectedPatient.id,
+                                patient: selectedPatient,
+                                appointmentDate: appointmentDateTime,
+                                appointmentTime:
+                                    '${_time.hour.toString().padLeft(2, '0')}:${_time.minute.toString().padLeft(2, '0')}:00',
+                                status: _status,
+                                treatmentType: _buildTreatmentTypeData(),
+                                notes: _notesController.text.isEmpty
+                                    ? null
+                                    : _notesController.text,
+                                cost: _costController.text.isEmpty
+                                    ? null
+                                    : double.tryParse(_costController.text),
+                                createdAt: widget.appointment?.createdAt ??
+                                    DateTime.now(),
+                                updatedAt: DateTime.now(),
+                              );
 
-                        Navigator.of(context).pop(appointment);
-                        return;
-                      },
+                              final onSave = widget.onSave;
+                              if (onSave != null) {
+                                setState(() {
+                                  _isSaving = true;
+                                  _saveError = null;
+                                });
+                                try {
+                                  await onSave(appointment);
+                                } catch (error) {
+                                  if (mounted) {
+                                    setState(() => _saveError =
+                                        error is SyncProtocolException
+                                            ? error.message
+                                            : '预约保存失败，输入已保留，请重试');
+                                  }
+                                  return;
+                                } finally {
+                                  if (mounted) {
+                                    setState(() => _isSaving = false);
+                                  }
+                                }
+                              }
+                              if (!context.mounted) return;
+                              Navigator.of(context).pop(appointment);
+                              return;
+                            },
                       style: ElevatedButton.styleFrom(
                         backgroundColor: context.tokens.primaryAccent,
                         foregroundColor: context.colors.onPrimary,
@@ -595,7 +639,9 @@ class _AppointmentFormDialogState extends State<AppointmentFormDialog> {
                         elevation: 2,
                       ),
                       child: Text(
-                        widget.appointment == null ? '添加' : '更新',
+                        _isSaving
+                            ? '保存中…'
+                            : (widget.appointment == null ? '添加' : '更新'),
                         style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,

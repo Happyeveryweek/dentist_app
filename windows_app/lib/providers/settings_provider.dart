@@ -13,6 +13,9 @@ import 'package:dentist_app_windows/theme/app_theme.dart';
 import 'package:dentist_app_windows/config/app_defaults.dart';
 import 'package:dentist_app_windows/models/data_source.dart';
 import '../utils/log_manager.dart';
+import '../services/data_sync/database_targets.dart';
+import '../services/data_sync/sync_runtime.dart';
+import '../services/data_sync/sync_session_factory.dart';
 
 class SettingsProvider extends ChangeNotifier {
   // ==================== Service 实例 ====================
@@ -25,6 +28,18 @@ class SettingsProvider extends ChangeNotifier {
       DatabaseStructureDetectionService();
 
   // ==================== 状态字段 ====================
+
+  BackupTarget? backupTargetV2;
+  final Map<String, DateTime> backupLastSuccessV2 = {};
+  Future<void> confirmBackupTarget(BackupTarget target) async {
+    backupTargetV2 = target;
+    await _saveSettings();
+    notifyListeners();
+  }
+  Future<void> recordBackupSuccess(String identity, DateTime time) async {
+    backupLastSuccessV2[identity] = time;
+    await updateLastBackupDate(time);
+  }
 
   // Windows 主题变体
   WindowsThemeVariant _windowsThemeVariant = WindowsThemeVariant.medicalBlue;
@@ -48,8 +63,17 @@ class SettingsProvider extends ChangeNotifier {
   bool get autoBackup => _backupManagementService.autoBackup;
   int get backupInterval => _backupManagementService.backupInterval;
   DateTime? get lastBackupDate => _backupManagementService.lastBackupDate;
-  String get dataSourceType => _dataSourceManagementService.dataSourceType;
-  String get dataSourceMode => _dataSourceManagementService.dataSourceMode;
+  String get dataSourceType {
+    if (SyncRuntime.instance.session != null ||
+        SyncRuntime.instance.requiresConfiguredSession) {
+      return DataSourceType.mysql.storageValue;
+    }
+    if (SyncSessionFactory.standaloneSqlitePath != null) {
+      return DataSourceType.sqlite.storageValue;
+    }
+    return _dataSourceManagementService.dataSourceType;
+  }
+  String get dataSourceMode => DataSourceMode.global.storageValue;
   String get sqliteDbPath => _dataSourceManagementService.sqliteDbPath;
   String get customSqliteDbPath =>
       _dataSourceManagementService.customSqliteDbPath;
@@ -63,8 +87,8 @@ class SettingsProvider extends ChangeNotifier {
   Map<String, dynamic>? get lastMySQLSettings =>
       _dataSourceManagementService.lastMySQLSettings;
   String get backupDataSource => _dataSourceManagementService.backupDataSource;
-  Map<String, String> get moduleDataSources =>
-      _dataSourceManagementService.moduleDataSources;
+  // 历史模块配置仅保留在原配置中，运行时所有模块统一使用全局数据源。
+  Map<String, String> get moduleDataSources => const {};
 
   Map<String, String> _defaultModuleDataSources() {
     return _dataSourceManagementService.defaultModuleDataSources;
@@ -96,6 +120,15 @@ class SettingsProvider extends ChangeNotifier {
   }
 
   void _applyLoadedSettings(Map<String, dynamic> settings) {
+    backupTargetV2 = BackupTarget.parse(settings['backupTargetV2']);
+    backupLastSuccessV2.clear();
+    final history = settings['backupLastSuccessV2'];
+    if (history is Map) {
+      for (final entry in history.entries) {
+        final date = DateTime.tryParse(entry.value.toString());
+        if (date != null) backupLastSuccessV2[entry.key.toString()] = date;
+      }
+    }
     // 主题设置：历史配置迁移，任何旧值统一映射到标准主题
     _windowsThemeVariant = WindowsThemeVariantParsing.fromStorageValue(
       settings['windowsThemeVariant']?.toString(),
@@ -164,6 +197,8 @@ class SettingsProvider extends ChangeNotifier {
     final settings = <String, dynamic>{
       'windowsThemeVariant': _windowsThemeVariant.storageValue,
       'appName': _appName,
+      'backupTargetV2': backupTargetV2?.value,
+      'backupLastSuccessV2': backupLastSuccessV2.map((key, value) => MapEntry(key, value.toIso8601String())),
       'backupPath': _backupManagementService.backupPath,
       'backupPath2': _backupManagementService.backupPath2,
       'autoBackup': _backupManagementService.autoBackup,

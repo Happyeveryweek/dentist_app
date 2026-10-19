@@ -150,16 +150,20 @@ class _MaterialDetailManagerState extends State<MaterialDetailManager> {
     }
 
     final onMaterialsChanged = widget.onMaterialsChanged;
+    final patientProvider = context.read<PatientProvider>();
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (context) => SingleMaterialEditor(
-        patientId: patientId,
-        onSave: (material) {
-          // 添加成功后刷新列表
-          _loadMaterials();
-          onMaterialsChanged?.call();
-        },
+      builder: (context) => ChangeNotifierProvider<PatientProvider>.value(
+        value: patientProvider,
+        child: SingleMaterialEditor(
+          patientId: patientId,
+          onSave: (material) {
+            // 添加成功后刷新列表
+            _loadMaterials();
+            onMaterialsChanged?.call();
+          },
+        ),
       ),
     );
   }
@@ -184,17 +188,21 @@ class _MaterialDetailManagerState extends State<MaterialDetailManager> {
     }
 
     final onMaterialsChanged = widget.onMaterialsChanged;
+    final patientProvider = context.read<PatientProvider>();
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (context) => SingleMaterialEditor(
-        material: material,
-        patientId: patientId,
-        onSave: (updatedMaterial) {
-          // 编辑成功后刷新列表
-          _loadMaterials();
-          onMaterialsChanged?.call();
-        },
+      builder: (context) => ChangeNotifierProvider<PatientProvider>.value(
+        value: patientProvider,
+        child: SingleMaterialEditor(
+          material: material,
+          patientId: patientId,
+          onSave: (updatedMaterial) {
+            // 编辑成功后刷新列表
+            _loadMaterials();
+            onMaterialsChanged?.call();
+          },
+        ),
       ),
     );
   }

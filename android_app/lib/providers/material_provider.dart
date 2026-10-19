@@ -1,3 +1,5 @@
+import '../services/data_sync/replica_data_sources.dart';
+import '../services/data_sync/replica_provider_mixin.dart';
 import 'package:flutter/foundation.dart';
 import '../models/material.dart';
 import '../utils/database_operation_wrapper.dart';
@@ -9,7 +11,15 @@ import '../features/materials/services/material_initialization_service.dart';
 import 'dart:async';
 import '../utils/app_logger.dart';
 
-class MaterialProvider extends ChangeNotifier {
+class MaterialProvider extends ChangeNotifier with ReplicaProviderMixin {
+  @override
+  void invalidateReplicaCaches() {
+    _cachedMaterials = null;
+    _cachedStatistics = null;
+    _materialsCachedAt = null;
+    _statisticsCachedAt = null;
+  }
+
   List<DentalMaterial>? _cachedMaterials;
   Map<String, dynamic>? _cachedStatistics;
   DateTime? _materialsCachedAt;
@@ -50,6 +60,8 @@ class MaterialProvider extends ChangeNotifier {
 
   // 获取当前数据源（优先使用数据源对象）
   MaterialDataSource get _currentDataSource {
+    final session = protocolSession;
+    if (session != null) return ReplicaMaterialDataSource(session);
     if (_dataSourceType == 'mysql') {
       final dataSource = _mysqlDataSource;
       if (dataSource == null) throw Exception('MySQL材料数据源未初始化');
@@ -86,6 +98,7 @@ class MaterialProvider extends ChangeNotifier {
 
   // 从DatabaseProvider获取数据库连接
   Future<void> initializeFromDatabase(dynamic dbProvider) async {
+    if (protocolSession != null) _isInitializedFlag = false;
     if (_isInitializedFlag || _isInitializing) return;
 
     _isInitializing = true;
@@ -331,14 +344,14 @@ class MaterialProvider extends ChangeNotifier {
     }
 
     final wrapper = _dbWrapper;
-    if (wrapper == null) return -1;
+    if (wrapper == null) return replicaFailureId('权限不足或数据库未初始化');
 
     return await wrapper.wrapOperation('addMaterial', () async {
       try {
         // 使用数据源模式（统一接口）
         final id = await _currentDataSource.createMaterial(material);
 
-        if (id > 0) {
+        if (id > 0 || (id < 0 && boundReplicaSession != null)) {
           _clearCache();
           markMaterialsNeedRefresh();
         }

@@ -3,7 +3,7 @@ import 'package:file_picker/file_picker.dart';
 
 import '../../../providers/database_provider.dart';
 import '../../../providers/settings_provider.dart';
-import '../../../models/backup_log.dart';
+import '../../../services/data_sync/target_backup_service.dart';
 import 'package:dentist_app_windows/utils/log_manager.dart';
 import '../../../models/data_source.dart';
 
@@ -29,157 +29,14 @@ class BackupRestoreService {
     required String path1,
     required String path2,
   }) async {
-    LogManager.i('BackupRestoreService', '开始执行备份操作，路径1: $path1, 路径2: $path2');
-
-    // 如果两个路径都为空，提示用户至少设置一个
-    if (path1.isEmpty && path2.isEmpty) {
-      return BackupResult(
-        success: false,
-        errorMessage: '请至少设置一个备份目录后再执行备份',
-        successPaths: [],
-      );
+    try {
+      final result = await TargetBackupService.backup(_settingsProvider);
+      return BackupResult(success: result.success,
+          errorMessage: result.failures.isEmpty ? null : result.failures.entries.map((e) => '${e.key}：${e.value}').join('\n'),
+          successPaths: result.files);
+    } catch (error) {
+      return BackupResult(success: false, errorMessage: error.toString(), successPaths: []);
     }
-
-    bool backupSuccess = false;
-    String errorMessage = '';
-    List<String> successPaths = [];
-
-    // 执行备份到第一个目录
-    if (path1.isNotEmpty) {
-      try {
-        // 确保目录存在
-        Directory directory = Directory(path1);
-        if (!directory.existsSync()) {
-          try {
-            directory.createSync(recursive: true);
-          } catch (e) {
-            throw Exception('无法创建目录: $e');
-          }
-        }
-
-        await _settingsProvider.setBackupPath(path1);
-
-        // 先验证备份路径
-        final isValid = await _settingsProvider.validateBackupPath(path1);
-        if (!isValid) {
-          throw Exception('备份路径无效: $path1');
-        }
-
-        // 执行备份
-        final backupPath = await _dbProvider.backupDatabase(
-          backupPath: path1,
-          onLogSuccess: (path) => _settingsProvider.logBackupSuccess(path),
-          onLogFailure: (error) => _settingsProvider.logBackupFailure(error),
-          backupDataSource: _settingsProvider.backupDataSource,
-        );
-
-        // 更新备份日期
-        await _settingsProvider.updateLastBackupDate(DateTime.now());
-        backupSuccess = true;
-        successPaths.add(backupPath);
-      } catch (e) {
-        LogManager.e('BackupRestoreService', '备份到目录1失败', error: e);
-        errorMessage = '备份到目录1失败: $e';
-
-        // 记录失败日志
-        await BackupLog.addLog(BackupLog(
-          backupDate: DateTime.now(),
-          backupPath: path1,
-          success: false,
-          errorMessage: e.toString(),
-        ));
-      }
-    } else {
-      // 备份目录1为空，记录日志
-      await BackupLog.addLog(BackupLog(
-        backupDate: DateTime.now(),
-        backupPath: '未设置备份目录1',
-        success: false,
-        errorMessage: '备份目录1为空，跳过备份',
-      ));
-    }
-
-    // 执行备份到第二个目录
-    if (path2.isNotEmpty) {
-      try {
-        // 确保目录存在
-        Directory directory = Directory(path2);
-        if (!directory.existsSync()) {
-          try {
-            directory.createSync(recursive: true);
-          } catch (e) {
-            throw Exception('无法创建目录: $e');
-          }
-        }
-
-        await _settingsProvider.setBackupPath(path2);
-
-        // 先验证备份路径
-        final isValid = await _settingsProvider.validateBackupPath(path2);
-        if (!isValid) {
-          throw Exception('备份路径无效: $path2');
-        }
-
-        // 执行备份到第二个目录
-        final backupPath2 = await _dbProvider.backupDatabase(
-          backupPath: path2,
-          onLogSuccess: (path) => _settingsProvider.logBackupSuccess(path),
-          onLogFailure: (error) => _settingsProvider.logBackupFailure(error),
-          backupDataSource: _settingsProvider.backupDataSource,
-        );
-
-        // 更新备份日期
-        await _settingsProvider.updateLastBackupDate(DateTime.now());
-
-        backupSuccess = true;
-        successPaths.add(backupPath2);
-      } catch (e) {
-        LogManager.e('BackupRestoreService', '备份到目录2失败', error: e);
-        if (errorMessage.isNotEmpty) {
-          errorMessage += '\n';
-        }
-        errorMessage += '备份到目录2失败: $e';
-
-        // 记录失败日志
-        await BackupLog.addLog(BackupLog(
-          backupDate: DateTime.now(),
-          backupPath: path2,
-          success: false,
-          errorMessage: e.toString(),
-        ));
-      }
-    } else {
-      // 备份目录2为空，记录日志
-      await BackupLog.addLog(BackupLog(
-        backupDate: DateTime.now(),
-        backupPath: '未设置备份目录2',
-        success: false,
-        errorMessage: '备份目录2为空，跳过备份',
-      ));
-    }
-
-    // 恢复到第一个备份路径（如果有）
-    if (path1.isNotEmpty) {
-      await _settingsProvider.setBackupPath(path1);
-    } else if (path2.isNotEmpty) {
-      await _settingsProvider.setBackupPath(path2);
-    }
-
-    // 根据备份结果显示不同的提示
-    if (!backupSuccess) {
-      LogManager.e('BackupRestoreService', '备份失败，错误信息', error: errorMessage);
-      return BackupResult(
-        success: false,
-        errorMessage: errorMessage.isEmpty ? '备份失败' : errorMessage,
-        successPaths: successPaths,
-      );
-    }
-
-    return BackupResult(
-      success: true,
-      errorMessage: null,
-      successPaths: successPaths,
-    );
   }
 
   /// 选择备份文件

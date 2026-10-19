@@ -1,9 +1,12 @@
+import '../../../services/data_sync/patient_sync_session.dart';
+import '../../../services/data_sync/sync_runtime.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:dentist_app/theme/app_theme.dart';
 import 'package:dentist_app/models/sync_config.dart';
 import 'package:dentist_app/providers/database_provider.dart';
 import 'package:dentist_app/utils/message_toast_helper.dart';
+import 'package:dentist_app/utils/sync_manager.dart';
 import 'package:dentist_app/utils/datetime_formatter.dart';
 import 'package:dentist_app/screens/sync_logs_screen.dart';
 
@@ -17,8 +20,54 @@ class SyncConfigSection extends StatefulWidget {
 }
 
 class _SyncConfigSectionState extends State<SyncConfigSection> {
+  bool _protocolBusy = false;
+  String? _protocolMessage;
+  Future<void> _synchronizeProtocol() async {
+    if (_protocolBusy) return;
+    setState(() => _protocolBusy = true);
+    try {
+      final result = await SyncRuntime.instance.synchronize();
+      _protocolMessage = result.message;
+    } catch (error) {
+      _protocolMessage = '同步未完成：$error';
+    }
+    if (mounted) setState(() => _protocolBusy = false);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final session = SyncRuntime.instance.session;
+    if (session != null || SyncRuntime.instance.requiresConfiguredSession) {
+      final replica = session is PatientSyncSession ? session : null;
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Text(
+            'MySQL 主库同步',
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            replica == null
+                ? '会话尚未就绪，请检查全局数据源配置'
+                : replica.offline
+                ? '当前使用本地完整副本'
+                : '当前使用 MySQL 主库及本地镜像',
+          ),
+          if (replica != null)
+            Text('离线重连周期：${replica.reconnectSeconds ~/ 60} 分钟。可在全局数据源中调整五档周期。'),
+          const Text('在线写入后自动更新本地副本；离线任务持久保存，连接恢复并以原账号登录后自动回传。'),
+          if (_protocolMessage != null)
+            SelectableText(_protocolMessage as String),
+          if (_protocolBusy) const LinearProgressIndicator(),
+          FilledButton.icon(
+            onPressed: _protocolBusy ? null : _synchronizeProtocol,
+            icon: const Icon(Icons.sync),
+            label: const Text('立即同步'),
+          ),
+        ],
+      );
+    }
     return FutureBuilder<SyncConfig>(
       future: SyncConfig.loadSyncConfig(),
       builder: (context, snapshot) {
@@ -96,7 +145,9 @@ class _SyncConfigSectionState extends State<SyncConfigSection> {
                   // 手动同步按钮
                   ElevatedButton.icon(
                     onPressed:
-                        provider.isConnected && provider.dbType == 'mysql'
+                        (SyncRuntime.instance.session != null ||
+                                provider.isConnected &&
+                                    provider.dbType == 'mysql')
                             ? () async {
                               try {
                                 MessageToastHelper.showInfo(context, '数据同步已启动');
@@ -112,7 +163,7 @@ class _SyncConfigSectionState extends State<SyncConfigSection> {
                                   } else {
                                     MessageToastHelper.showError(
                                       context,
-                                      '数据同步失败',
+                                      SyncManager.lastMessage,
                                     );
                                   }
                                 }

@@ -22,6 +22,12 @@ class AppPaths {
     }
   }
 
+  /// v2 同步配置所在目录。不创建文件，也不读取旧的 sync_config.json。
+  static Future<String> get configDirectory async {
+    final appPath = await appDataPath;
+    return path.join(appPath, 'config');
+  }
+
   /// 同步配置文件路径
   static Future<String> get syncConfigPath async {
     final appPath = await appDataPath;

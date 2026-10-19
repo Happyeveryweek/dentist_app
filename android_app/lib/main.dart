@@ -1,3 +1,5 @@
+import 'services/data_sync/sync_status_banner.dart';
+import 'services/data_sync/sync_credentials.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -24,6 +26,8 @@ import 'models/sync_config.dart';
 import 'utils/app_lifecycle_manager.dart';
 import 'utils/connection_manager.dart';
 import 'utils/app_logger.dart';
+import 'utils/app_paths.dart';
+import 'services/data_sync/sync_session_factory.dart';
 
 // 临时声明的加载和错误页面
 class SplashScreen extends StatelessWidget {
@@ -140,6 +144,9 @@ class _MyAppState extends State<MyApp> {
       builder: (context, settings, _) {
         return AppLifecycleManager(
           child: MaterialApp(
+            builder:
+                (context, child) =>
+                    SyncStatusBanner(child: child ?? const SizedBox.shrink()),
             navigatorKey: appState.navigatorKey,
             debugShowCheckedModeBanner: false,
             title: '牙科诊所管理系统',
@@ -244,6 +251,11 @@ void main() async {
   // 立即初始化设置提供者（不依赖数据库）
   final settingsProvider = SettingsProvider();
   await settingsProvider.init();
+  SyncSessionFactory.readCredential = readMysqlSyncCredential;
+  await SyncSessionFactory.attachFromConfigDirectory(
+    await AppPaths.configDirectory,
+    openMysql: SyncSessionFactory.connectExplicitMysql,
+  );
 
   // 在后台异步初始化数据库和自动同步
   unawaited(initializeDatabaseInBackground(databaseProvider, settingsProvider));

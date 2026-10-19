@@ -1,3 +1,4 @@
+import '../../../services/data_sync/replica_data_sources.dart';
 import '../../../models/database_models.dart';
 import '../../../utils/database_operation_wrapper.dart';
 import '../helpers/patient_cache_helper.dart';
@@ -13,6 +14,12 @@ class PatientDeletionService {
     required DatabaseOperationWrapper dbWrapper,
     required PatientCacheHelper cacheHelper,
   }) async {
+    final session = boundReplicaSession;
+    if (session != null) {
+      await session.deletePatient(patientId);
+      cacheHelper.clearCache();
+      return 1;
+    }
     return await dbWrapper.wrapOperation('deletePatient', () async {
       try {
         AppLogger.info('开始删除患者ID $patientId 及其关联预约');

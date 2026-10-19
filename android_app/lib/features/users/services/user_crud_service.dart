@@ -1,3 +1,4 @@
+import '../../../services/data_sync/replica_data_sources.dart';
 import 'package:flutter/foundation.dart';
 import 'package:mysql1/mysql1.dart';
 import 'package:sqflite/sqflite.dart';
@@ -151,6 +152,14 @@ class UserCrudService {
       try {
         final hashedPassword = _passwordService.hashPassword(user.password);
 
+        if (boundReplicaSession != null) {
+          final id = await _currentDataSource().createUser(
+            user.copyWith(password: hashedPassword),
+          );
+          _clearCache();
+          _markUsersNeedRefresh();
+          return id;
+        }
         int id = 0;
 
         if (_dataSourceType() == 'sqlite') {
@@ -226,6 +235,12 @@ class UserCrudService {
 
     return await dbWrapper.wrapOperation('updateUser', () async {
       try {
+        if (boundReplicaSession != null) {
+          final success = await _currentDataSource().updateUser(user);
+          _clearCache();
+          _markUsersNeedRefresh();
+          return success;
+        }
         bool success = false;
 
         if (_dataSourceType() == 'sqlite') {
@@ -311,6 +326,12 @@ class UserCrudService {
     }
 
     try {
+      if (boundReplicaSession != null) {
+        final success = await _currentDataSource().deleteUser(userId);
+        _clearCache();
+        _markUsersNeedRefresh();
+        return success;
+      }
       bool success = false;
 
       if (_dataSourceType() == 'sqlite') {

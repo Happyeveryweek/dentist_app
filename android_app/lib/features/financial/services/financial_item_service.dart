@@ -1,3 +1,4 @@
+import '../../../services/data_sync/replica_data_sources.dart';
 import '../../../models/financial_item.dart';
 import '../../../data_sources/financial_data_source.dart';
 import '../../../utils/database_operation_wrapper.dart';
@@ -47,25 +48,22 @@ class FinancialItemService {
     final wrapper = _dbWrapper;
     if (wrapper == null) return [];
 
-    return await wrapper.wrapOperation(
-      'getFinancialItemsByRecordId',
-      () async {
-        try {
-          // 确保财务记录表存在
-          await _dataSourceService.ensureFinancialRecordsTableExists(
-            dataSourceType: _dataSourceType,
-            sqliteDatabase: _database,
-            mysqlConnection: _currentMysqlConnection,
-          );
+    return await wrapper.wrapOperation('getFinancialItemsByRecordId', () async {
+      try {
+        // 确保财务记录表存在
+        await _dataSourceService.ensureFinancialRecordsTableExists(
+          dataSourceType: _dataSourceType,
+          sqliteDatabase: _database,
+          mysqlConnection: _currentMysqlConnection,
+        );
 
-          // 使用数据源模式（统一接口）
-          return await _currentDataSource.getFinancialItemsByRecordId(recordId);
-        } catch (e) {
-          AppLogger.info('获取财务项目明细失败: $e');
-          rethrow;
-        }
-      },
-    );
+        // 使用数据源模式（统一接口）
+        return await _currentDataSource.getFinancialItemsByRecordId(recordId);
+      } catch (e) {
+        AppLogger.info('获取财务项目明细失败: $e');
+        rethrow;
+      }
+    });
   }
 
   /// 添加财务项目明细
@@ -74,14 +72,14 @@ class FinancialItemService {
     required Function() markFinancialsNeedRefresh,
   }) async {
     final wrapper = _dbWrapper;
-    if (wrapper == null) return -1;
+    if (wrapper == null) return replicaFailureId('权限不足或数据库未初始化');
 
     return await wrapper.wrapOperation('addFinancialItem', () async {
       try {
         // 使用数据源模式（统一接口）
         final id = await _currentDataSource.createFinancialItem(item);
 
-        if (id > 0) {
+        if (id > 0 || (id < 0 && boundReplicaSession != null)) {
           markFinancialsNeedRefresh();
         }
 

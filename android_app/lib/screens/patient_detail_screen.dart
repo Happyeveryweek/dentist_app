@@ -1,3 +1,4 @@
+import '../features/patients/widgets/patient_image_import_page.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'dart:convert';
@@ -67,7 +68,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
               _initPhoneNumbers(freshPatient);
             });
 
-            AppLogger.info('成功更新患者数据: ${freshPatient.toMap()}');
+            AppLogger.info('患者详情已刷新');
           } else {
             if (mounted) {
               AppLogger.info('获取最新患者数据失败，使用缓存数据');
@@ -525,6 +526,30 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
                   const SizedBox(height: 16),
                 ],
 
+                PermissionWrapper(
+                  module: 'patients',
+                  action: 'edit',
+                  recordDoctor: _currentPatient.doctor,
+                  hideWhenDenied: true,
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      icon: const Icon(Icons.add_photo_alternate),
+                      label: const Text('导入图片'),
+                      onPressed: () async {
+                        await Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder:
+                                (_) => PatientImageImportPage(
+                                  patient: _currentPatient,
+                                ),
+                          ),
+                        );
+                        if (mounted) setState(() {});
+                      },
+                    ),
+                  ),
+                ),
                 // 患者图片查看器
                 Consumer<PatientImageProvider>(
                   builder: (context, imageProvider, child) {

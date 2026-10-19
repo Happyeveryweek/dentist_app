@@ -1,3 +1,4 @@
+import '../../../services/data_sync/replica_data_sources.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:fl_chart/fl_chart.dart';
@@ -362,7 +363,11 @@ class FinancialStatsDialogState extends State<FinancialStatsDialog> {
 
   Future<void> _openPatientFinancialDetail(Patient patient) async {
     final patientId = patient.id;
-    if (patientId == null || patientId <= 0) return;
+    if (patientId == null ||
+        patientId == 0 ||
+        (patientId < 0 && boundReplicaSession == null)) {
+      return;
+    }
     final changed = await showFinancialDetailDialog(
       context: context,
       patient: patient,

@@ -4,6 +4,10 @@ import 'package:path/path.dart' as path;
 import '../models/medical_template.dart';
 import '../utils/app_paths.dart';
 import '../utils/log_manager.dart';
+import '../utils/datetime_formatter.dart';
+import 'data_sync/replica_data_sources.dart';
+import 'data_sync/patient_sync_session.dart';
+import 'data_sync/sync_protocol.dart';
 
 /// 医疗模板服务
 /// 负责管理治疗方案模板和医嘱模板的本地JSON文件存储
@@ -174,6 +178,25 @@ class MedicalTemplateService {
 
   /// 获取指定类型的所有模板
   static Future<List<MedicalTemplate>> getTemplates(String type) async {
+    _validateType(type);
+    final session = boundReplicaSession;
+    if (session != null) {
+      final rows = await session.readRows('clinical_text_templates');
+      final templates = [
+        for (final row in rows)
+          if (row['template_type'] == type)
+            MedicalTemplate(
+                id: (row['id'] as int).toString(),
+                title: row['title'] as String,
+                content: row['content'] as String,
+                type: type,
+                sortOrder: row['sort_order'] as int,
+                createdAt: DateTime.parse(row['created_at'] as String),
+                updatedAt: DateTime.parse(row['updated_at'] as String))
+      ];
+      templates.sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+      return templates;
+    }
     try {
       final filePath = _getTemplateFilePath(type);
       final file = File(filePath);
@@ -206,6 +229,20 @@ class MedicalTemplateService {
   /// 保存指定类型的模板列表
   static Future<void> _saveTemplates(
       String type, List<MedicalTemplate> templates) async {
+    final session = boundReplicaSession;
+    if (session != null) {
+      // This entry is only used by the explicit default-initialization action.
+      // Stable keys prevent retries from overwriting user-edited defaults.
+      final rows = await session.readRows('clinical_text_templates');
+      for (final template in templates) {
+        final key = sha256Text('default_template_v1|$type|${template.id}');
+        if (rows.any((row) => row['legacy_source_key'] == key)) continue;
+        await session.saveAggregate(
+            type: CommandType.clinicalTextTemplateSave,
+            fields: {..._databaseFields(template), 'legacy_source_key': key});
+      }
+      return;
+    }
     try {
       final filePath = _getTemplateFilePath(type);
       final file = File(filePath);
@@ -228,6 +265,13 @@ class MedicalTemplateService {
 
   /// 添加新模板
   static Future<void> addTemplate(MedicalTemplate template) async {
+    final session = boundReplicaSession;
+    if (session != null) {
+      await session.saveAggregate(
+          type: CommandType.clinicalTextTemplateSave,
+          fields: _databaseFields(template));
+      return;
+    }
     try {
       final templates = await getTemplates(template.type);
 
@@ -247,6 +291,15 @@ class MedicalTemplateService {
 
   /// 更新模板
   static Future<void> updateTemplate(MedicalTemplate template) async {
+    final session = boundReplicaSession;
+    if (session != null) {
+      final id = int.tryParse(template.id);
+      if (id == null || id == 0) throw StateError('数据库模板 ID 无效');
+      final fields = _databaseFields(template)..remove('created_at');
+      await session.saveAggregate(
+          type: CommandType.clinicalTextTemplateSave, id: id, fields: fields);
+      return;
+    }
     try {
       final templates = await getTemplates(template.type);
 
@@ -266,6 +319,23 @@ class MedicalTemplateService {
 
   /// 删除模板
   static Future<void> deleteTemplate(String type, String id) async {
+    final session = boundReplicaSession;
+    if (session != null) {
+      _validateType(type);
+      final rowId = int.tryParse(id);
+      if (rowId == null || rowId == 0) throw StateError('数据库模板 ID 无效');
+      final actual =
+          await session.resolveRowId('clinical_text_templates', rowId);
+      final rows = await session.cache.query('clinical_text_templates',
+          where: 'id = ? AND template_type = ?', whereArgs: [actual, type]);
+      if (rows.length != 1) throw StateError('模板不存在或类型不符');
+      await session.saveAggregate(
+          type: CommandType.clinicalTextTemplateDelete,
+          id: actual,
+          mutation: MutationKind.delete,
+          fields: const {});
+      return;
+    }
     try {
       final templates = await getTemplates(type);
 
@@ -284,6 +354,24 @@ class MedicalTemplateService {
   }
 
   /// 获取治疗方案模板
+  static void _validateType(String type) {
+    if (!MedicalTemplateType.all.contains(type)) {
+      throw ArgumentError('无效的模板类型: $type');
+    }
+  }
+
+  static Map<String, Object?> _databaseFields(MedicalTemplate template) {
+    _validateType(template.type);
+    return {
+      'template_type': template.type,
+      'title': template.title,
+      'content': template.content,
+      'sort_order': template.sortOrder,
+      'created_at': DateTimeFormatter.toDbString(template.createdAt),
+      'updated_at': DateTimeFormatter.toDbString(template.updatedAt)
+    };
+  }
+
   static Future<List<MedicalTemplate>> getTreatmentTemplates() async {
     return await getTemplates(MedicalTemplateType.treatment);
   }

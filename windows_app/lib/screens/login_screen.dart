@@ -12,6 +12,8 @@ import '../providers/app_state.dart';
 import '../screens/home_screen.dart';
 import '../features/users/helpers/credential_storage_helper.dart';
 import '../utils/log_manager.dart';
+import '../services/data_sync/sync_session_factory.dart';
+import '../services/data_sync/target_backup_service.dart';
 import '../widgets/clickable.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -118,6 +120,11 @@ class _LoginScreenState extends State<LoginScreen>
     });
 
     try {
+      final directory = SyncSessionFactory.configDirectory;
+      if (directory != null) {
+        await SyncSessionFactory.attachFromConfigDirectory(directory);
+      }
+      if (!mounted) return;
       final dbProvider = Provider.of<DatabaseProvider>(context, listen: false);
 
       // 确保数据库已初始化
@@ -153,6 +160,14 @@ class _LoginScreenState extends State<LoginScreen>
         final currentUser = await dbProvider.getCurrentUser();
 
         if (currentUser != null) {
+          final userId = currentUser.id;
+          if (userId != null) {
+            try {
+              await SyncSessionFactory.recoverAuthenticatedUser(userId);
+            } catch (e) {
+              LogManager.e('LoginScreen', '同步队列恢复失败', error: e);
+            }
+          }
           try {
             // 加载用户权限到UserProvider
             await userProvider.loadUserPermissions(currentUser);
@@ -165,6 +180,10 @@ class _LoginScreenState extends State<LoginScreen>
         }
 
         if (!mounted) return;
+        Future<void>(() async {
+          try { await TargetBackupService.checkDue(settingsProvider); }
+          catch (_) { LogManager.w('LoginScreen', '自动备份未完成，请在备份设置查看'); }
+        });
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(builder: (context) => const HomeScreen()),
@@ -177,6 +196,7 @@ class _LoginScreenState extends State<LoginScreen>
       }
     } catch (e) {
       LogManager.e('LoginScreen', '登录时出错', error: e);
+      if (!mounted) return;
       setState(() {
         _errorMessage = '登录时出错: $e';
       });

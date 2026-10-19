@@ -10,6 +10,9 @@ import '../../../models/appointment.dart';
 import '../../../models/appointment_status.dart';
 import '../../../providers/appointment_provider.dart';
 import '../../../providers/patient_provider.dart';
+import '../../../services/data_sync/patient_sync_session.dart';
+import '../../../services/data_sync/sync_protocol.dart';
+import '../../../services/data_sync/sync_runtime.dart';
 import '../../../providers/user_provider.dart';
 
 import '../../../widgets/modern_date_picker.dart';
@@ -20,6 +23,8 @@ import '../services/patient_default_doctor_resolver.dart';
 import 'patient_form_components.dart';
 import '../../../utils/permission_utils.dart';
 import '../../../utils/log_manager.dart';
+import '../../../utils/datetime_formatter.dart';
+import '../../../utils/pinyin_util.dart';
 
 // 患者表单对话框组件
 class PatientFormDialog extends StatefulWidget {
@@ -41,6 +46,8 @@ class _PatientFormDialogState extends State<PatientFormDialog> {
   List<String> _appointmentTreatmentSuggestions = [];
   int? _savedPatientId;
   bool _isDefaultDoctorLoading = false;
+  PatientProvider? _patientProvider;
+  Map<String, Object?>? _initialEditableFields;
 
   // Overlay 相关（保留在 State 中，与 Flutter Overlay 交互紧密）
   OverlayEntry? _overlayEntry;
@@ -64,11 +71,36 @@ class _PatientFormDialogState extends State<PatientFormDialog> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final provider = context.read<PatientProvider>();
+    final currentId = _savedPatientId ?? widget.patient?.id;
+    if (currentId != null) provider.noteOpenForm(currentId);
+    if (!identical(_patientProvider, provider)) {
+      _patientProvider?.removeListener(_adoptMappedPatientId);
+      _patientProvider = provider;
+      provider.addListener(_adoptMappedPatientId);
+    }
+  }
+
+  @override
   void dispose() {
+    _patientProvider?.removeListener(_adoptMappedPatientId);
     _formState.nameController.removeListener(_onNameChanged);
     _formState.dispose();
     _hideExistingPatientOverlay();
     super.dispose();
+  }
+
+  void _adoptMappedPatientId() {
+    final provider = _patientProvider;
+    final currentId = _savedPatientId ?? widget.patient?.id;
+    if (provider == null || currentId == null || !mounted) return;
+    final resolved = provider.resolveDisplayedPatientId(currentId);
+    if (resolved == currentId) return;
+    setState(() {
+      _savedPatientId = resolved;
+    });
   }
 
   void _onNameChanged() {
@@ -110,7 +142,15 @@ class _PatientFormDialogState extends State<PatientFormDialog> {
           Provider.of<PatientProvider>(context, listen: false);
       int defaultRecordNumber = 1;
 
-      if (patientProvider.dataSourceType == 'sqlite') {
+      final session = SyncRuntime.instance.session;
+      if (session is PatientSyncSession) {
+        for (final row in await session.listPatients()) {
+          final mrn = row['medical_record_number'];
+          if (mrn is int && mrn >= defaultRecordNumber) {
+            defaultRecordNumber = mrn + 1;
+          }
+        }
+      } else if (patientProvider.dataSourceType == 'sqlite') {
         final db = patientProvider.database;
         if (db == null) return;
         final result = await db.query(
@@ -230,6 +270,7 @@ class _PatientFormDialogState extends State<PatientFormDialog> {
       }
 
       _loadDentalCondition();
+      _initialEditableFields = _editableFields();
     }
   }
 
@@ -419,6 +460,26 @@ class _PatientFormDialogState extends State<PatientFormDialog> {
         },
       ),
     );
+  }
+
+  List<Map<String, Object?>> _appointmentCommandFields() {
+    final fields = <Map<String, Object?>>[];
+    for (final row in _formState.dentalChartRows) {
+      final draft = _formState.appointmentDraftFor(row);
+      if (!draft.enabled) continue;
+      final appointmentDateTime = draft.appointmentDateTime;
+      fields.add({
+        'appointment_date': DateFormat('yyyy-MM-dd HH:mm:ss').format(
+          appointmentDateTime,
+        ),
+        'appointment_time': DateFormat('HH:mm:ss').format(appointmentDateTime),
+        'status': AppointmentStatus.scheduled.storageValue,
+        'treatment_type': draft.treatmentController.text,
+        'created_at': DateFormat('yyyy-MM-dd HH:mm:ss').format(DateTime.now()),
+        'updated_at': DateFormat('yyyy-MM-dd HH:mm:ss').format(DateTime.now()),
+      });
+    }
+    return fields;
   }
 
   Future<void> _createSelectedAppointments(Patient patient) async {
@@ -713,6 +774,50 @@ class _PatientFormDialogState extends State<PatientFormDialog> {
         _addNewDentalChartRow();
       }
     });
+    _initialEditableFields = _editableFields();
+  }
+
+  Map<String, Object?> _editableFields() {
+    final phone = _formState.buildPhoneData();
+    String? optional(String value) => value.isEmpty ? null : value;
+    return {
+      'name': _formState.nameController.text,
+      'age': int.tryParse(_formState.ageController.text) ?? 0,
+      'gender': _formState.gender,
+      'phone': phone is List ? jsonEncode(phone) : phone,
+      'medical_record_number':
+          int.tryParse(_formState.medicalRecordController.text),
+      'address': optional(_formState.addressController.text),
+      'identification_number': optional(_formState.idNumberController.text),
+      'doctor': optional(_formState.doctorController.text.trim()),
+      'dental_condition': _generateDentalConditionJson(),
+      'treatment_items': optional(_formState.treatmentItemsController.text),
+      'first_visit_date':
+          DateTimeFormatter.toDbString(_formState.firstVisitDate),
+    };
+  }
+
+  Map<String, Object?> _changedFields() {
+    final initial = _initialEditableFields;
+    if (initial == null) {
+      throw SyncProtocolException('validation', '缺少独立表单编辑基准，已保留输入');
+    }
+    final fields = <String, Object?>{
+      for (final entry in _editableFields().entries)
+        if (entry.value != initial[entry.key]) entry.key: entry.value,
+      'updated_at': DateTimeFormatter.toDbString(DateTime.now()),
+    };
+    final name = fields['name'];
+    if (name is String) {
+      fields['name_pinyin'] = PinyinUtil.toPinyin(name);
+      fields['name_initials'] = PinyinUtil.getInitials(name);
+    }
+    if (fields.containsKey('address')) {
+      final address = fields['address'];
+      fields['address_pinyin'] =
+          address is String ? PinyinUtil.toPinyin(address) : null;
+    }
+    return fields;
   }
 
   void _checkNameExists() async {
@@ -1125,10 +1230,13 @@ class _PatientFormDialogState extends State<PatientFormDialog> {
         String dentalCondition = _generateDentalConditionJson();
 
         // 创建患者对象
+        final rawPatientId = _savedPatientId ??
+            _formState.editingExistingPatient?.id ??
+            widget.patient?.id;
         final Patient patient = Patient(
-          id: _savedPatientId ??
-              _formState.editingExistingPatient?.id ??
-              widget.patient?.id,
+          id: rawPatientId == null
+              ? null
+              : patientProvider.resolveDisplayedPatientId(rawPatientId),
           name: _formState.nameController.text,
           namePinyin:
               (_formState.editingExistingPatient ?? widget.patient)?.namePinyin,
@@ -1157,6 +1265,8 @@ class _PatientFormDialogState extends State<PatientFormDialog> {
               ? _formState.treatmentItemsController.text
               : null,
           firstVisitDate: _formState.firstVisitDate,
+          medicalHistory: (_formState.editingExistingPatient ?? widget.patient)
+              ?.medicalHistory,
           totalCost: (_formState.editingExistingPatient ?? widget.patient)
                   ?.totalCost ??
               0.0,
@@ -1164,16 +1274,40 @@ class _PatientFormDialogState extends State<PatientFormDialog> {
                   ?.createdAt ??
               DateTime.now(),
           updatedAt: DateTime.now(),
+          syncRevision: (_formState.editingExistingPatient ?? widget.patient)
+              ?.syncRevision,
         );
 
-        final savedPatient = await _savePatientAndGetId(patient);
+        final appointmentFields = _appointmentCommandFields();
+        final Patient savedPatient;
+        if (SyncRuntime.instance.session is PatientSyncSession) {
+          if (patient.id == null) {
+            final newId = await patientProvider.addPatientWithAppointments(
+                patient, appointmentFields);
+            savedPatient = patient.copyWith(id: newId);
+          } else {
+            await patientProvider.updatePatientWithAppointments(
+                patient, appointmentFields,
+                changedFields: _changedFields());
+            savedPatient = patient.copyWith(
+                id: await (SyncRuntime.instance.session as PatientSyncSession)
+                    .resolvePatientId(patient.id as int));
+          }
+        } else {
+          savedPatient = await _savePatientAndGetId(patient);
+          await _createSelectedAppointments(savedPatient);
+        }
         _savedPatientId = savedPatient.id;
-        await _createSelectedAppointments(savedPatient);
 
         if (!mounted) return;
         widget.onSave(savedPatient);
 
         Navigator.of(context).pop();
+      } on SyncProtocolException catch (error) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.message)),
+        );
       } finally {
         setState(() {
           _formState.isLoading = false;

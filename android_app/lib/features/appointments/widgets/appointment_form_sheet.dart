@@ -1,3 +1,4 @@
+import '../../../services/data_sync/replica_form_mixin.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
@@ -34,7 +35,8 @@ class AppointmentFormSheet extends StatefulWidget {
   State<AppointmentFormSheet> createState() => _AppointmentFormSheetState();
 }
 
-class _AppointmentFormSheetState extends State<AppointmentFormSheet> {
+class _AppointmentFormSheetState extends State<AppointmentFormSheet>
+    with ReplicaFormMixin<AppointmentFormSheet> {
   final _formKey = GlobalKey<FormState>();
 
   // 表单数据
@@ -84,6 +86,13 @@ class _AppointmentFormSheetState extends State<AppointmentFormSheet> {
   @override
   void initState() {
     super.initState();
+    final original = widget.appointment;
+    initializeReplicaEdit(
+      displayedRows: {
+        if (original != null && original.id != null)
+          'appointments:${original.id}': original.toMap(),
+      },
+    );
     _loadTreatmentSuggestions();
     // 不再自动加载患者数据，只在需要时加载
 
@@ -279,7 +288,9 @@ class _AppointmentFormSheetState extends State<AppointmentFormSheet> {
     return json.encode(data);
   }
 
-  Future<void> _saveAppointment() async {
+  Future<void> _saveAppointment() => runReplicaEdit(_persistReplicaForm);
+
+  Future<void> _persistReplicaForm() async {
     if (_selectedPatientId == null) {
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
       ScaffoldMessenger.of(context).showSnackBar(

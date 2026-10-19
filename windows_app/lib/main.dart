@@ -1,3 +1,10 @@
+import 'services/data_sync/sync_status_banner.dart';
+import 'services/data_sync/target_backup_service.dart';
+import 'services/data_sync/patient_sync_session.dart';
+import 'services/data_sync/database_diagnostics_page.dart';
+import 'services/data_sync/sync_runtime.dart';
+import 'services/data_sync/replica_data_sources.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'dart:ui';
@@ -28,6 +35,7 @@ import 'screens/appointments_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/login_screen.dart';
 import 'utils/app_paths.dart';
+import 'services/data_sync/sync_session_factory.dart';
 import 'utils/log_manager.dart';
 import 'utils/single_instance.dart';
 import 'services/medical_template_service.dart';
@@ -100,7 +108,11 @@ void main() async {
 
     // 初始化医疗模板服务（如果没有模板数据则创建默认模板）
     try {
-      final hasTemplateData = await MedicalTemplateService.hasTemplateData();
+      final hasV2Profile =
+          await File('${AppPaths.configDirectory}/${SyncProfileV2.fileName}')
+              .exists();
+      final hasTemplateData =
+          hasV2Profile || await MedicalTemplateService.hasTemplateData();
       if (!hasTemplateData) {
         LogManager.i('Main', 'main(): 初始化默认医疗模板...');
         await MedicalTemplateService.initializeDefaultTemplates();
@@ -152,6 +164,20 @@ void main() async {
         // 设置全局databaseFactory为databaseFactoryFfi
         databaseFactory = databaseFactoryFfi;
         LogManager.i('Main', '数据库工厂初始化成功: $databaseFactory');
+        SyncSessionFactory.readCredential = (_) async =>
+            (await SharedPreferences.getInstance())
+                .getString('mysqlPassword') ??
+            '';
+        try {
+          await SyncSessionFactory.attachFromConfigDirectory(
+            AppPaths.configDirectory,
+            openMysql: SyncSessionFactory.connectExplicitMysql,
+          );
+        } catch (_) {
+          SyncSessionFactory.diagnosticRequired = true;
+          SyncRuntime.instance.requiresConfiguredSession = true;
+          SyncSessionFactory.configurationWarning = '当前 MySQL 专属副本或连接无法打开。请先诊断，不会切到旧 SQLite 继续录入。';
+        }
       } catch (e, stackTrace) {
         LogManager.e('Main', '数据库工厂初始化失败', error: e, stackTrace: stackTrace);
         rethrow;
@@ -548,6 +574,37 @@ class AppWithProviders extends StatefulWidget {
 }
 
 class _AppWithProvidersState extends State<AppWithProviders> {
+  Timer? _backupTimer;
+  UserProvider? _backupUser;
+  SettingsProvider? _backupSettings;
+  void _scheduleBackupCheck() {
+    Future<void>(() async {
+      if (!mounted || _backupUser?.currentUser == null) return;
+      final session = SyncRuntime.instance.session;
+      if (session is PatientSyncSession && !session.authenticatedForMaintenance) return;
+      final settings = _backupSettings;
+      if (settings == null) return;
+      try { await TargetBackupService.checkDue(settings); }
+      catch (_) { LogManager.w('Main', '自动备份未完成，请在备份设置检查目标与目录'); }
+    });
+  }
+  void _startBackupSchedule(SettingsProvider settings) {
+    if (_backupTimer != null) return;
+    _backupSettings = settings;
+    _backupUser = context.read<UserProvider>();
+    _backupUser?.addListener(_scheduleBackupCheck);
+    settings.addListener(_scheduleBackupCheck);
+    _backupTimer = Timer.periodic(const Duration(minutes: 1), (_) => _scheduleBackupCheck());
+    _scheduleBackupCheck();
+  }
+  @override
+  void dispose() {
+    _backupTimer?.cancel();
+    _backupUser?.removeListener(_scheduleBackupCheck);
+    _backupSettings?.removeListener(_scheduleBackupCheck);
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -568,7 +625,27 @@ class _AppWithProvidersState extends State<AppWithProviders> {
     try {
       // 初始化设置
       await settings.init();
+      _startBackupSchedule(settings);
+      if (SyncSessionFactory.diagnosticRequired) return;
+      if (boundReplicaSession != null) {
+        dbProvider.adoptReplicaSession();
+        await _initializeDataProviders(
+            dbProvider: dbProvider,
+            moduleDataSources: const {},
+            dataSourceMode: 'global');
+        return;
+      }
 
+      final standalone = SyncSessionFactory.standaloneSqlitePath;
+      if (standalone != null) {
+        await dbProvider.setDataSourceType('sqlite',
+            customSqlitePath: standalone);
+        await _initializeDataProviders(
+            dbProvider: dbProvider,
+            moduleDataSources: const {},
+            dataSourceMode: 'global');
+        return;
+      }
       // 设置数据源类型 - 确保有默认值
       String dataSourceType = settings.dataSourceType;
       if (dataSourceType.isEmpty) {
@@ -751,9 +828,12 @@ class _AppWithProvidersState extends State<AppWithProviders> {
 
       if (!mounted) return;
       // 在数据库初始化后检查是否需要执行自动备份
-      _checkAutoBackup(settings, dbProvider);
+      _scheduleBackupCheck();
     } catch (e, stackTrace) {
       LogManager.e('Main', '初始化时发生错误', error: e, stackTrace: stackTrace);
+      if (SyncRuntime.instance.requiresConfiguredSession) {
+        return;
+      }
       try {
         // 发生错误时，尝试使用默认SQLite
         LogManager.w('Main', '尝试使用默认SQLite初始化...');
@@ -776,7 +856,11 @@ class _AppWithProvidersState extends State<AppWithProviders> {
       }
     } finally {
       if (mounted) {
-        appState.setInitializing(false, status: '系统就绪');
+        appState.setInitializing(false,
+            status: SyncRuntime.instance.requiresConfiguredSession &&
+                    SyncRuntime.instance.session == null
+                ? '主库会话未就绪，请检查全局数据源配置'
+                : '系统就绪');
       }
     }
   }
@@ -846,44 +930,6 @@ class _AppWithProvidersState extends State<AppWithProviders> {
     );
   }
 
-  // 检查是否需要执行自动备份
-  Future<void> _checkAutoBackup(
-      SettingsProvider settings, DatabaseProvider dbProvider) async {
-    try {
-      // 检查是否启用了自动备份
-      if (settings.autoBackup) {
-        // 获取上次备份日期
-        DateTime? lastBackupDate = settings.lastBackupDate;
-        final now = DateTime.now();
-
-        // 如果从未备份过，或者备份日志被清空导致lastBackupDate为null，则执行备份
-        if (lastBackupDate == null) {
-          await _performBackup(settings, dbProvider);
-        } else {
-          // 计算自上次备份以来的天数 - 修复日期比较问题
-          // 将日期对象转换为年月日格式，忽略时间部分
-          final nowDate = DateTime(now.year, now.month, now.day);
-          final lastBackupDateOnly = DateTime(
-              lastBackupDate.year, lastBackupDate.month, lastBackupDate.day);
-
-          // 计算日期差异（天数）
-          final difference = nowDate.difference(lastBackupDateOnly).inDays;
-
-          // 如果超过设定的备份间隔，执行备份
-          if (difference >= settings.backupInterval) {
-            await _performBackup(settings, dbProvider);
-          } else {
-            LogManager.w('Main', '未达到备份间隔，跳过自动备份');
-          }
-        }
-      } else {
-        LogManager.w('Main', '自动备份未启用');
-      }
-    } catch (e) {
-      LogManager.e('Main', '检查自动备份时出错', error: e);
-    }
-  }
-
   // 紧急数据库创建方法 - 当所有其他方法都失败时使用
   Future<void> _createEmergencyDatabase(
       DatabaseProvider dbProvider, SettingsProvider settings) async {
@@ -904,53 +950,6 @@ class _AppWithProvidersState extends State<AppWithProviders> {
     }
   }
 
-  // 执行备份操作
-  Future<void> _performBackup(
-      SettingsProvider settings, DatabaseProvider dbProvider) async {
-    // 检查备份路径设置
-    final path1 = settings.backupPath;
-    final path2 = settings.backupPath2;
-
-    if (path1.isEmpty && path2.isEmpty) {
-      LogManager.e('Main', '错误：未设置备份路径，无法执行自动备份');
-      return;
-    }
-
-    try {
-      bool backupSuccessful = false;
-
-      // 优先使用第一个备份路径
-      if (path1.isNotEmpty) {
-        await settings.setBackupPath(path1);
-        await dbProvider.backupDatabase();
-        backupSuccessful = true;
-      }
-
-      // 如果设置了第二个备份路径，也执行备份
-      if (path2.isNotEmpty) {
-        await settings.setBackupPath(path2);
-        await dbProvider.backupDatabase();
-        backupSuccessful = true;
-      }
-
-      // 恢复到第一个备份路径
-      if (path1.isNotEmpty) {
-        await settings.setBackupPath(path1);
-      }
-
-      // 手动更新备份日期到今天
-      if (backupSuccessful) {
-        final now = DateTime.now();
-        final todayDate = DateTime(now.year, now.month, now.day);
-        await settings.updateLastBackupDate(todayDate);
-      }
-
-      LogManager.i('Main', '自动备份完成');
-    } catch (e) {
-      LogManager.e('Main', '执行自动备份时出错', error: e);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     try {
@@ -964,7 +963,7 @@ class _AppWithProvidersState extends State<AppWithProviders> {
         builder: (context, child) {
           final content = child;
           if (content == null) return const SizedBox.shrink();
-          return content;
+          return SyncStatusBanner(child: content);
         },
         debugShowCheckedModeBanner: false,
         localizationsDelegates: const [
@@ -979,7 +978,7 @@ class _AppWithProvidersState extends State<AppWithProviders> {
         routes: {
           '/login': (context) => const LoginScreen(),
         },
-        home: const LoginScreen(),
+        home: SyncSessionFactory.diagnosticRequired ? const DatabaseDiagnosticsPage() : const LoginScreen(),
       );
     } catch (e) {
       LogManager.e('Main', 'AppWithProviders build错误', error: e);

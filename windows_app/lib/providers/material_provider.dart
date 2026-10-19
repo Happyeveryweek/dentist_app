@@ -1,3 +1,5 @@
+import '../services/data_sync/replica_provider_mixin.dart';
+import '../services/data_sync/replica_data_sources.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:sqflite/sqflite.dart';
@@ -13,7 +15,14 @@ import '../utils/log_manager.dart';
 /// 材料管理提供者
 /// 负责处理所有与材料相关的数据库操作（不包括患者材料，患者材料在PatientProvider中）
 /// 已升级为数据源架构 + 缓存机制 + MySQL动态连接获取
-class MaterialProvider extends ChangeNotifier {
+class MaterialProvider extends ChangeNotifier with ReplicaProviderMixin {
+  @override
+  void invalidateReplicaCaches() {
+    _cachedMaterials = null;
+    _lastCacheTime = null;
+    _materialsNeedRefresh = true;
+  }
+
   // 数据源实例
   SqliteMaterialDataSource? _sqliteDataSource;
   MySqlMaterialDataSource? _mysqlDataSource;
@@ -67,6 +76,7 @@ class MaterialProvider extends ChangeNotifier {
 
   // Getters
   bool get initialized =>
+      protocolSession?.readyForRead == true ||
       _currentDataSource != null ||
       _database != null ||
       _mysqlConnection != null;
@@ -82,6 +92,8 @@ class MaterialProvider extends ChangeNotifier {
 
   // 获取当前数据源
   MaterialDataSource? get _currentDataSource {
+    final session = protocolSession;
+    if (session != null) return ReplicaMaterialDataSource(session);
     final type = DataSourceType.tryParse(_effectiveDataSourceType);
     if (type == DataSourceType.mysql) {
       // 如果要求使用MySQL但未初始化，尝试降级到SQLite
@@ -106,6 +118,7 @@ class MaterialProvider extends ChangeNotifier {
   }
 
   MaterialDataSource? _dataSourceForType(String? effectiveDataSourceType) {
+    if (boundReplicaSession != null) return _currentDataSource;
     final requestedType = DataSourceType.tryParse(
       effectiveDataSourceType ?? dataSourceType,
     );
@@ -140,6 +153,7 @@ class MaterialProvider extends ChangeNotifier {
     Map<String, String>? moduleDataSources,
     String? dataSourceMode,
   }) async {
+    if (protocolSession != null) { return; }
     try {
       _databaseProvider = dbProvider;
 
@@ -246,6 +260,7 @@ class MaterialProvider extends ChangeNotifier {
 
   // 缓存管理
   bool _isCacheValid() {
+    protocolSession;
     final cached = _cachedMaterials;
     final lastTime = _lastCacheTime;
     return cached != null &&
@@ -424,7 +439,7 @@ class MaterialProvider extends ChangeNotifier {
   Future<int> addMaterial(material_models.MaterialInfo material) async {
     try {
       final id = await _requireDataSource.createMaterial(material);
-      if (id > 0) {
+      if (id > 0 || (id < 0 && boundReplicaSession != null)) {
         clearCache(); // 清除缓存
         notifyListeners();
 

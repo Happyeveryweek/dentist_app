@@ -1,0 +1,117 @@
+{
+  "database": "dental_clinic",
+  "database_uuid": "05f04bb2a04fc8b6f7c874ea2fd06040",
+  "user_provided_backup": true,
+  "old_sqlite_not_imported": true,
+  "started_at": "2026-10-19T01:39:10.883020+00:00",
+  "script_sha256": {
+    "migration.sql": "82756f93d93bb51368ce3b8078be31396d5841d904806a8879585ae91b7af46d",
+    "baseline.sql": "fbbc66936e1f242889378044001893aa2f7cdc632905385e2febcce187aa91fd"
+  },
+  "created_tables": [
+    "app_sync_meta",
+    "app_sync_row_state",
+    "app_sync_receipts",
+    "app_schema_migrations",
+    "clinical_text_templates"
+  ],
+  "status": "mysql_and_both_devices_configured",
+  "row_counts": {
+    "users": 2,
+    "patients": 2122,
+    "materials": 220,
+    "purchase_records": 31,
+    "financial_records": 639,
+    "patient_materials": 4,
+    "appointments": 2,
+    "patient_medical_records": 1,
+    "medical_record_templates": 196,
+    "clinical_text_templates": 0,
+    "purchase_items": 286,
+    "financial_items": 1008,
+    "material_images": 38
+  },
+  "business_data_unchanged": true,
+  "actor_user_id": 1,
+  "windows_device_id": "64553d7cf81b006a3fb5e8ee5c433fa0",
+  "windows_profile": "windows_app/build/windows/x64/runner/Debug/data/config/sync_profile_v2.json",
+  "windows_snapshot_complete": true,
+  "android_device_id": "12556808fce7b924d722898ac314d681",
+  "android_configuration": "installed_on_emulator_5554",
+  "android_snapshot_complete": true,
+  "android_cache_sha256": "e187fdcd3c0edc72c1dd7c38047d02e39eef67717816af2b18f414846e7d4759",
+  "android_credential": "existing_encrypted_credential_matches_formal; secure_storage_migration_on_next_source_restart",
+  "application_startup": "not_run; full_restart_from_updated_sources_required",
+  "baseline_rows": 4549,
+  "remaining_legacy_column_type_differences": [
+    {
+      "table": "users",
+      "column": "username",
+      "actual": "longtext",
+      "manifest": "varchar(20)"
+    },
+    {
+      "table": "users",
+      "column": "email",
+      "actual": "longtext",
+      "manifest": "varchar(120)"
+    },
+    {
+      "table": "users",
+      "column": "doctor",
+      "actual": "longtext",
+      "manifest": "text"
+    },
+    {
+      "table": "users",
+      "column": "password",
+      "actual": "longtext",
+      "manifest": "text"
+    },
+    {
+      "table": "users",
+      "column": "role",
+      "actual": "longtext",
+      "manifest": "varchar(20)"
+    },
+    {
+      "table": "users",
+      "column": "created_at",
+      "actual": "longtext",
+      "manifest": "datetime"
+    },
+    {
+      "table": "users",
+      "column": "updated_at",
+      "actual": "longtext",
+      "manifest": "datetime"
+    },
+    {
+      "table": "users",
+      "column": "avatar",
+      "actual": "longtext",
+      "manifest": "varchar(50)"
+    },
+    {
+      "table": "users",
+      "column": "module_permissions",
+      "actual": "longtext",
+      "manifest": "json"
+    },
+    {
+      "table": "purchase_items",
+      "column": "created_at",
+      "actual": "datetime",
+      "manifest": "varchar(255)"
+    },
+    {
+      "table": "purchase_items",
+      "column": "updated_at",
+      "actual": "datetime",
+      "manifest": "varchar(255)"
+    }
+  ],
+  "formal_revision_after_configuration": 1,
+  "completed_at": "2026-10-19T01:46:17.630278+00:00",
+  "checks": "migration assertions, original business data unchanged under READ locks, per-field replica import comparison, SQLite integrity/foreign keys, Android transfer bytes; no Flutter analyze/test or app startup"
+}

@@ -1,3 +1,6 @@
+import '../services/data_sync/replica_data_sources.dart';
+import '../services/data_sync/sync_session_factory.dart';
+import '../services/data_sync/sync_runtime.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as path;
@@ -88,6 +91,13 @@ class DatabaseProvider extends ChangeNotifier {
     // 服务实例通过 getter 懒加载
   }
 
+  void adoptReplicaSession() {
+    final session = boundReplicaSession;
+    if (session == null) throw StateError('主库会话未就绪');
+    _database = session.cache;
+    _dataSourceType = 'sqlite';
+  }
+
   // 获取当前用户
   Future<User?> getCurrentUser() async {
     if (_currentUser != null) {
@@ -112,6 +122,13 @@ class DatabaseProvider extends ChangeNotifier {
   // 初始化数据库
   Future<void> initDatabase(
       {String? customPath, Map<String, dynamic>? mysqlSettings}) async {
+    final replica = boundReplicaSession;
+    if (replica != null) {
+      _database = replica.cache;
+      _dataSourceType = 'sqlite';
+      return;
+    }
+    customPath = SyncSessionFactory.standaloneSqlitePath ?? customPath;
     LogManager.w('DatabaseProvider', '开始初始化数据库...');
     LogManager.w('DatabaseProvider', '当前数据源类型: $_dataSourceType');
     LogManager.w('DatabaseProvider', '当前工作目录');
@@ -293,6 +310,9 @@ class DatabaseProvider extends ChangeNotifier {
     Function(String)? onLogFailure,
     String? backupDataSource,
   }) async {
+    if (boundReplicaSession != null || SyncRuntime.instance.requiresConfiguredSession) {
+      throw StateError('新版数据源备份必须在“备份与恢复”明确选择主库、专属副本或独立 SQLite；旧二值备份入口已停用');
+    }
     _syncMysqlConnectionFromService();
     _updateServiceConnections();
 

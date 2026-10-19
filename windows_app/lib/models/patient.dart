@@ -7,6 +7,9 @@ import '../utils/map_parser.dart';
 // 患者模型
 class Patient {
   final int? id;
+
+  /// Immutable revision carried by a cached form; never written as a business column.
+  final int? syncRevision;
   final String name;
   final String? namePinyin; // 姓名拼音
   final String? nameInitials; // 姓名首字母缩写
@@ -28,6 +31,7 @@ class Patient {
 
   Patient({
     this.id,
+    this.syncRevision,
     required this.name,
     this.namePinyin,
     this.nameInitials,
@@ -154,6 +158,7 @@ class Patient {
   // 复制Patient对象，但可以修改部分属性
   Patient copyWith({
     int? id,
+    int? syncRevision,
     String? name,
     String? namePinyin,
     String? nameInitials,
@@ -175,6 +180,7 @@ class Patient {
   }) {
     return Patient(
       id: id ?? this.id,
+      syncRevision: syncRevision ?? this.syncRevision,
       name: name ?? this.name,
       namePinyin: namePinyin ?? this.namePinyin,
       nameInitials: nameInitials ?? this.nameInitials,

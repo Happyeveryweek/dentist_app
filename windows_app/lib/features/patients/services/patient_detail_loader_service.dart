@@ -56,8 +56,8 @@ class PatientDetailLoaderService {
     final medicalRecordProvider =
         Provider.of<MedicalRecordProvider>(context, listen: false);
 
-    final patientId = patient.id;
-    if (patientId == null) {
+    final requestedId = patient.id;
+    if (requestedId == null) {
       return PatientDetailData(
         patient: patient,
         appointmentContextPatient: null,
@@ -68,6 +68,9 @@ class PatientDetailLoaderService {
         medicalRecords: [],
       );
     }
+
+    final patientId = patientProvider.resolveDisplayedPatientId(requestedId);
+    patientProvider.noteOpenDetail(patientId);
 
     // 1. 从数据库重新获取最新的患者数据
     Patient? freshPatient;

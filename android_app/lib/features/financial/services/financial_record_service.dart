@@ -1,3 +1,4 @@
+import '../../../services/data_sync/replica_data_sources.dart';
 import '../../../models/financial_record.dart';
 import '../../../data_sources/financial_data_source.dart';
 import '../../../utils/database_operation_wrapper.dart';
@@ -50,7 +51,7 @@ class FinancialRecordService {
     required Function() markFinancialsNeedRefresh,
   }) async {
     final wrapper = _dbWrapper;
-    if (wrapper == null) return -1;
+    if (wrapper == null) return replicaFailureId('权限不足或数据库未初始化');
 
     return await wrapper.wrapOperation('addFinancialRecord', () async {
       try {
@@ -65,7 +66,7 @@ class FinancialRecordService {
         final id = await _currentDataSource.createFinancialRecord(record);
         AppLogger.info('✅ 数据源模式添加成功，ID: $id');
 
-        if (id > 0) {
+        if (id > 0 || (id < 0 && boundReplicaSession != null)) {
           // 清除缓存并标记需要刷新
           await clearCache();
           markFinancialsNeedRefresh();

@@ -1,3 +1,4 @@
+import '../services/data_sync/replica_data_sources.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/purchase_record.dart';
@@ -209,7 +210,7 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
         );
 
         final itemId = await purchaseProvider.addPurchaseItem(purchaseItem);
-        if (itemId > 0) {
+        if (itemId > 0 || (itemId < 0 && boundReplicaSession != null)) {
           // 重新加载采购项目
           await _loadPurchaseItems(refreshRecord: true);
           _dataChanged = true;

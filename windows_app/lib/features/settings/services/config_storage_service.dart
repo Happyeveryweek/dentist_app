@@ -91,6 +91,8 @@ class ConfigStorageService {
       'themeMode': prefs.getInt('themeMode') ?? 0,
       'fontSize': prefs.getDouble('fontSize') ?? 1.0,
       'language': prefs.getString('language') ?? 'zh_CN',
+      'backupTargetV2': prefs.getString('backupTargetV2'),
+      'backupLastSuccessV2': jsonDecode(prefs.getString('backupLastSuccessV2') ?? '{}'),
       'backupPath': prefs.getString('backupPath') ?? '',
       'backupPath2': prefs.getString('backupPath2') ?? '',
       'autoBackup': prefs.getBool('autoBackup') ?? false,
@@ -147,6 +149,11 @@ class ConfigStorageService {
     if (settings.containsKey('language')) {
       await prefs.setString('language', settings['language']);
     }
+
+    final confirmedTarget = settings['backupTargetV2'];
+    if (confirmedTarget is String) await prefs.setString('backupTargetV2', confirmedTarget);
+    final targetHistory = settings['backupLastSuccessV2'];
+    if (targetHistory is Map) await prefs.setString('backupLastSuccessV2', jsonEncode(targetHistory));
 
     // 保存数据备份路径
     if (settings.containsKey('backupPath')) {

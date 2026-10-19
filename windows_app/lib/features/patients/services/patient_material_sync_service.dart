@@ -1,3 +1,4 @@
+import '../../../services/data_sync/sync_runtime.dart';
 import 'package:mysql1/mysql1.dart';
 import 'patient_sync_log_helper.dart';
 import '../../../models/material_image.dart';
@@ -17,7 +18,9 @@ class PatientMaterialSyncService {
     required this.getEffectiveDataSourceType,
   });
 
-  bool get needsSync => getEffectiveDataSourceType().isSqliteDataSource;
+  bool get needsSync =>
+      SyncRuntime.instance.session == null &&
+      getEffectiveDataSourceType().isSqliteDataSource;
 
   Future<void> syncPatientMaterialToMySQL(
     PatientMaterial material,
@@ -516,45 +519,7 @@ class PatientMaterialSyncService {
     required Set<int> localMaterialIds,
     required Map<int, Set<int>> localImageIdsByMaterial,
   }) async {
-    final conn = getSyncMysqlConnection();
-    if (conn == null) return false;
-
-    try {
-      final materialRows = await conn.query(
-        'SELECT id FROM patient_materials WHERE patient_id = ?',
-        [patientId],
-      );
-      for (final row in materialRows) {
-        final materialId = _intValue(row['id']);
-        if (materialId == null || localMaterialIds.contains(materialId)) {
-          continue;
-        }
-        final deleted = await deletePatientMaterialFromMySQL(materialId);
-        if (!deleted) return false;
-      }
-
-      if (localMaterialIds.isEmpty) return true;
-      final materialIdList = localMaterialIds.toList();
-      final placeholders = List.filled(materialIdList.length, '?').join(', ');
-      final imageRows = await conn.query(
-        'SELECT id, material_id FROM material_images WHERE material_id IN ($placeholders)',
-        materialIdList,
-      );
-      for (final row in imageRows) {
-        final imageId = _intValue(row['id']);
-        final materialId = _intValue(row['material_id']);
-        if (imageId == null || materialId == null) continue;
-        final localImageIds = localImageIdsByMaterial[materialId] ?? const {};
-        if (localImageIds.contains(imageId)) continue;
-        final deleted = await deleteMaterialImageFromMySQL(imageId);
-        if (!deleted) return false;
-      }
-      return true;
-    } catch (e) {
-      LogManager.e('PatientMaterialSyncService', '删除 MySQL 中多余患者材料失败',
-          error: e);
-      return false;
-    }
+    throw StateError('delete_missing_locally_retired');
   }
 
   /// 对比该患者 SQLite 与 MySQL 的材料和图片是否一致，包括本地已删除的记录。

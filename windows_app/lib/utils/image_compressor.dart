@@ -103,8 +103,7 @@ class ImageCompressor {
     try {
       final bytes = await file.readAsBytes();
       final originalSize = bytes.length;
-      final extension = file.path.split('.').last.toLowerCase();
-      final imageType = extension == 'png' ? 'png' : 'jpg';
+      const imageType = 'jpg';
       final compressedBytes = await Isolate.run(
         () => _encodeResizedJpeg(bytes, maxSize, quality, '无法解码图片文件'),
       );

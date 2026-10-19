@@ -9,6 +9,21 @@ class AppPaths {
   static String? _appDirectory;
   static String? _dataDirectory;
 
+  /// Dedicated test entrypoint only. Failure must never fall back to live data.
+  static Future<void> initializeIsolatedSyncTest(String directory) async {
+    final root = Directory(directory);
+    final marker = File(path.join(directory, '.dental_sync_test'));
+    if (!path.isAbsolute(directory) ||
+        !await marker.exists() ||
+        (await marker.readAsString()).trim() != 'dental_clinic_test') {
+      throw StateError('测试目录缺少身份标记，已停止');
+    }
+    _appDirectory = root.path;
+    final dataDirectory = path.join(root.path, 'data');
+    await Directory(dataDirectory).create(recursive: true);
+    _dataDirectory = dataDirectory;
+  }
+
   /// 初始化应用路径
   static Future<void> initialize() async {
     try {

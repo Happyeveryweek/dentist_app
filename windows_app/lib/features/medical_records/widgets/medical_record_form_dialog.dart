@@ -1,3 +1,5 @@
+import '../../../services/data_sync/replica_form_mixin.dart';
+import '../../../services/data_sync/replica_data_sources.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -23,6 +25,26 @@ import './template_selection_widget.dart';
 import './info_display_widgets.dart';
 import '../../../utils/log_manager.dart';
 
+Future<PatientMedicalRecord?> showMedicalRecordFormDialog({
+  required BuildContext context,
+  required WidgetBuilder builder,
+}) {
+  final userProvider = context.read<UserProvider>();
+  final medicalRecordProvider = context.read<MedicalRecordProvider>();
+  return showDialog<PatientMedicalRecord>(
+    context: context,
+    barrierDismissible: false,
+    builder: (context) => MultiProvider(
+      providers: [
+        ChangeNotifierProvider<UserProvider>.value(value: userProvider),
+        ChangeNotifierProvider<MedicalRecordProvider>.value(
+            value: medicalRecordProvider),
+      ],
+      child: Builder(builder: builder),
+    ),
+  );
+}
+
 /// 病历表单对话框 - 分步骤表单
 class MedicalRecordFormDialog extends StatefulWidget {
   final Patient patient;
@@ -42,7 +64,7 @@ class MedicalRecordFormDialog extends StatefulWidget {
 }
 
 class _MedicalRecordFormDialogState extends State<MedicalRecordFormDialog>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, ReplicaFormMixin<MedicalRecordFormDialog> {
   late TabController _tabController;
   final _formKey = GlobalKey<FormState>();
   bool _isLoading = false;
@@ -100,6 +122,12 @@ class _MedicalRecordFormDialogState extends State<MedicalRecordFormDialog>
   @override
   void initState() {
     super.initState();
+    final initialReplicaRow = widget.medicalRecord;
+    initializeReplicaEdit(displayedRows: {
+      if (initialReplicaRow != null && initialReplicaRow.id != null)
+        'patient_medical_records:${initialReplicaRow.id}':
+            initialReplicaRow.toMap(),
+    });
     _tabController = TabController(length: 5, vsync: this);
     _initializeForm();
     _loadDentalConditionDates();
@@ -576,7 +604,9 @@ class _MedicalRecordFormDialogState extends State<MedicalRecordFormDialog>
     }
   }
 
-  Future<void> _saveMedicalRecord() async {
+  Future<void> _saveMedicalRecord() => runReplicaEdit(_persistReplicaForm);
+
+  Future<void> _persistReplicaForm() async {
     // 显式校验所有必填字段，避免跨 Tab 切换后 FormState 不可靠导致误判
     String? errorMessage;
     int? errorTabIndex;
@@ -612,7 +642,9 @@ class _MedicalRecordFormDialogState extends State<MedicalRecordFormDialog>
 
     // 验证患者ID
     final patientId = widget.patient.id;
-    if (patientId == null || patientId <= 0) {
+    if (patientId == null ||
+        patientId == 0 ||
+        (patientId < 0 && boundReplicaSession == null)) {
       AppToastManager.showError(
         context,
         message: '患者信息无效，无法保存病历',

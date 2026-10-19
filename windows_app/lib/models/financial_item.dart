@@ -36,6 +36,9 @@ class FinancialItem {
 
     DateTime parseDate(dynamic value) {
       if (value is DateTime) return value;
+      if (value is String && RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value)) {
+        return DateTime.parse(value);
+      }
       return DateTimeFormatter.fromDbString(value.toString());
     }
 

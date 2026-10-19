@@ -1,3 +1,4 @@
+import '../../../services/data_sync/replica_data_sources.dart';
 import '../../../models/patient_medical_record.dart';
 import '../../../data_sources/medical_record_data_source.dart';
 import 'medical_record_sync_service.dart';
@@ -30,7 +31,7 @@ class MedicalRecordService {
 
   /// 数据验证
   String? validateMedicalRecord(PatientMedicalRecord record) {
-    if (record.patientId <= 0) {
+    if (record.patientId == 0) {
       return '患者ID无效';
     }
 
@@ -57,19 +58,15 @@ class MedicalRecordService {
     if (dataSource == null) return false;
     try {
       final records = await dataSource.getPatientMedicalRecords(patientId);
-      final localIds = <int>{};
       for (final record in records) {
         final recordId = record.id;
         if (recordId == null) continue;
-        localIds.add(recordId);
         final synced =
             await syncService.upsertMedicalRecord(record.toMap(), recordId);
         if (!synced) return false;
       }
-      return syncService.deleteMedicalRecordsMissingLocally(
-        patientId: patientId,
-        localIds: localIds,
-      );
+      // 本地缺失不再删除远端病历。
+      return true;
     } catch (e) {
       LogManager.e('MedicalRecordService', '手动同步患者病历失败', error: e);
       return false;
@@ -198,7 +195,7 @@ class MedicalRecordService {
 
       final id = await dataSource.createMedicalRecord(recordWithCreator);
 
-      if (id > 0) {
+      if (id > 0 || (id < 0 && boundReplicaSession != null)) {
         // 清除相关缓存
         cacheHelper.invalidateMedicalRecords(recordWithCreator.patientId);
 

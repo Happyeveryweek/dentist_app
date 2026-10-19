@@ -1,3 +1,4 @@
+import '../services/data_sync/replica_data_sources.dart';
 import 'dart:async';
 import '../providers/database_provider.dart';
 import './app_logger.dart';
@@ -16,6 +17,7 @@ class DatabaseOperationWrapper {
     int maxRetries = 3,
     Duration retryDelay = const Duration(seconds: 1),
   }) async {
+    if (boundReplicaSession != null) return operation();
     // 如果是SQLite，直接执行操作，无需连接管理
     if (_databaseProvider.dbType == 'sqlite') {
       return await operation();

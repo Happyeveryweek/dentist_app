@@ -1,3 +1,6 @@
+import '../services/data_sync/replica_data_sources.dart';
+import '../services/data_sync/replica_provider_mixin.dart';
+import '../data_sources/appointment_data_source.dart';
 import 'package:flutter/foundation.dart';
 import '../models/database_models.dart';
 import '../utils/database_operation_wrapper.dart';
@@ -13,7 +16,21 @@ class AppointmentsProvider extends ChangeNotifier
     with
         AppointmentCacheMixin,
         AppointmentDatabaseMixin,
-        AppointmentPermissionMixin {
+        AppointmentPermissionMixin,
+        ReplicaProviderMixin {
+  @override
+  void invalidateReplicaCaches() {
+    clearCache();
+  }
+
+  @override
+  AppointmentDataSource get currentDataSource {
+    final session = protocolSession;
+    return session == null
+        ? super.currentDataSource
+        : ReplicaAppointmentDataSource(session);
+  }
+
   // 数据库操作包装器
   DatabaseOperationWrapper? _dbWrapper;
   final AppointmentInitializationService _initializationService =
@@ -43,6 +60,7 @@ class AppointmentsProvider extends ChangeNotifier
     dynamic dbProvider, {
     UserProvider? userProvider,
   }) async {
+    if (protocolSession != null) isInitializedFlag = false;
     if (isInitializedFlag) return;
 
     try {
@@ -52,7 +70,7 @@ class AppointmentsProvider extends ChangeNotifier
       databaseProvider = dbProvider;
 
       // 保存UserProvider引用
-      this.userProvider = userProvider;
+      if (userProvider != null) setUserProvider(userProvider);
 
       final result = await _initializationService.initializeFromDatabase(
         dbProvider: dbProvider,
@@ -203,20 +221,20 @@ class AppointmentsProvider extends ChangeNotifier
 
   // 添加预约
   Future<int> addAppointment(Appointment appointment) async {
-    if (!hasAppointmentAccess) return -1;
+    if (!hasAppointmentAccess) return replicaFailureId('权限不足或数据库未初始化');
     if (!initialized) {
       throw Exception('数据库未初始化');
     }
 
     final wrapper = _dbWrapper;
-    if (wrapper == null) return -1;
+    if (wrapper == null) return replicaFailureId('权限不足或数据库未初始化');
 
     return await wrapper.wrapOperation('addAppointment', () async {
       try {
         // 使用数据源模式（统一接口）
         final id = await currentDataSource.createAppointment(appointment);
 
-        if (id > 0) {
+        if (id > 0 || (id < 0 && boundReplicaSession != null)) {
           // 清除缓存并标记需要刷新
           clearCache();
           markAppointmentsNeedRefresh();

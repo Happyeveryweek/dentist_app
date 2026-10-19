@@ -1,3 +1,7 @@
+import '../services/data_sync/replica_provider_mixin.dart';
+import '../services/data_sync/patient_sync_session.dart';
+import '../services/data_sync/sync_protocol.dart';
+import '../services/data_sync/replica_data_sources.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:sqflite/sqflite.dart';
@@ -22,7 +26,18 @@ import '../utils/timed_cache.dart';
 
 /// 采购管理提供者
 /// 负责处理所有与采购相关的数据库操作
-class PurchaseProvider extends ChangeNotifier {
+class PurchaseProvider extends ChangeNotifier with ReplicaProviderMixin {
+  @override
+  void invalidateReplicaCaches() {
+    _cachedRecords = null;
+    _lastCacheTime = null;
+    _countCache.clear();
+    _pageCache.clear();
+    _searchCache.clear();
+    _statisticsItemsCache.clear();
+    _purchasesNeedRefresh = true;
+  }
+
   static const String _noPurchaseAccessDoctor = '__NO_PURCHASE_ACCESS__';
   // 数据库实例
   Database? _database;
@@ -93,7 +108,10 @@ class PurchaseProvider extends ChangeNotifier {
   String? _lastError;
 
   // Getters
-  bool get initialized => _database != null || _mysqlConnection != null;
+  bool get initialized =>
+      protocolSession?.readyForRead == true ||
+      _database != null ||
+      _mysqlConnection != null;
   String get dataSourceType => _effectiveDataSourceType;
   bool get purchasesNeedRefresh => _purchasesNeedRefresh;
   bool get isConnected => _isConnected;
@@ -156,6 +174,8 @@ class PurchaseProvider extends ChangeNotifier {
 
   // 获取当前数据源（必须可用，否则抛出异常）
   PurchaseDataSource get _currentDataSource {
+    final session = protocolSession;
+    if (session != null) return ReplicaPurchaseDataSource(session);
     final effectiveType = DataSourceType.tryParse(_effectiveDataSourceType);
 
     if (effectiveType == DataSourceType.mysql) {
@@ -490,6 +510,7 @@ class PurchaseProvider extends ChangeNotifier {
       {Map<String, String>? moduleDataSources,
       String? dataSourceMode,
       UserProvider? userProvider}) async {
+    if (protocolSession != null) { if (userProvider != null) _userProvider = userProvider; return; }
     try {
       // 确定要使用的数据源类型
       String dbType = 'sqlite';
@@ -678,7 +699,10 @@ class PurchaseProvider extends ChangeNotifier {
         _sqliteMigrationCompleted = true;
       } else if (effectiveDataSourceType.isMySqlDataSource &&
           mysqlConnection != null) {
-        await PurchaseMigration.addDoctorFieldToMySQL(mysqlConnection);
+        LogManager.w(
+          'PurchaseProvider',
+          'MySQL 模式不再自动补采购列，结构差异只报告，不执行 ALTER',
+        );
         _mysqlMigrationCompleted = true;
       }
     } catch (e) {
@@ -690,6 +714,38 @@ class PurchaseProvider extends ChangeNotifier {
   // =================== 采购相关方法 ===================
 
   // 添加采购记录
+  Future<int> savePurchaseAggregate(
+      PurchaseRecord record, List<PurchaseItem> items) async {
+    final session = protocolSession;
+    if (session == null) throw StateError('聚合保存需要同步会话');
+    final old = record.id == null
+        ? <PurchaseItem>[]
+        : await getPurchaseItemsByRecordId(record.id as int);
+    final kept = items.map((item) => item.id).whereType<int>().toSet();
+    final id = await session.saveAggregate(
+        type: CommandType.purchaseSave,
+        id: record.id,
+        fields: replicaFields(session, 'purchase_records', record.toMap()),
+        children: [
+          for (final item in items)
+            AggregateChildInput(
+                table: 'purchase_items',
+                id: item.id,
+                mutation:
+                    item.id == null ? MutationKind.create : MutationKind.update,
+                fields: replicaFields(session, 'purchase_items', item.toMap())
+                  ..remove('purchase_record_id')),
+          for (final item in old)
+            if (item.id != null && !kept.contains(item.id))
+              AggregateChildInput(
+                  table: 'purchase_items',
+                  id: item.id,
+                  mutation: MutationKind.delete),
+        ]);
+    clearCache();
+    return id;
+  }
+
   Future<int> addPurchaseRecord(PurchaseRecord record) async {
     if (!initialized) {
       throw Exception(

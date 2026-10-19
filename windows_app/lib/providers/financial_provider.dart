@@ -1,3 +1,7 @@
+import '../services/data_sync/replica_provider_mixin.dart';
+import '../services/data_sync/patient_sync_session.dart';
+import '../services/data_sync/sync_protocol.dart';
+import '../services/data_sync/replica_data_sources.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:sqflite/sqflite.dart';
@@ -24,7 +28,13 @@ import '../utils/log_manager.dart';
 
 /// 财务管理提供者
 /// 负责处理所有与财务相关的数据库操作
-class FinancialProvider extends ChangeNotifier {
+class FinancialProvider extends ChangeNotifier with ReplicaProviderMixin {
+  @override
+  void invalidateReplicaCaches() {
+    _cacheHelper.clearCache();
+    _financialsNeedRefresh = true;
+  }
+
   // 数据库实例
   Database? _database;
   MySqlConnection? _mysqlConnection;
@@ -95,7 +105,10 @@ class FinancialProvider extends ChangeNotifier {
       _dataSourceInitializerInstance ??= FinancialDataSourceInitializer();
 
   // Getters
-  bool get initialized => _database != null || _mysqlConnection != null;
+  bool get initialized =>
+      protocolSession?.readyForRead == true ||
+      _database != null ||
+      _mysqlConnection != null;
   bool get financialsNeedRefresh => _financialsNeedRefresh;
   String get dataSourceType => _dataSourceType;
   bool get isConnected => _isConnected;
@@ -159,8 +172,11 @@ class FinancialProvider extends ChangeNotifier {
   }
 
   // 获取当前数据源（必须可用，否则抛出异常）
-  FinancialDataSource get _currentDataSource =>
-      _dataSourceInitializer.getCurrentDataSource();
+  FinancialDataSource get _currentDataSource {
+    final session = protocolSession;
+    if (session != null) return ReplicaFinancialDataSource(session);
+    return _dataSourceInitializer.getCurrentDataSource();
+  }
 
   /// 获取同步用的 MySQL 连接
   /// - 自动从DatabaseProvider获取最新连接，确保连接有效
@@ -257,6 +273,7 @@ class FinancialProvider extends ChangeNotifier {
       String? dataSourceMode,
       PatientProvider? patientProvider,
       UserProvider? userProvider}) async {
+    if (protocolSession != null) { if (userProvider != null) _userProvider = userProvider; if (patientProvider != null) _patientProvider = patientProvider; return; }
     try {
       LogManager.w(
           'FinancialProvider', 'FinancialProvider开始从DatabaseProvider初始化...');
@@ -385,6 +402,28 @@ class FinancialProvider extends ChangeNotifier {
   }
 
   // =================== 新的数据源模式方法 ===================
+
+  Future<int> saveFinancialAggregate(
+      FinancialRecord record, List<FinancialItem> items) async {
+    final session = protocolSession;
+    if (session == null) throw StateError('聚合保存需要同步会话');
+    final id = await session.saveAggregate(
+        type: CommandType.financialSave,
+        id: record.id,
+        fields: replicaFields(session, 'financial_records', record.toMap()),
+        children: [
+          for (final item in items)
+            AggregateChildInput(
+                table: 'financial_items',
+                id: item.id,
+                mutation:
+                    item.id == null ? MutationKind.create : MutationKind.update,
+                fields: replicaFields(session, 'financial_items', item.toMap())
+                  ..remove('financial_record_id'))
+        ]);
+    _handleAfterDataChange();
+    return id;
+  }
 
   // 添加财务记录
   Future<int> addFinancialRecord(FinancialRecord record) async {
@@ -576,6 +615,13 @@ class FinancialProvider extends ChangeNotifier {
     required int itemId,
     required int recordId,
   }) async {
+    final session = protocolSession;
+    if (session != null) {
+      final result = await ReplicaFinancialDataSource(session)
+          .deleteItemAndCleanup(itemId, recordId);
+      _handleAfterDataChange();
+      return result;
+    }
     if (!initialized) {
       throw Exception('数据库未初始化');
     }

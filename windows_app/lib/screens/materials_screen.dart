@@ -963,13 +963,17 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
 
   Future<void> _showMaterialDialog(
       [material_models.MaterialInfo? material]) async {
+    final materialProvider = context.read<MaterialProvider>();
     final result = await showDialog<bool>(
       context: context,
-      builder: (context) => MaterialFormDialog(
-        material: material,
-        materialTypes: _materialTypes,
-        onSuccess: () => _loadData(showLoading: false),
-        fixMaybeDecoded: _fixMaybeDecoded,
+      builder: (context) => ChangeNotifierProvider<MaterialProvider>.value(
+        value: materialProvider,
+        child: MaterialFormDialog(
+          material: material,
+          materialTypes: _materialTypes,
+          onSuccess: () => _loadData(showLoading: false),
+          fixMaybeDecoded: _fixMaybeDecoded,
+        ),
       ),
     );
 

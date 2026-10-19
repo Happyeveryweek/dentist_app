@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/database_provider.dart';
+import '../services/data_sync/sync_runtime.dart';
+
 import './app_logger.dart';
 
 /// 应用生命周期管理器
@@ -44,6 +46,7 @@ class _AppLifecycleManagerState extends State<AppLifecycleManager>
         break;
       case AppLifecycleState.resumed:
         _handleAppResumed(dbProvider);
+        SyncRuntime.instance.onForeground();
         break;
       case AppLifecycleState.detached:
         _handleAppDetached(dbProvider);

@@ -1,0 +1,11 @@
+{
+  "source_uuid": "c0ffee00c0ffee00c0ffee00c0ffee00",
+  "new_database_uuid": "00f5a5562831cffb07a2483bd9626811",
+  "target_database": "dental_clinic_restore_test",
+  "business_ids_preserved": true,
+  "verified": true,
+  "old_identity_rejected": true,
+  "schema_differences": [],
+  "source_unchanged": true,
+  "restored_database_retained": true
+}

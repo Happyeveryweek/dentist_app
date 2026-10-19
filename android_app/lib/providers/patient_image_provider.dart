@@ -1,3 +1,5 @@
+import '../services/data_sync/patient_sync_session.dart';
+import '../services/data_sync/replica_provider_mixin.dart';
 import 'package:flutter/material.dart';
 import 'package:dentist_app/models/patient_material.dart';
 import 'package:dentist_app/models/material_image.dart';
@@ -12,7 +14,7 @@ import 'package:mysql1/mysql1.dart';
 import 'dart:async';
 import '../utils/app_logger.dart';
 
-class PatientImageProvider extends ChangeNotifier {
+class PatientImageProvider extends ChangeNotifier with ReplicaProviderMixin {
   final DatabaseProvider _databaseProvider;
 
   // 数据库操作包装器
@@ -51,8 +53,19 @@ class PatientImageProvider extends ChangeNotifier {
     super.dispose();
   }
 
+  @override
+  void invalidateReplicaCaches() => clearAllCache();
+
   // 初始化数据源
   Future<void> initializeFromDatabase(dynamic dbProvider) async {
+    final session = protocolSession;
+    if (session != null) {
+      _sqliteDatabase = session.cache;
+      _dataSourceType = 'sqlite';
+      _dbWrapper = DatabaseOperationWrapper(_databaseProvider);
+      initialized = session.readyForRead;
+      return;
+    }
     if (initialized) {
       AppLogger.info('PatientImageProvider: 已初始化，跳过重复初始化');
       return;
@@ -138,6 +151,19 @@ class PatientImageProvider extends ChangeNotifier {
 
   // 获取患者材料列表
   Future<List<PatientMaterial>> getPatientMaterials(int patientId) async {
+    final session = protocolSession;
+    if (session != null) {
+      final id = await session.resolvePatientId(patientId);
+      final rows = await session.cache.query(
+        'patient_materials',
+        where: 'patient_id = ?',
+        whereArgs: [id],
+        orderBy: 'created_at DESC',
+      );
+      final materials = rows.map((r) => PatientMaterial.fromMap(r)).toList();
+      _cacheService.updatePatientMaterialsCache(id, materials);
+      return materials;
+    }
     // 检查缓存
     final cachedMaterials = _cacheService.getPatientMaterialsCache(patientId);
     if (cachedMaterials != null) {
@@ -215,6 +241,19 @@ class PatientImageProvider extends ChangeNotifier {
 
   // 获取材料图片列表
   Future<List<MaterialImage>> getMaterialImages(int materialId) async {
+    final session = protocolSession;
+    if (session != null) {
+      final id = await session.resolveRowId('patient_materials', materialId);
+      final rows = await session.cache.query(
+        'material_images',
+        where: 'material_id = ?',
+        whereArgs: [id],
+        orderBy: 'created_at DESC',
+      );
+      final images = rows.map((r) => MaterialImage.fromMap(r)).toList();
+      _cacheService.updateMaterialImagesCache(id, images);
+      return images;
+    }
     // 检查缓存
     final cachedImages = _cacheService.getMaterialImagesCache(materialId);
     if (cachedImages != null) {
@@ -267,6 +306,14 @@ class PatientImageProvider extends ChangeNotifier {
 
   // 获取患者所有图片（优化版本，避免重复查询）
   Future<List<MaterialImage>> getPatientImages(int patientId) async {
+    if (protocolSession != null) {
+      final images = <MaterialImage>[];
+      for (final group in await getPatientMaterials(patientId)) {
+        final id = group.id;
+        if (id != null) images.addAll(await getMaterialImages(id));
+      }
+      return images;
+    }
     final wrapper = _dbWrapper;
     if (wrapper == null) return [];
 
@@ -325,12 +372,16 @@ class PatientImageProvider extends ChangeNotifier {
               _cacheService.updateMaterialImagesCache(materialId, images);
               allImages.addAll(images);
             } catch (e) {
-              AppLogger.info('PatientImageProvider: 获取材料 $materialId 的图片失败: $e');
+              AppLogger.info(
+                'PatientImageProvider: 获取材料 $materialId 的图片失败: $e',
+              );
             }
           }
         }
 
-        AppLogger.info('PatientImageProvider: 获取患者所有图片完成: ${allImages.length} 张');
+        AppLogger.info(
+          'PatientImageProvider: 获取患者所有图片完成: ${allImages.length} 张',
+        );
 
         // 清除加载状态（只清除一次）
         _cacheService.setLoadingState(patientId, false);

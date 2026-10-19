@@ -1,3 +1,5 @@
+import '../../../services/data_sync/replica_form_mixin.dart';
+import '../../../services/data_sync/replica_data_sources.dart';
 import 'package:flutter/material.dart';
 import 'dart:convert';
 import 'package:provider/provider.dart';
@@ -25,7 +27,8 @@ class PatientFormSheet extends StatefulWidget {
   PatientFormSheetState createState() => PatientFormSheetState();
 }
 
-class PatientFormSheetState extends State<PatientFormSheet> {
+class PatientFormSheetState extends State<PatientFormSheet>
+    with ReplicaFormMixin<PatientFormSheet> {
   final _formKey = GlobalKey<FormState>();
   final _medicalRecordController = TextEditingController();
   bool _isLoading = false;
@@ -39,6 +42,13 @@ class PatientFormSheetState extends State<PatientFormSheet> {
   @override
   void initState() {
     super.initState();
+    final original = widget.patient;
+    initializeReplicaEdit(
+      displayedRows: {
+        if (original != null && original.id != null)
+          'patients:${original.id}': original.toMap(),
+      },
+    );
 
     AppLogger.info('PatientFormSheet初始化开始...');
 
@@ -162,7 +172,9 @@ class PatientFormSheetState extends State<PatientFormSheet> {
     super.dispose();
   }
 
-  Future<void> _savePatient() async {
+  Future<void> _savePatient() => runReplicaEdit(_persistReplicaForm);
+
+  Future<void> _persistReplicaForm() async {
     // 验证电话号码
     bool isPhoneValid = true;
     String errorMessage = '';
@@ -262,7 +274,7 @@ class PatientFormSheetState extends State<PatientFormSheet> {
             listen: false,
           ).addPatient(patient);
           message = '患者添加成功！';
-          success = id > 0;
+          success = id > 0 || (id < 0 && boundReplicaSession != null);
         }
 
         if (mounted) {

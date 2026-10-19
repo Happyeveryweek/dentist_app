@@ -1,3 +1,5 @@
+import '../services/data_sync/replica_provider_mixin.dart';
+import '../services/data_sync/replica_data_sources.dart';
 import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -23,7 +25,13 @@ import '../utils/log_manager.dart';
 /// 病历管理提供者
 /// 负责处理所有与患者病历相关的数据库操作和状态管理
 /// 已升级为数据源架构 + 缓存机制 + MySQL动态连接获取
-class MedicalRecordProvider extends ChangeNotifier {
+class MedicalRecordProvider extends ChangeNotifier with ReplicaProviderMixin {
+  @override
+  void invalidateReplicaCaches() {
+    _cacheHelper.clearAllCache();
+    _templatesNeedRefresh = true;
+  }
+
   // 实例标识符，用于调试
   final String _instanceId = DateTime.now().millisecondsSinceEpoch.toString();
   // 数据源实例
@@ -122,6 +130,7 @@ class MedicalRecordProvider extends ChangeNotifier {
 
   // Getters
   bool get initialized =>
+      protocolSession?.readyForRead == true ||
       _currentDataSource != null ||
       _database != null ||
       _mysqlConnection != null;
@@ -138,7 +147,8 @@ class MedicalRecordProvider extends ChangeNotifier {
   // 检查数据源是否真正可用
   bool get isDataSourceReady {
     final dataSource = _currentDataSource;
-    final ready = dataSource != null && _effectiveDataSourceType != null;
+    final ready = protocolSession?.readyForRead == true ||
+        (dataSource != null && _effectiveDataSourceType != null);
     LogManager.w('MedicalRecordProvider',
         'MedicalRecordProvider.isDataSourceReady: $ready (dataSource=${dataSource != null}, effectiveType=$_effectiveDataSourceType)');
     return ready;
@@ -146,6 +156,13 @@ class MedicalRecordProvider extends ChangeNotifier {
 
   // 获取当前数据源
   MedicalRecordDataSource? get _currentDataSource {
+    final session = protocolSession;
+    if (session != null) {
+      return ReplicaMedicalRecordDataSource(session,
+          doctorName: (_userProvider?.currentUser ?? _currentUser)?.doctor,
+          isAdmin:
+              (_userProvider?.currentUser ?? _currentUser)?.isAdmin ?? false);
+    }
     final type = DataSourceType.tryParse(_effectiveDataSourceType);
     if (type == DataSourceType.mysql) {
       return _mysqlDataSource;
@@ -195,6 +212,7 @@ class MedicalRecordProvider extends ChangeNotifier {
     String? dataSourceMode,
     UserProvider? userProvider,
   }) {
+    if (protocolSession != null) { if (userProvider != null) _userProvider = userProvider; return; }
     LogManager.w('MedicalRecordProvider',
         'MedicalRecordProvider($_instanceId).initializeFromDatabaseSync: 开始同步初始化');
 
@@ -259,6 +277,7 @@ class MedicalRecordProvider extends ChangeNotifier {
     String? dataSourceMode,
     UserProvider? userProvider,
   }) async {
+    if (protocolSession != null) { if (userProvider != null) _userProvider = userProvider; return; }
     try {
       _databaseProvider = dbProvider;
       _userProvider = userProvider;
@@ -579,7 +598,7 @@ class MedicalRecordProvider extends ChangeNotifier {
       cachedTemplates: _cacheHelper.cachedTemplates,
       clearTemplateCache: () {},
     );
-    if (id > 0) {
+    if (id > 0 || (id < 0 && boundReplicaSession != null)) {
       _cacheHelper.upsertTemplate(template.copyWith(id: id));
     }
     return id;

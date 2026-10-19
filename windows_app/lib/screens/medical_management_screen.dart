@@ -633,15 +633,19 @@ class _MedicalManagementScreenState extends State<MedicalManagementScreen>
     String? parentName,
     MedicalRecordTemplate? template,
   }) {
+    final medicalRecordProvider = context.read<MedicalRecordProvider>();
     showDialog(
       context: context,
-      builder: (context) => DiseaseTypeEditDialog(
-        category: category ?? template?.category,
-        parentName: parentName,
-        template: template,
-        onSaved: (savedTemplate) {
-          _refreshCurrentTab();
-        },
+      builder: (context) => ChangeNotifierProvider<MedicalRecordProvider>.value(
+        value: medicalRecordProvider,
+        child: DiseaseTypeEditDialog(
+          category: category ?? template?.category,
+          parentName: parentName,
+          template: template,
+          onSaved: (savedTemplate) {
+            _refreshCurrentTab();
+          },
+        ),
       ),
     );
   }

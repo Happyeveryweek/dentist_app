@@ -1,3 +1,4 @@
+import '../../../services/data_sync/replica_data_sources.dart';
 import '../../../data_sources/financial_data_source.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:mysql1/mysql1.dart';
@@ -53,6 +54,8 @@ class FinancialDataSourceService {
 
   /// 获取当前数据源（必须可用，否则抛出异常）
   FinancialDataSource get currentDataSource {
+    final session = boundReplicaSession;
+    if (session != null) return ReplicaFinancialDataSource(session);
     if (_dataSourceType == 'mysql') {
       final dataSource = _mysqlDataSource;
       if (dataSource == null) {
@@ -80,6 +83,7 @@ class FinancialDataSourceService {
     Database? sqliteDatabase,
     MySqlConnection? mysqlConnection,
   }) async {
+    if (boundReplicaSession != null) return;
     try {
       if (dataSourceType == 'sqlite') {
         final db = sqliteDatabase;

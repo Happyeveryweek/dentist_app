@@ -1,3 +1,5 @@
+import '../../../services/data_sync/replica_form_mixin.dart';
+import '../../../services/data_sync/replica_data_sources.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -6,6 +8,7 @@ import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
 import '../../../models/purchase_record.dart';
 import '../../../models/purchase_item.dart';
 import '../../../providers/purchase_provider.dart';
+import '../../../providers/material_provider.dart';
 import '../../../providers/user_provider.dart';
 import '../../../widgets/dental_icons.dart';
 import '../../../widgets/success_toast.dart';
@@ -31,7 +34,8 @@ class PurchaseFormDialog extends StatefulWidget {
   State<PurchaseFormDialog> createState() => _PurchaseFormDialogState();
 }
 
-class _PurchaseFormDialogState extends State<PurchaseFormDialog> {
+class _PurchaseFormDialogState extends State<PurchaseFormDialog>
+    with ReplicaFormMixin<PurchaseFormDialog> {
   late TextEditingController _dateController;
   late TextEditingController _supplierController;
   late TextEditingController _doctorController;
@@ -48,6 +52,11 @@ class _PurchaseFormDialogState extends State<PurchaseFormDialog> {
   @override
   void initState() {
     super.initState();
+    final initialReplicaRow = widget.record;
+    initializeReplicaEdit(displayedRows: {
+      if (initialReplicaRow != null && initialReplicaRow.id != null)
+        'purchase_records:${initialReplicaRow.id}': initialReplicaRow.toMap(),
+    });
     final existingRecord = widget.record;
     final isEditing = existingRecord != null;
 
@@ -106,6 +115,8 @@ class _PurchaseFormDialogState extends State<PurchaseFormDialog> {
 
       for (final item in items) {
         _purchaseItems.add({
+          'id': item.id,
+          'createdAt': item.createdAt,
           'materialId': item.materialId,
           'materialName': item.materialName,
           'quantity': item.quantity,
@@ -222,7 +233,9 @@ class _PurchaseFormDialogState extends State<PurchaseFormDialog> {
     }
   }
 
-  Future<void> _onSave() async {
+  Future<void> _onSave() => runReplicaEdit(_persistReplicaForm);
+
+  Future<void> _persistReplicaForm() async {
     // 验证基本信息
     if (_dateController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -306,6 +319,31 @@ class _PurchaseFormDialogState extends State<PurchaseFormDialog> {
             : _notesController.text.trim(),
       );
 
+      if (boundReplicaSession != null) {
+        final now = DateTime.now();
+        await purchaseProvider.savePurchaseAggregate(
+            purchaseRecord.copyWith(createdAt: widget.record?.createdAt ?? now),
+            [
+              for (final item in _purchaseItems)
+                PurchaseItem(
+                  id: item['id'] as int?,
+                  purchaseRecordId: widget.record?.id ?? 0,
+                  materialId: item['materialId'] as int?,
+                  materialName: item['materialName'].toString().trim(),
+                  quantity: item['quantity'] as int,
+                  unitPrice: item['unitPrice'] as double,
+                  totalPrice: item['totalPrice'] as double,
+                  unit: item['unit'] as String?,
+                  createdAt: item['createdAt'] as DateTime? ?? now,
+                  updatedAt: now,
+                )
+            ]);
+        if (!mounted) return;
+        Navigator.of(context).pop(true);
+        AppToastManager.showSuccess(context, message: '采购记录保存成功');
+        widget.onSaved?.call();
+        return;
+      }
       bool success;
       int? recordId;
       final existingRecord = widget.record;
@@ -410,7 +448,7 @@ class _PurchaseFormDialogState extends State<PurchaseFormDialog> {
       }
     } catch (e) {
       if (!mounted) return;
-      Navigator.of(context).pop();
+      if (boundReplicaSession == null) Navigator.of(context).pop();
       AppToastManager.showError(context, message: '保存失败: $e');
     } finally {
       setState(() {
@@ -541,11 +579,21 @@ Future<bool?> showPurchaseFormDialog({
   PurchaseRecord? record,
   VoidCallback? onSaved,
 }) {
+  final purchaseProvider = context.read<PurchaseProvider>();
+  final materialProvider = context.read<MaterialProvider>();
+  final userProvider = context.read<UserProvider>();
   return showDialog<bool>(
     context: context,
-    builder: (context) => PurchaseFormDialog(
-      record: record,
-      onSaved: onSaved,
+    builder: (context) => MultiProvider(
+      providers: [
+        ChangeNotifierProvider<PurchaseProvider>.value(value: purchaseProvider),
+        ChangeNotifierProvider<MaterialProvider>.value(value: materialProvider),
+        ChangeNotifierProvider<UserProvider>.value(value: userProvider),
+      ],
+      child: PurchaseFormDialog(
+        record: record,
+        onSaved: onSaved,
+      ),
     ),
   );
 }

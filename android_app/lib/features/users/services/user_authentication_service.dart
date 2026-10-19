@@ -1,8 +1,12 @@
+import '../../../services/data_sync/replica_data_sources.dart';
 import '../../../models/user.dart';
 import '../../../data_sources/user_data_source.dart';
 import '../../../utils/database_operation_wrapper.dart';
 import '../../../utils/app_logger.dart';
 import 'password_service.dart';
+
+/// 独立 SQLite 保持原有登录后升级；MySQL 模式和离线回退只验证。
+enum PasswordUpgradeMode { legacyStandalone, deferToSyncCommand }
 
 /// 用户认证服务
 /// 职责：用户登录、登出、认证
@@ -52,6 +56,10 @@ class UserAuthenticationService {
           _dataSource,
           username,
           password,
+          upgradeMode:
+              (boundReplicaSession != null || _getDataSourceType() == 'mysql')
+                  ? PasswordUpgradeMode.deferToSyncCommand
+                  : PasswordUpgradeMode.legacyStandalone,
         );
 
         if (user != null) {
@@ -75,6 +83,7 @@ class UserAuthenticationService {
       } catch (e) {
         AppLogger.info('用户认证异常: $e');
 
+        if (boundReplicaSession != null) rethrow;
         if (_getDataSourceType() == 'mysql') {
           AppLogger.info('MySQL认证失败，尝试使用本地SQLite离线认证');
           final localUser = await _authenticateWithLocalSqlite(
@@ -96,8 +105,9 @@ class UserAuthenticationService {
   Future<User?> authenticateWithDataSource(
     UserDataSource dataSource,
     String username,
-    String password,
-  ) async {
+    String password, {
+    PasswordUpgradeMode upgradeMode = PasswordUpgradeMode.legacyStandalone,
+  }) async {
     final user = await dataSource.getUserByUsername(username);
     if (user == null) return null;
 
@@ -108,7 +118,9 @@ class UserAuthenticationService {
     if (!verification.isValid) return null;
 
     final userId = user.id;
-    if (verification.needsUpgrade && userId != null) {
+    if (verification.needsUpgrade &&
+        userId != null &&
+        upgradeMode == PasswordUpgradeMode.legacyStandalone) {
       final updated = await dataSource.updateUserPassword(
         userId,
         _passwordService.hashPassword(password),

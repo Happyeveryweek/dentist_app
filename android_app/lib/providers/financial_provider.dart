@@ -1,3 +1,7 @@
+import '../services/data_sync/replica_data_sources.dart';
+import '../services/data_sync/patient_sync_session.dart';
+import '../services/data_sync/sync_protocol.dart';
+import '../services/data_sync/replica_provider_mixin.dart';
 import 'package:flutter/foundation.dart';
 import 'package:dentist_app/models/financial_item.dart';
 import 'package:dentist_app/models/financial_record.dart';
@@ -19,7 +23,12 @@ import 'package:mysql1/mysql1.dart';
 import 'dart:async';
 import '../utils/app_logger.dart';
 
-class FinancialProvider extends ChangeNotifier {
+class FinancialProvider extends ChangeNotifier with ReplicaProviderMixin {
+  @override
+  void invalidateReplicaCaches() {
+    _cacheHelper.clearCache();
+  }
+
   // 数据库连接
   Database? _database;
   String _dataSourceType = 'sqlite';
@@ -172,6 +181,7 @@ class FinancialProvider extends ChangeNotifier {
 
   // 从DatabaseProvider获取数据库连接
   Future<void> initializeFromDatabase(dynamic dbProvider) async {
+    if (protocolSession != null) _isInitializedFlag = false;
     if (_isInitializedFlag) return;
     final existingFuture = _initializationFuture;
     if (existingFuture != null) {
@@ -565,6 +575,33 @@ class FinancialProvider extends ChangeNotifier {
     );
     _cacheHelper.cacheRecordCount(cacheKey, count);
     return count;
+  }
+
+  Future<int> saveFinancialAggregate(
+    FinancialRecord record,
+    List<FinancialItem> items,
+  ) async {
+    final session = protocolSession;
+    if (session == null) throw StateError('主库会话未绑定');
+    final id = await session.saveAggregate(
+      type: CommandType.financialSave,
+      id: record.id,
+      fields: replicaFields(session, 'financial_records', record.toMap()),
+      children: [
+        for (final item in items)
+          AggregateChildInput(
+            table: 'financial_items',
+            id: item.id,
+            mutation:
+                item.id == null ? MutationKind.create : MutationKind.update,
+            fields: replicaFields(session, 'financial_items', item.toMap())
+              ..remove('financial_record_id'),
+          ),
+      ],
+    );
+    _cacheHelper.clearCache();
+    markFinancialsNeedRefresh();
+    return id;
   }
 
   // 添加财务记录

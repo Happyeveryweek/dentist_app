@@ -1,3 +1,5 @@
+import 'patient_medical_record_form.dart';
+import '../../../utils/permission_utils.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -26,9 +28,34 @@ class _PatientMedicalRecordsSectionState
     extends State<PatientMedicalRecordsSection> {
   List<PatientMedicalRecord>? _cachedMedicalRecords;
   bool _medicalRecordsLoaded = false;
+  int _observedRevision = -1;
+
+  Future<void> _edit([PatientMedicalRecord? record]) async {
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder:
+            (_) => PatientMedicalRecordForm(
+              patient: widget.patient,
+              record: record,
+            ),
+      ),
+    );
+    if (saved == true && mounted) {
+      setState(() {
+        _cachedMedicalRecords = null;
+        _medicalRecordsLoaded = false;
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final revision = context.watch<MedicalRecordProvider>().replicaRevision;
+    if (revision != _observedRevision) {
+      _observedRevision = revision;
+      _cachedMedicalRecords = null;
+      _medicalRecordsLoaded = false;
+    }
     if (widget.patient.id == null) {
       return const SizedBox.shrink();
     }
@@ -58,6 +85,17 @@ class _PatientMedicalRecordsSectionState
                     ),
                   ),
                 ],
+              ),
+              PermissionWrapper(
+                module: 'medical_records',
+                action: 'edit',
+                recordDoctor: widget.patient.doctor,
+                hideWhenDenied: true,
+                child: IconButton(
+                  icon: const Icon(Icons.add),
+                  tooltip: '添加病历',
+                  onPressed: () => _edit(),
+                ),
               ),
               IconButton(
                 icon: const Icon(
@@ -272,6 +310,17 @@ class _PatientMedicalRecordsSectionState
                         fontWeight: FontWeight.bold,
                         color: AppTheme.textColor,
                       ),
+                    ),
+                  ),
+                  PermissionWrapper(
+                    module: 'medical_records',
+                    action: 'edit',
+                    recordDoctor: record.createdByDoctor,
+                    hideWhenDenied: true,
+                    child: IconButton(
+                      icon: const Icon(Icons.edit),
+                      tooltip: '编辑病历',
+                      onPressed: () => _edit(record),
                     ),
                   ),
                   Container(

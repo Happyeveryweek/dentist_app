@@ -1,3 +1,4 @@
+import '../../../services/data_sync/replica_form_mixin.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
@@ -30,7 +31,8 @@ class MaterialFormDialog extends StatefulWidget {
   State<MaterialFormDialog> createState() => _MaterialFormDialogState();
 }
 
-class _MaterialFormDialogState extends State<MaterialFormDialog> {
+class _MaterialFormDialogState extends State<MaterialFormDialog>
+    with ReplicaFormMixin<MaterialFormDialog> {
   late TextEditingController _nameController;
   late TextEditingController _codeController;
   late TextEditingController _priceController;
@@ -83,6 +85,11 @@ class _MaterialFormDialogState extends State<MaterialFormDialog> {
   @override
   void initState() {
     super.initState();
+    final initialReplicaRow = widget.material;
+    initializeReplicaEdit(displayedRows: {
+      if (initialReplicaRow != null && initialReplicaRow.id != null)
+        'materials:${initialReplicaRow.id}': initialReplicaRow.toMap(),
+    });
     _nameController =
         TextEditingController(text: widget.material?.materialName ?? '');
     _priceController = TextEditingController(
@@ -135,7 +142,9 @@ class _MaterialFormDialogState extends State<MaterialFormDialog> {
     super.dispose();
   }
 
-  Future<void> _handleSubmit() async {
+  Future<void> _handleSubmit() => runReplicaEdit(_persistReplicaForm);
+
+  Future<void> _persistReplicaForm() async {
     if (_nameController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(

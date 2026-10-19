@@ -1,3 +1,5 @@
+import '../../../services/data_sync/replica_form_mixin.dart';
+import '../../../services/data_sync/replica_data_sources.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
@@ -17,6 +19,26 @@ import '../helpers/amount_input_formatter.dart';
 import '../helpers/financial_payment_method_helper.dart';
 import '../../../widgets/patient_selection_dialog.dart';
 import '../../../utils/log_manager.dart';
+
+Future<bool?> showFinancialFormDialog({
+  required BuildContext context,
+  required FinancialFormDialog dialog,
+  bool barrierDismissible = true,
+}) {
+  final patientProvider = context.read<PatientProvider>();
+  final financialProvider = context.read<FinancialProvider>();
+  return showDialog<bool>(
+    context: context,
+    barrierDismissible: barrierDismissible,
+    builder: (context) => MultiProvider(
+      providers: [
+        ChangeNotifierProvider<PatientProvider>.value(value: patientProvider),
+        ChangeNotifierProvider<FinancialProvider>.value(value: financialProvider),
+      ],
+      child: dialog,
+    ),
+  );
+}
 
 class FinancialFormDialog extends StatefulWidget {
   final FinancialRecord? record;
@@ -40,7 +62,8 @@ class FinancialFormDialog extends StatefulWidget {
   State<FinancialFormDialog> createState() => _FinancialFormDialogState();
 }
 
-class _FinancialFormDialogState extends State<FinancialFormDialog> {
+class _FinancialFormDialogState extends State<FinancialFormDialog>
+    with ReplicaFormMixin<FinancialFormDialog> {
   // 表单控制器
   final TextEditingController _patientController = TextEditingController();
   final TextEditingController _chargeDateController = TextEditingController();
@@ -67,6 +90,11 @@ class _FinancialFormDialogState extends State<FinancialFormDialog> {
   @override
   void initState() {
     super.initState();
+    final initialReplicaRow = widget.record;
+    initializeReplicaEdit(displayedRows: {
+      if (initialReplicaRow != null && initialReplicaRow.id != null)
+        'financial_records:${initialReplicaRow.id}': initialReplicaRow.toMap(),
+    });
     _initializeForm();
 
     // 添加焦点监听器
@@ -1232,7 +1260,9 @@ class _FinancialFormDialogState extends State<FinancialFormDialog> {
   }
 
   // 保存记录
-  Future<void> _saveRecord() async {
+  Future<void> _saveRecord() => runReplicaEdit(_persistReplicaForm);
+
+  Future<void> _persistReplicaForm() async {
     // 验证表单
     final selectedPatient = _currentSelectedPatient;
     if (selectedPatient == null) {
@@ -1270,6 +1300,55 @@ class _FinancialFormDialogState extends State<FinancialFormDialog> {
       final editingItem = widget.item;
       final onResult = widget.onResult;
 
+      if (boundReplicaSession != null) {
+        final existing = existingRecord ??
+            await financialProvider.getLatestRecordForPatient(patientId);
+        final currentItems = existingRecord?.id == null
+            ? <FinancialItem>[]
+            : await financialProvider
+                .getFinancialItemsByRecordId((existingRecord?.id) as int);
+        final target =
+            editingItem ?? (currentItems.isEmpty ? null : currentItems.first);
+        final now = DateTime.now();
+        final record = FinancialRecord(
+            id: existing?.id,
+            patientId: patientId,
+            totalQuantity: existing?.totalQuantity ?? 0,
+            notes: widget.showNotesField
+                ? (_notesController.text.trim().isEmpty
+                    ? null
+                    : _notesController.text.trim())
+                : existing?.notes,
+            createdAt: existing?.createdAt ?? now,
+            updatedAt: now);
+        final item = FinancialItem(
+            id: target?.id,
+            financialRecordId: existing?.id ?? 0,
+            itemName: _treatmentItemsController.text.trim(),
+            paymentMethod:
+                FinancialPaymentMethodHelper.toStorageValue(_paymentMethod),
+            itemPrice: double.tryParse(_receivableAmountController.text
+                    .replaceAll('¥', '')
+                    .trim()) ??
+                0.0,
+            processingFee: double.tryParse(
+                    _processingFeeController.text.replaceAll('¥', '').trim()) ??
+                0.0,
+            quantity: 1,
+            totalPrice: double.tryParse(_collectedAmountController.text
+                    .replaceAll('¥', '')
+                    .trim()) ??
+                0.0,
+            chargeDate: selectedDate,
+            createdAt: target?.createdAt ?? now,
+            updatedAt: now);
+        await financialProvider.saveFinancialAggregate(record, [item]);
+        if (!mounted) return;
+        AppToastManager.showSuccess(context, message: '收费记录保存成功');
+        onResult?.call(true);
+        Navigator.of(context).pop(true);
+        return;
+      }
       if (existingRecord != null) {
         // 编辑模式：更新现有记录
         final newRecord = FinancialRecord(

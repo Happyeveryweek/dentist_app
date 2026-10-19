@@ -25,7 +25,7 @@ void main() {
     final largeResult = await ImageCompressor.compressImageFile(largeFile);
     final largeImage = img.decodeJpg(largeResult.compressedBytes);
 
-    expect(largeResult.imageType, 'png');
+    expect(largeResult.imageType, 'jpg');
     expect(largeImage, isNotNull);
     expect(largeImage!.width, lessThanOrEqualTo(1024));
     expect(largeImage.height, lessThanOrEqualTo(1024));

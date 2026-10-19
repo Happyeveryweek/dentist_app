@@ -1,3 +1,4 @@
+import '../../../services/data_sync/replica_form_mixin.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'dart:convert';
@@ -30,7 +31,8 @@ class UserFormDialog extends StatefulWidget {
   State<UserFormDialog> createState() => _UserFormDialogState();
 }
 
-class _UserFormDialogState extends State<UserFormDialog> {
+class _UserFormDialogState extends State<UserFormDialog>
+    with ReplicaFormMixin<UserFormDialog> {
   late final bool _isEditing;
   late final String _titleText;
   late final String _buttonText;
@@ -52,6 +54,11 @@ class _UserFormDialogState extends State<UserFormDialog> {
   @override
   void initState() {
     super.initState();
+    final initialReplicaRow = widget.user;
+    initializeReplicaEdit(displayedRows: {
+      if (initialReplicaRow != null && initialReplicaRow.id != null)
+        'users:${initialReplicaRow.id}': initialReplicaRow.toMap(),
+    });
     final user = widget.user;
     _isEditing = user != null;
     _titleText = _isEditing ? '编辑用户' : '添加用户';
@@ -85,7 +92,9 @@ class _UserFormDialogState extends State<UserFormDialog> {
     super.dispose();
   }
 
-  Future<void> _handleSubmit() async {
+  Future<void> _handleSubmit() => runReplicaEdit(_persistReplicaForm);
+
+  Future<void> _persistReplicaForm() async {
     setState(() {
       _usernameErrorMessage = null;
       _emailErrorMessage = null;

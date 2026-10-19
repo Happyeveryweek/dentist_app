@@ -5,10 +5,15 @@ import 'package:file_picker/file_picker.dart';
 
 import '../providers/settings_provider.dart';
 import '../providers/database_provider.dart';
-import '../providers/material_provider.dart';
 import '../screens/data_source_screen.dart'; // 数据源配置页面
 import '../widgets/dental_icons.dart';
 import '../config/app_defaults.dart';
+import '../services/data_sync/database_targets.dart';
+import '../services/data_sync/structure_result_page.dart';
+import '../services/data_sync/target_restore_panel.dart';
+import '../services/data_sync/sync_maintenance_page.dart';
+import '../services/data_sync/sync_runtime.dart';
+import '../services/data_sync/patient_sync_session.dart';
 
 import '../features/settings/widgets/settings_header_card.dart';
 import '../features/settings/widgets/settings_section_header.dart';
@@ -20,8 +25,6 @@ import '../features/settings/widgets/edit_app_name_dialog.dart';
 import '../features/settings/widgets/theme_section.dart';
 import '../features/settings/widgets/about_section.dart';
 import '../features/settings/widgets/backup_path_inputs.dart';
-import '../features/settings/widgets/backup_action_buttons.dart';
-import '../features/settings/widgets/structure_check_result_dialog.dart';
 import '../features/settings/widgets/reset_app_data_dialog.dart';
 import '../features/settings/helpers/data_storage_location_helper.dart';
 import '../features/settings/services/backup_restore_service.dart';
@@ -41,9 +44,9 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   bool _isBackingUp = false;
-  bool _isRestoring = false;
   bool _isCheckingStructure = false;
 
+  final GlobalKey _backupAnchor = GlobalKey();
   final TextEditingController _backupPathController = TextEditingController();
   final TextEditingController _backupPath2Controller = TextEditingController();
 
@@ -68,18 +71,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final dbProvider = Provider.of<DatabaseProvider>(context, listen: false);
     final settingsProvider =
         Provider.of<SettingsProvider>(context, listen: false);
-    final materialProvider =
-        Provider.of<MaterialProvider>(context, listen: false);
-
-    _backupRestoreService = BackupRestoreService(
-      dbProvider: dbProvider,
-      settingsProvider: settingsProvider,
-    );
-    _databaseStructureCheckService = DatabaseStructureCheckService(
-      dbProvider: dbProvider,
-      settingsProvider: settingsProvider,
-      materialProvider: materialProvider,
-    );
+    _backupRestoreService = BackupRestoreService(dbProvider: dbProvider, settingsProvider: settingsProvider);
+    _databaseStructureCheckService = DatabaseStructureCheckService();
     _appResetService = AppResetService(
       dbProvider: dbProvider,
       settingsProvider: settingsProvider,
@@ -184,8 +177,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (result.success) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('数据库备份成功到: ${result.successPaths.join(", ")}'),
-            backgroundColor: context.tokens.success,
+            content: Text('${result.errorMessage == null ? '备份成功' : '部分成功'}：${result.successPaths.join(", ")}\n${result.errorMessage ?? ''}'),
+            backgroundColor: result.errorMessage == null ? context.tokens.success : context.tokens.warning,
             duration: const Duration(seconds: 4),
           ),
         );
@@ -214,108 +207,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  // 显示备份文件选择对话框 - 使用file_picker
-  Future<void> _selectBackupFile() async {
-    try {
-      final filePath = await _backupRestoreService.selectBackupFile();
-      if (filePath == null) {
-        // 用户取消了选择
-        return;
-      }
-
-      // 验证文件
-      final validationError =
-          await _backupRestoreService.validateBackupFile(filePath);
-      if (validationError != null) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(validationError),
-            backgroundColor: context.tokens.error,
-          ),
-        );
-        return;
-      }
-
-      if (!mounted) return;
-      final settingsProvider =
-          Provider.of<SettingsProvider>(context, listen: false);
-      final isMySQL = settingsProvider.dataSourceType == 'mysql';
-
-      // 确认是否恢复
-      final confirmRestore = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('恢复备份'),
-          content: Text(isMySQL
-              ? '确定要从SQL文件 $filePath 恢复MySQL数据库吗？这将覆盖当前数据。'
-              : '确定要从备份文件 $filePath 恢复SQLite数据库吗？这将覆盖当前数据库文件。'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('取消'),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              style: ElevatedButton.styleFrom(
-                  backgroundColor: context.tokens.error),
-              child: const Text('恢复'),
-            ),
-          ],
-        ),
-      );
-
-      if (confirmRestore == true) {
-        setState(() {
-          _isRestoring = true;
-        });
-
-        try {
-          final result = await _backupRestoreService.performRestore(filePath);
-
-          if (!mounted) return;
-
-          if (result.success) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                    isMySQL ? 'MySQL数据库已成功从SQL文件恢复' : 'SQLite数据库已成功从备份文件恢复'),
-                backgroundColor: context.tokens.success,
-              ),
-            );
-          } else {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                  content: Text('恢复失败: ${result.errorMessage}'),
-                  backgroundColor: context.tokens.error),
-            );
-          }
-        } catch (e) {
-          if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-                content: Text('恢复失败: $e'),
-                backgroundColor: context.tokens.error),
-          );
-        } finally {
-          setState(() {
-            _isRestoring = false;
-          });
-        }
-      }
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('选择文件时出错: $e')),
-      );
-    }
-  }
-
   // 打开数据源设置页面
   void _openDataSourceSettings() {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (context) => const DataSourceScreen(),
+        builder: (_) => DataSourceScreen(onOpenBackup: () {
+          Navigator.of(context).pop();
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            final anchor = _backupAnchor.currentContext;
+            if (anchor != null) Scrollable.ensureVisible(anchor, duration: const Duration(milliseconds: 250));
+          });
+        }),
       ),
     );
   }
@@ -503,7 +405,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 SettingItem(
                   icon: Icons.storage,
                   title: '数据源配置',
-                  subtitle: '配置SQLite或MySQL作为数据源',
+                  subtitle: '所有模块统一使用 MySQL 主库或独立 SQLite',
                   trailing: DentalGradientButton(
                     text: '配置',
                     icon: Icons.settings,
@@ -512,11 +414,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
                 const Divider(height: 20),
+                SettingItem(
+                  icon: Icons.sync, title: '同步与本地副本',
+                  subtitle: '查看离线状态、回传任务，或重新下载 MySQL 专属副本',
+                  trailing: DentalGradientButton(text: '打开', icon: Icons.sync,
+                    isOutlined: true, onPressed: () {
+                      final session = SyncRuntime.instance.session;
+                      if (session is PatientSyncSession) {
+                        Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SyncMaintenancePage(session: session)));
+                      } else {
+                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('请先启用 MySQL 并登录；独立 SQLite 不参与同步。')));
+                      }
+                    })),
+                const Divider(height: 20),
                 // 数据库结构检测
                 SettingItem(
                   icon: Icons.architecture,
                   title: '数据库结构检测',
-                  subtitle: '检测并更新数据库表结构和字段',
+                  subtitle: '只读检查三个数据库目标；修复单独预览确认',
                   trailing: _isCheckingStructure
                       ? Container(
                           padding: const EdgeInsets.all(12),
@@ -592,10 +507,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   // 构建备份设置
   Widget _buildBackupSettings() {
     return Column(
+      key: _backupAnchor,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SettingsSectionHeader(
-          title: '备份设置',
+          title: '备份与恢复',
           icon: Icons.backup,
           color: context.tokens.secondaryAccent,
         ),
@@ -614,12 +530,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const BackupInfoDisplay(),
 
               // 数据备份和恢复备份功能
-              BackupActionButtons(
-                isBackingUp: _isBackingUp,
-                isRestoring: _isRestoring,
-                onBackup: _performBackup,
-                onRestore: _selectBackupFile,
-              ),
+              FilledButton.icon(onPressed: _isBackingUp ? null : _performBackup,
+                icon: const Icon(Icons.backup), label: Text(_isBackingUp ? '正在备份…' : '立即备份')),
+              const TargetRestorePanel(),
 
               const Divider(height: 20),
 
@@ -665,7 +578,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
       if (result.success) {
         // 显示检测结果
-        StructureCheckResultDialog.show(context, result.checkResult);
+        final report = result.checkResult;
+        if (report != null) await Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (_) => StructureResultPage(info: selectedDataSource, result: report)));
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -692,10 +607,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   // 显示数据源选择对话框
-  Future<String?> _showDataSourceSelectionDialog() async {
-    return showDialog<String>(
+  Future<DatabaseTargetInfo?> _showDataSourceSelectionDialog() async {
+    return showDialog<DatabaseTargetInfo>(
       context: context,
-      builder: (context) => const DataSourceSelectionDialog(),
+      builder: (_) => DataSourceSelectionDialog(standalonePath: context.read<SettingsProvider>().sqliteDbPath),
     );
   }
 

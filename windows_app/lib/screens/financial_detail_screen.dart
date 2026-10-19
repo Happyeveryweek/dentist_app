@@ -43,6 +43,9 @@ Future<bool?> showFinancialDetailDialog({
   required Patient patient,
   int? initialRecordId,
 }) {
+  final financialProvider = context.read<FinancialProvider>();
+  final patientProvider = context.read<PatientProvider>();
+  final userProvider = context.read<UserProvider>();
   return showDialog<bool>(
     context: context,
     barrierDismissible: true,
@@ -57,9 +60,18 @@ Future<bool?> showFinancialDetailDialog({
           height: availableHeight > 720 ? 720 : availableHeight,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(20),
-            child: FinancialDetailScreen(
-              patient: patient,
-              initialRecordId: initialRecordId,
+            child: MultiProvider(
+              providers: [
+                ChangeNotifierProvider<FinancialProvider>.value(
+                    value: financialProvider),
+                ChangeNotifierProvider<PatientProvider>.value(
+                    value: patientProvider),
+                ChangeNotifierProvider<UserProvider>.value(value: userProvider),
+              ],
+              child: FinancialDetailScreen(
+                patient: patient,
+                initialRecordId: initialRecordId,
+              ),
             ),
           ),
         ),
@@ -510,13 +522,10 @@ class _FinancialDetailScreenState extends State<FinancialDetailScreen> {
       }
     }
 
-    final changed = await showDialog<bool>(
+    final changed = await showFinancialRecordEditDialog(
       context: context,
-      barrierDismissible: false,
-      builder: (context) => FinancialRecordEditDialog(
-        patient: widget.patient,
-        record: targetRecord,
-      ),
+      patient: widget.patient,
+      record: targetRecord,
     );
     if (changed == true && mounted) {
       _hasDataChanged = true;

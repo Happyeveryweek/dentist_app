@@ -1,3 +1,5 @@
+import '../../../services/data_sync/replica_form_mixin.dart';
+import '../../../services/data_sync/replica_data_sources.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
@@ -23,7 +25,8 @@ class PurchaseRecordDialog extends StatefulWidget {
   State<PurchaseRecordDialog> createState() => _PurchaseRecordDialogState();
 }
 
-class _PurchaseRecordDialogState extends State<PurchaseRecordDialog> {
+class _PurchaseRecordDialogState extends State<PurchaseRecordDialog>
+    with ReplicaFormMixin<PurchaseRecordDialog> {
   PurchaseRecord get _record {
     final record = widget.record;
     if (record == null) {
@@ -52,6 +55,13 @@ class _PurchaseRecordDialogState extends State<PurchaseRecordDialog> {
   @override
   void initState() {
     super.initState();
+    final original = widget.record;
+    initializeReplicaEdit(
+      displayedRows: {
+        if (original != null && original.id != null)
+          'purchase_records:${original.id}': original.toMap(),
+      },
+    );
     _isEditing = widget.record != null;
     _initializeControllers();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -738,7 +748,9 @@ class _PurchaseRecordDialogState extends State<PurchaseRecordDialog> {
     return PurchaseAmountFormatter.format(totalAmount);
   }
 
-  Future<void> _savePurchaseRecord() async {
+  Future<void> _savePurchaseRecord() => runReplicaEdit(_persistReplicaForm);
+
+  Future<void> _persistReplicaForm() async {
     final formState = _formKey.currentState;
     if (formState == null || !formState.validate()) {
       return;
@@ -786,6 +798,16 @@ class _PurchaseRecordDialogState extends State<PurchaseRecordDialog> {
         updatedAt: DateTimeFormatter.nowLocal(),
       );
 
+      if (boundReplicaSession != null) {
+        await purchaseProvider.savePurchaseAggregate(
+          purchaseRecord,
+          _purchaseItems,
+        );
+        if (!mounted) return;
+        Navigator.of(context).pop(true);
+        SuccessToastManager.show(context, message: '采购记录保存成功');
+        return;
+      }
       int recordId;
       int success;
 

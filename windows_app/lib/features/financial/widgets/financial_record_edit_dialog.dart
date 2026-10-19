@@ -1,3 +1,5 @@
+import '../../../services/data_sync/replica_form_mixin.dart';
+import '../../../services/data_sync/replica_data_sources.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
@@ -17,6 +19,22 @@ import '../helpers/financial_payment_method_helper.dart';
 import 'financial_detail_table_layout.dart';
 import '../../../utils/log_manager.dart';
 
+Future<bool?> showFinancialRecordEditDialog({
+  required BuildContext context,
+  required Patient patient,
+  required FinancialRecord record,
+}) {
+  final financialProvider = context.read<FinancialProvider>();
+  return showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (context) => ChangeNotifierProvider<FinancialProvider>.value(
+      value: financialProvider,
+      child: FinancialRecordEditDialog(patient: patient, record: record),
+    ),
+  );
+}
+
 /// 财务记录编辑对话框
 /// 显示收费信息列表并允许编辑备注信息
 class FinancialRecordEditDialog extends StatefulWidget {
@@ -34,13 +52,15 @@ class FinancialRecordEditDialog extends StatefulWidget {
       _FinancialRecordEditDialogState();
 }
 
-class _FinancialRecordEditDialogState extends State<FinancialRecordEditDialog> {
+class _FinancialRecordEditDialogState extends State<FinancialRecordEditDialog>
+    with ReplicaFormMixin<FinancialRecordEditDialog> {
   final TextEditingController _notesController = TextEditingController();
   final ScrollController _itemsScrollController = ScrollController();
   bool _isLoading = false;
   List<FinancialItem> _financialItems = [];
 
   // 内联编辑状态
+  bool _isAddingItem = false;
   int? _editingItemId; // null表示无编辑，-1表示新增行
   final TextEditingController _editChargeDateController =
       TextEditingController();
@@ -63,6 +83,11 @@ class _FinancialRecordEditDialogState extends State<FinancialRecordEditDialog> {
   @override
   void initState() {
     super.initState();
+    final initialReplicaRow = widget.record;
+    initializeReplicaEdit(displayedRows: {
+      if (initialReplicaRow.id != null)
+        'financial_records:${initialReplicaRow.id}': initialReplicaRow.toMap(),
+    });
     _notesController.text = widget.record.notes ?? '';
     _loadFinancialItems();
   }
@@ -426,13 +451,13 @@ class _FinancialRecordEditDialogState extends State<FinancialRecordEditDialog> {
                     Expanded(
                       child: Scrollbar(
                         controller: _itemsScrollController,
-                        thumbVisibility: _financialItems.length +
-                                (_editingItemId == -1 ? 1 : 0) >
-                            2,
+                        thumbVisibility:
+                            _financialItems.length + (_isAddingItem ? 1 : 0) >
+                                2,
                         child: ListView(
                           controller: _itemsScrollController,
                           children: [
-                            if (_editingItemId == -1)
+                            if (_isAddingItem)
                               _buildFinancialItemRow(
                                 tokens: tokens,
                                 child:
@@ -673,6 +698,7 @@ class _FinancialRecordEditDialogState extends State<FinancialRecordEditDialog> {
   // 添加新的收费项行（内联编辑模式）
   void _addNewItemRow() {
     setState(() {
+      _isAddingItem = true;
       _editingItemId = -1; // -1表示新增行
       _editChargeDate = DateTime.now();
       _editChargeDateController.text =
@@ -687,6 +713,7 @@ class _FinancialRecordEditDialogState extends State<FinancialRecordEditDialog> {
 
   // 开始编辑收费项（内联编辑模式）
   void _startEditingItem(FinancialItem item) {
+    _isAddingItem = false;
     setState(() {
       _editingItemId = item.id;
       _editChargeDate = item.chargeDate;
@@ -708,6 +735,7 @@ class _FinancialRecordEditDialogState extends State<FinancialRecordEditDialog> {
 
   // 取消编辑
   void _cancelEditing() {
+    _isAddingItem = false;
     setState(() {
       _editingItemId = null;
       _editChargeDateController.clear();
@@ -720,7 +748,8 @@ class _FinancialRecordEditDialogState extends State<FinancialRecordEditDialog> {
   }
 
   // 保存当前编辑的收费项
-  Future<bool> _commitEditingItem({bool showSuccessMessage = true}) async {
+  Future<bool> _commitEditingItem(
+      {bool showSuccessMessage = true, bool includeNotes = false}) async {
     final recordId = widget.record.id;
     if (recordId == null) {
       AppToastManager.showError(context, message: '财务记录ID为空');
@@ -737,7 +766,55 @@ class _FinancialRecordEditDialogState extends State<FinancialRecordEditDialog> {
       final financialProvider =
           Provider.of<FinancialProvider>(context, listen: false);
 
-      if (_editingItemId == -1) {
+      if (boundReplicaSession != null) {
+        final original = _isAddingItem
+            ? null
+            : _financialItems.firstWhere((item) => item.id == _editingItemId);
+        final now = DateTime.now();
+        final item = FinancialItem(
+            id: original?.id,
+            financialRecordId: recordId,
+            itemName: _editItemNameController.text.trim(),
+            paymentMethod:
+                FinancialPaymentMethodHelper.toStorageValue(_editPaymentMethod),
+            itemPrice: double.tryParse(
+                    _editItemPriceController.text.replaceAll('¥', '').trim()) ??
+                0,
+            processingFee: double.tryParse(_editProcessingFeeController.text
+                    .replaceAll('¥', '')
+                    .trim()) ??
+                0,
+            quantity: original?.quantity ?? 1,
+            totalPrice: double.tryParse(_editTotalPriceController.text
+                    .replaceAll('¥', '')
+                    .trim()) ??
+                0,
+            chargeDate: _editChargeDate,
+            createdAt: original?.createdAt ?? now,
+            updatedAt: now);
+        final old = widget.record;
+        final notes = _notesController.text.trim();
+        await financialProvider.saveFinancialAggregate(
+            FinancialRecord(
+                id: recordId,
+                patientId: old.patientId,
+                totalQuantity: old.totalQuantity,
+                notes:
+                    includeNotes ? (notes.isEmpty ? null : notes) : old.notes,
+                createdAt: old.createdAt,
+                updatedAt: now),
+            [item]);
+        await _loadFinancialItems();
+        if (!mounted) return true;
+        _cancelEditing();
+        initializeReplicaEdit();
+        if (showSuccessMessage) {
+          _showSuccessMessageInDialog('收费项保存成功');
+        }
+        return true;
+      }
+
+      if (_isAddingItem) {
         // 新增收费项
         final newItem = FinancialItem(
           financialRecordId: recordId,
@@ -847,9 +924,9 @@ class _FinancialRecordEditDialogState extends State<FinancialRecordEditDialog> {
     }
   }
 
-  Future<void> _saveEditingItem() async {
-    await _commitEditingItem();
-  }
+  Future<void> _saveEditingItem() => runReplicaEdit(() async {
+        await _commitEditingItem();
+      });
 
   // 在对话框内显示成功消息
   void _showSuccessMessageInDialog(String message, {bool isDelete = false}) {
@@ -1265,6 +1342,7 @@ class _FinancialRecordEditDialogState extends State<FinancialRecordEditDialog> {
 
   // 更新财务记录的收费项数量和更新时间
   Future<void> _updateFinancialRecordAfterItemChange() async {
+    if (boundReplicaSession != null) return;
     final recordId = widget.record.id;
     final patientId = widget.patient.id;
     if (recordId == null || patientId == null) return;
@@ -1340,7 +1418,9 @@ class _FinancialRecordEditDialogState extends State<FinancialRecordEditDialog> {
   }
 
   // 保存备注信息
-  Future<void> _saveNotes() async {
+  Future<void> _saveNotes() => runReplicaEdit(_persistReplicaForm);
+
+  Future<void> _persistReplicaForm() async {
     final patientId = widget.patient.id;
     if (patientId == null) {
       AppToastManager.showError(context, message: '患者ID为空');
@@ -1353,8 +1433,16 @@ class _FinancialRecordEditDialogState extends State<FinancialRecordEditDialog> {
 
     try {
       if (_editingItemId != null) {
-        final itemSaved = await _commitEditingItem(showSuccessMessage: false);
+        final itemSaved = await _commitEditingItem(
+            showSuccessMessage: false,
+            includeNotes: boundReplicaSession != null);
         if (!itemSaved) {
+          return;
+        }
+        if (boundReplicaSession != null) {
+          if (!mounted) return;
+          AppToastManager.showSuccess(context, message: '财务记录更新成功');
+          Navigator.of(context).pop(true);
           return;
         }
       }

@@ -94,12 +94,16 @@ class _UsersScreenState extends State<UsersScreen>
 
   // 显示添加/编辑用户对话框
   Future<void> _showAddEditUserDialog([User? user]) async {
+    final userProvider = context.read<UserProvider>();
     final result = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (context) => UserFormDialog(
-        user: user,
-        availableRoles: _availableRoles,
+      builder: (context) => ChangeNotifierProvider<UserProvider>.value(
+        value: userProvider,
+        child: UserFormDialog(
+          user: user,
+          availableRoles: _availableRoles,
+        ),
       ),
     );
 
@@ -110,10 +114,14 @@ class _UsersScreenState extends State<UsersScreen>
 
   // 显示重置密码对话框
   Future<void> _showResetPasswordDialog(User user) async {
+    final userProvider = context.read<UserProvider>();
     await showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (context) => ResetPasswordDialog(user: user),
+      builder: (context) => ChangeNotifierProvider<UserProvider>.value(
+        value: userProvider,
+        child: ResetPasswordDialog(user: user),
+      ),
     );
   }
 

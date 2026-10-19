@@ -1,3 +1,4 @@
+import '../../../services/data_sync/replica_data_sources.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:mysql1/mysql1.dart';
 import '../../../utils/datetime_formatter.dart';
@@ -15,6 +16,9 @@ class FinancialDataCleanerService {
     required Future<void> Function() clearCache,
     required Future<bool> Function() autoReconnect,
   }) async {
+    if (boundReplicaSession != null) {
+      throw StateError('新主库的维护须通过显式协议命令，禁止直接清理缓存');
+    }
     Map<String, int> result = {'total': 0, 'invalid': 0, 'cleaned': 0};
 
     try {

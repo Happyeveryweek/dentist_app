@@ -1,3 +1,4 @@
+import '../../../services/data_sync/replica_data_sources.dart';
 import '../../../models/medical_record_template.dart';
 import '../../../data_sources/medical_record_data_source.dart';
 import 'medical_record_sync_service.dart';
@@ -127,7 +128,7 @@ class MedicalRecordTemplateService {
 
       final id = await dataSource.createTemplate(template);
 
-      if (id > 0) {
+      if (id > 0 || (id < 0 && boundReplicaSession != null)) {
         // 就地更新缓存，避免整类模板在页面刷新时短暂丢失
         if (cachedTemplates != null) {
           final categoryTemplates = cachedTemplates[template.category];
