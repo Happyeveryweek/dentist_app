@@ -64,7 +64,7 @@ class SQLiteAppointmentsTableSchema implements TableSchema {
     'patient_id': 'INTEGER NOT NULL',
     'appointment_date': 'TEXT NOT NULL',
     'status': 'VARCHAR(20) NOT NULL',
-    'treatment_type': 'VARCHAR(100)',
+    'treatment_type': 'TEXT',
     'notes': 'TEXT',
     'cost': 'FLOAT',
     'created_at': 'TEXT NOT NULL',

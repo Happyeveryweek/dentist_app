@@ -1,15 +1,14 @@
-import '../features/patients/widgets/patient_image_import_page.dart';
+import 'package:dentist_app/utils/refresh_with_sync.dart';
+import 'package:dentist_app/features/patients/widgets/patient_images_card.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'dart:convert';
 import 'package:dentist_app/theme/app_theme.dart';
 import 'package:dentist_app/providers/financial_provider.dart';
 
-import 'package:dentist_app/providers/patient_image_provider.dart';
 import 'package:dentist_app/providers/patient_provider.dart';
 import 'package:dentist_app/models/database_models.dart';
 import 'package:dentist_app/widgets/app_card.dart';
-import 'package:dentist_app/features/patients/widgets/patient_image_viewer.dart';
 import 'package:dentist_app/features/patients/widgets/patient_basic_info_card.dart';
 import 'package:dentist_app/features/patients/widgets/patient_dental_condition_display.dart';
 import 'package:dentist_app/features/patients/widgets/patient_medical_records_section.dart';
@@ -33,6 +32,8 @@ class PatientDetailScreen extends StatefulWidget {
 }
 
 class _PatientDetailScreenState extends State<PatientDetailScreen> {
+  /// 下拉刷新后递增，让患者图片卡片重新读库。
+  int _imagesRefreshToken = 0;
   List<String> _phoneNumbers = [];
   Patient? _freshPatient;
   double _totalCollectedAmount = 0.0;
@@ -300,7 +301,6 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
       }
 
       final currentPatient = _currentPatient;
-      final currentPatientId = currentPatient.id;
       final dentalCondition = currentPatient.dentalCondition;
 
       return Scaffold(
@@ -442,7 +442,11 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
           ],
         ),
         body: RefreshIndicator(
-          onRefresh: _loadPatientData,
+          onRefresh:
+              () => refreshWithSync(context, () async {
+                setState(() => _imagesRefreshToken++);
+                await _loadPatientData();
+              }),
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.all(AppTheme.padding),
@@ -526,175 +530,9 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
                   const SizedBox(height: 16),
                 ],
 
-                PermissionWrapper(
-                  module: 'patients',
-                  action: 'edit',
-                  recordDoctor: _currentPatient.doctor,
-                  hideWhenDenied: true,
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton.icon(
-                      icon: const Icon(Icons.add_photo_alternate),
-                      label: const Text('导入图片'),
-                      onPressed: () async {
-                        await Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder:
-                                (_) => PatientImageImportPage(
-                                  patient: _currentPatient,
-                                ),
-                          ),
-                        );
-                        if (mounted) setState(() {});
-                      },
-                    ),
-                  ),
-                ),
-                // 患者图片查看器
-                Consumer<PatientImageProvider>(
-                  builder: (context, imageProvider, child) {
-                    if (currentPatientId == null) {
-                      return const SizedBox.shrink();
-                    }
-                    // 检查是否有错误
-                    final error = imageProvider.getError(currentPatientId);
-                    if (error != null) {
-                      return Card(
-                        margin: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 8,
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            children: [
-                              Icon(
-                                Icons.error_outline,
-                                color: Colors.red[400],
-                                size: 32,
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                '加载图片失败',
-                                style: TextStyle(
-                                  color: Colors.red[600],
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                error,
-                                style: TextStyle(
-                                  color: Colors.red[500],
-                                  fontSize: 12,
-                                ),
-                                textAlign: TextAlign.center,
-                              ),
-                              const SizedBox(height: 8),
-                              ElevatedButton(
-                                onPressed:
-                                    () => imageProvider.refreshPatientData(
-                                      currentPatientId,
-                                    ),
-                                child: const Text('重试'),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    }
-
-                    return Consumer<PatientImageProvider>(
-                      builder: (context, imageProvider, child) {
-                        // 检查是否有缓存数据
-                        if (imageProvider.hasCachedData(currentPatientId)) {
-                          final materials = imageProvider.getCachedMaterials(
-                            currentPatientId,
-                          );
-                          final images = imageProvider.getCachedImages(
-                            currentPatientId,
-                          );
-                          return PatientImageViewer(
-                            materials: materials,
-                            images: images,
-                          );
-                        }
-
-                        // 如果没有缓存数据，触发加载（只触发一次）
-                        if (!imageProvider.isLoading(currentPatientId) &&
-                            !imageProvider.hasCachedData(currentPatientId)) {
-                          WidgetsBinding.instance.addPostFrameCallback((_) {
-                            imageProvider.getPatientImages(currentPatientId);
-                          });
-                        }
-
-                        if (imageProvider.isLoading(currentPatientId)) {
-                          return const Card(
-                            margin: EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 8,
-                            ),
-                            child: Padding(
-                              padding: EdgeInsets.all(16),
-                              child: Center(child: CircularProgressIndicator()),
-                            ),
-                          );
-                        }
-
-                        final error = imageProvider.getError(currentPatientId);
-                        if (error != null) {
-                          return Card(
-                            margin: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 8,
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.all(16),
-                              child: Column(
-                                children: [
-                                  Icon(
-                                    Icons.error_outline,
-                                    color: Colors.red[600],
-                                    size: 24,
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    '加载图片失败',
-                                    style: TextStyle(
-                                      color: Colors.red[600],
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    error,
-                                    style: TextStyle(
-                                      color: Colors.red[500],
-                                      fontSize: 12,
-                                    ),
-                                    textAlign: TextAlign.center,
-                                  ),
-                                  const SizedBox(height: 8),
-                                  ElevatedButton(
-                                    onPressed:
-                                        () => imageProvider.refreshPatientData(
-                                          currentPatientId,
-                                        ),
-                                    child: const Text('重试'),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        }
-
-                        return const PatientImageViewer(
-                          materials: [],
-                          images: [],
-                        );
-                      },
-                    );
-                  },
+                PatientImagesCard(
+                  patient: _currentPatient,
+                  refreshToken: _imagesRefreshToken,
                 ),
 
                 const SizedBox(height: 16),

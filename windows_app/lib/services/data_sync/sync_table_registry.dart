@@ -14,11 +14,16 @@ class SyncColumn {
     this.scale,
     this.defaultSql,
     this.references,
-  });
+    bool? replicaNullable,
+  }) : replicaNullable = replicaNullable ?? nullable;
 
   final String name;
   final String logicalType;
   final bool nullable;
+
+  /// Nullability in the local replica (cache) only; MySQL keeps [nullable].
+  /// Original patient images may be absent locally and fetched on demand.
+  final bool replicaNullable;
   final bool primaryKey;
   final String sqliteType;
   final String mysqlType;
@@ -183,6 +188,7 @@ class SyncTableRegistry {
       'purchase_items',
       'financial_items',
       'material_images',
+      'ai_provider_settings',
     ];
     final actual = tables.map((table) => table.name).toList();
     if (actual.length != expected.length || !_sameSequence(actual, expected)) {
@@ -191,10 +197,15 @@ class SyncTableRegistry {
     return SyncTableRegistry._(tables);
   }
 
-  String createTableSql(SyncTable table, {bool includeDefaults = false}) {
+  String createTableSql(
+    SyncTable table, {
+    bool includeDefaults = false,
+    bool replica = true,
+  }) {
     final lines = <String>[];
     for (final column in table.columns) {
-      final nullSql = column.nullable ? '' : ' NOT NULL';
+      final nullable = replica ? column.replicaNullable : column.nullable;
+      final nullSql = nullable ? '' : ' NOT NULL';
       final pk = column.primaryKey ? ' PRIMARY KEY' : '';
       final defaultSql = includeDefaults && column.defaultSql != null ? ' DEFAULT ${column.defaultSql}' : '';
       lines.add('  ${column.name} ${column.sqliteType}$pk$nullSql$defaultSql');
@@ -229,6 +240,7 @@ List<SyncColumn> _columns(Object? raw, String table) {
     final name = item['name'];
     final logical = item['logical_type'];
     final nullable = item['nullable'];
+    final replicaNullable = item['replica_nullable'];
     final primaryKey = item['primary_key'];
     final sqliteType = item['sqlite_type'];
     final mysqlType = item['mysql_type'];
@@ -260,6 +272,7 @@ List<SyncColumn> _columns(Object? raw, String table) {
         name: name,
         logicalType: logical,
         nullable: nullable,
+        replicaNullable: replicaNullable is bool ? replicaNullable : null,
         primaryKey: primaryKey,
         sqliteType: sqliteType,
         mysqlType: mysqlType,

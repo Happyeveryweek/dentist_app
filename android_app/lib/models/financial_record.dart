@@ -41,8 +41,9 @@ class FinancialRecord {
       updatedAt: p.dateTime('updated_at'),
       patientName: p.stringOptional('patient_name'), // 新增：患者姓名
       patientNamePinyin: p.stringOptional('patient_name_pinyin'), // 患者姓名拼音
-      patientNameInitials:
-          p.stringOptional('patient_name_initials'), // 患者姓名拼音首字母
+      patientNameInitials: p.stringOptional(
+        'patient_name_initials',
+      ), // 患者姓名拼音首字母
     );
   }
 

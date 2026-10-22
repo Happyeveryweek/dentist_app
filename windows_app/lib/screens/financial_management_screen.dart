@@ -31,6 +31,7 @@ import '../features/financial/widgets/financial_empty_state.dart';
 import '../features/financial/widgets/financial_records_list_view.dart';
 import '../utils/log_manager.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
+import 'package:dentist_app_windows/utils/refresh_with_sync.dart';
 
 class FinancialManagementScreen extends StatefulWidget {
   const FinancialManagementScreen({Key? key}) : super(key: key);
@@ -813,6 +814,8 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
             child: IconButton(
               icon: Icon(Icons.refresh_rounded, color: colors.onPrimary),
               onPressed: () async {
+                await syncBeforeRefresh(context);
+                if (!context.mounted) return;
                 final financialProvider =
                     Provider.of<FinancialProvider>(context, listen: false);
                 financialProvider.clearCache();
@@ -982,13 +985,6 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
           final recordId = patientRecord.id;
           if (recordId == null) continue;
 
-          final items = _recordItemsMap[recordId] ?? [];
-          for (final item in items) {
-            final itemId = item.id;
-            if (itemId != null) {
-              await financialProvider.deleteFinancialItem(itemId);
-            }
-          }
           await financialProvider.deleteFinancialRecord(recordId);
         }
 

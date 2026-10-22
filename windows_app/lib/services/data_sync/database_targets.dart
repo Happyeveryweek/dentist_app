@@ -74,7 +74,7 @@ class DatabaseTargets {
     if (target == BackupTarget.mysqlPrimary) {
       final mysql = raw?['mysql'];
       final valid = mysql is Map && mysql['host'] is String && mysql['database'] is String && mysql['port'] is int && mysql['user'] is String;
-      final location = valid && mysql is Map
+      final location = valid
           ? '${mysql['host']}:${mysql['port']}/${mysql['database']}' : '';
       return DatabaseTargetInfo(target, location, '${target.value}:$uuid',
           location.isEmpty ? '尚未配置 MySQL 连接' : null);

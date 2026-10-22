@@ -1,3 +1,4 @@
+import 'package:dentist_app/features/settings/widgets/backup_restore_section.dart';
 import 'dart:io';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -19,7 +20,6 @@ import 'package:dentist_app/widgets/confirm_dialogs.dart';
 import '../utils/snackbar_util.dart';
 import '../services/data_sync/sync_runtime.dart';
 import '../features/settings/widgets/database_source_section.dart';
-import '../features/settings/widgets/sync_config_section.dart';
 import '../features/settings/widgets/system_settings_section.dart';
 import '../features/settings/widgets/settings_dialogs.dart';
 import '../features/settings/widgets/settings_header.dart';
@@ -134,7 +134,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         _portController.text = _dbConfig.mysql.port;
         _databaseController.text = _dbConfig.mysql.database;
         _usernameController.text = _dbConfig.mysql.username;
-        _passwordController.text = _dbConfig.mysql.password;
+        _passwordController.clear(); // 不再把明文密码载入输入框
       });
 
       // 检查组件是否仍然挂载
@@ -224,7 +224,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         _portController.text = _dbConfig.mysql.port;
         _databaseController.text = _dbConfig.mysql.database;
         _usernameController.text = _dbConfig.mysql.username;
-        _passwordController.text = _dbConfig.mysql.password;
+        _passwordController.clear(); // 不再把明文密码载入输入框
 
         // 显示提示信息
         _showSnackBar('请配置MySQL连接信息并保存后生效', isSuccess: true, duration: 4);
@@ -457,7 +457,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                               _mysqlTestSuccess ? _saveMySQLConfig : null,
                           onSelectCustomDbPath: _selectCustomDbPath,
                         ),
-                        const SyncConfigSection(),
+                        const BackupRestoreSection(),
                         SystemSettingsSection(onLogout: _showLogoutDialog),
                       ],
                     ),
@@ -480,7 +480,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       _portController.text = _dbConfig.mysql.port;
       _databaseController.text = _dbConfig.mysql.database;
       _usernameController.text = _dbConfig.mysql.username;
-      _passwordController.text = _dbConfig.mysql.password;
+      _passwordController.clear(); // 不再把明文密码载入输入框
       _mysqlTestSuccess = false;
     } else {
       _mysqlTestSuccess = false;
@@ -501,31 +501,9 @@ class _SettingsScreenState extends State<SettingsScreen>
 
       if (!mounted) return false;
 
-      final effectiveHost = MysqlConfigService.getEffectiveHost(host);
-      final isConverted = MysqlConfigService.isHostConverted(
-        host,
-        effectiveHost,
-      );
-
-      if (success) {
-        // 如果使用了转换，更新输入框内容
-        if (isConverted) {
-          _hostController.text = effectiveHost;
-        }
-
-        return true;
-      } else {
-        if (isConverted) {
-          _showSnackBar(
-            '无法连接到 $effectiveHost:$port (转换自 $host)，请检查网络或主机是否可达',
-            isSuccess: false,
-          );
-        } else {
-          _showSnackBar('无法连接到 $host:$port，请检查网络或主机是否可达', isSuccess: false);
-        }
-
-        return false;
-      }
+      if (success) return true;
+      _showSnackBar('无法连接到 $host:$port，请检查网络或主机是否可达', isSuccess: false);
+      return false;
     } catch (e) {
       AppLogger.info('网络测试错误: $e');
       return false;
@@ -545,30 +523,22 @@ class _SettingsScreenState extends State<SettingsScreen>
 
     try {
       // 获取输入值
-      final host = _hostController.text.trim(); // 这可能已经在测试连接时被转换为10.0.2.2
+      final host = _hostController.text.trim();
       final port = _portController.text.trim();
       final database = _databaseController.text.trim();
       final username = _usernameController.text.trim();
-      final password = _passwordController.text.trim();
 
-      // 检查Android平台上的localhost
-      String effectiveHost = host;
-      if (Platform.isAndroid && (host == 'localhost' || host == '127.0.0.1')) {
-        AppLogger.info('Android平台检测到localhost，自动转换为10.0.2.2');
-        effectiveHost = '10.0.2.2';
-        _hostController.text = effectiveHost; // 更新输入框
-      }
-
+      final effectiveHost = host;
       // 确认使用的主机名和端口
       AppLogger.info('保存配置使用的主机名和端口: $effectiveHost:$port');
 
       // 更新配置
       _dbConfig.dbType = 'mysql';
-      _dbConfig.mysql.host = effectiveHost; // 使用可能转换后的主机名
+      _dbConfig.mysql.host = effectiveHost;
       _dbConfig.mysql.port = port;
       _dbConfig.mysql.database = database;
       _dbConfig.mysql.username = username;
-      _dbConfig.mysql.password = password;
+      // 密码只存安全存储，不再写入旧配置明文。
 
       // 打印配置信息用于调试
       AppLogger.info('配置已准备保存: $_dbConfig');

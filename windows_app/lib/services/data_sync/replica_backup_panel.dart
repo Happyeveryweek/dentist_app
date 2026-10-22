@@ -1,5 +1,6 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import '../../features/settings/widgets/backup_restore_card.dart';
 import 'patient_sync_session.dart';
 import 'replica_backup_service.dart';
 
@@ -13,7 +14,7 @@ class ReplicaBackupPanel extends StatefulWidget {
 class _ReplicaBackupPanelState extends State<ReplicaBackupPanel> {
   bool _busy = false;
   bool _restart = false;
-  String _message = '完整副本备份包含待回传任务、图片、编辑基准和恢复草稿。恢复只允许同一数据库及同一设备。';
+  String _message = '';
   Future<void> _run(Future<void> Function() action) async {
     setState(() => _busy = true);
     try {
@@ -56,16 +57,13 @@ class _ReplicaBackupPanelState extends State<ReplicaBackupPanel> {
   @override
   Widget build(BuildContext context) => PopScope(
       canPop: !_restart,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Divider(),
-        const Text('专属 SQLite 副本恢复'),
-        Text(_message),
-        if (_busy) const LinearProgressIndicator(),
-        if (!_restart)
-          Wrap(spacing: 8, children: [
-            TextButton(
-                onPressed: _busy ? null : _restore,
-                child: const Text('检查并恢复完整副本')),
-          ]),
-      ]));
+      child: BackupRestoreCard(
+        title: '恢复本机专属副本',
+        limit: '仅限同一数据库、同一设备',
+        rules: '完整副本包含待回传任务、图片、编辑基准和恢复草稿。'
+            '恢复前校验身份及待处理任务，先保护当前副本，再确认替换范围。恢复后必须完整重启。',
+        onRestore: _busy || _restart ? null : _restore,
+        busy: _busy,
+        message: _message,
+      ));
 }

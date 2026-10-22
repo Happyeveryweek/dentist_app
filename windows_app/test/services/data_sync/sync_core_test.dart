@@ -13,7 +13,7 @@ void main() {
   SyncTableRegistry registry() => SyncTableRegistry.instance;
 
   setUp(() {
-    expect(registry().tables, hasLength(13));
+    expect(registry().tables, hasLength(14));
   });
 
   test('哈希区分 null、空串、中文、金额和二进制引用，且与键顺序无关', () {

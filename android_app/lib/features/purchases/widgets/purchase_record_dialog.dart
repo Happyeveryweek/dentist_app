@@ -12,6 +12,7 @@ import '../../../widgets/single_line_amount_text.dart';
 import 'purchase_item_dialog.dart';
 import '../services/purchase_amount_formatter.dart';
 import '../../../widgets/toast_manager.dart';
+import '../../../widgets/confirm_dialogs.dart';
 import '../../../widgets/modern_date_picker.dart';
 import '../../../utils/datetime_formatter.dart';
 import '../../../utils/app_logger.dart';
@@ -751,6 +752,22 @@ class _PurchaseRecordDialogState extends State<PurchaseRecordDialog>
   Future<void> _savePurchaseRecord() => runReplicaEdit(_persistReplicaForm);
 
   Future<void> _persistReplicaForm() async {
+    if (_isEditing && _purchaseItems.isEmpty) {
+      final confirmed = await DeleteConfirmDialogManager.show(
+        context,
+        title: '删除空采购单？',
+        message: '已移除所有采购明细，保存将同时删除这张采购单。',
+        confirmText: '删除采购单',
+      );
+      if (!confirmed || !mounted) return;
+      final provider = context.read<PurchaseProvider>();
+      final deleted = await provider.deletePurchaseRecord(_recordId);
+      if (deleted == 0) throw StateError('采购单不存在或未删除');
+      if (!mounted) return;
+      SuccessToastManager.show(context, message: '采购明细及采购单已删除');
+      Navigator.of(context).pop(true);
+      return;
+    }
     final formState = _formKey.currentState;
     if (formState == null || !formState.validate()) {
       return;

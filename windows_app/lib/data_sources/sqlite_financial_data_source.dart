@@ -213,12 +213,30 @@ class SqliteFinancialDataSource implements FinancialDataSource {
 
   @override
   Future<bool> deleteFinancialItem(int id) async {
-    final count = await _database.delete(
-      'financial_items',
-      where: 'id = ?',
-      whereArgs: [id],
-    );
-    return count > 0;
+    return _database.transaction((txn) async {
+      final rows = await txn.query('financial_items',
+          columns: ['financial_record_id'], where: 'id = ?', whereArgs: [id]);
+      if (rows.isEmpty) return false;
+      final recordId = rows.single['financial_record_id'];
+      if (recordId is! int) throw StateError('明细所属主记录无效');
+      final count =
+          await txn.delete('financial_items', where: 'id = ?', whereArgs: [id]);
+      if (count == 0) return false;
+      final remaining = await txn.query('financial_items',
+          columns: ['id'],
+          where: 'financial_record_id = ?',
+          whereArgs: [recordId],
+          limit: 1);
+      if (remaining.isEmpty) {
+        await txn.delete('financial_records',
+            where: 'id = ?', whereArgs: [recordId]);
+      } else {
+        await txn.rawUpdate(
+            'UPDATE financial_records SET total_quantity = (SELECT COALESCE(SUM(quantity), 0) FROM financial_items WHERE financial_record_id = ?) WHERE id = ?',
+            [recordId, recordId]);
+      }
+      return true;
+    });
   }
 
   @override

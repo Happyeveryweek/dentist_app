@@ -45,7 +45,8 @@ class FinancialItem {
       quantity: p.integer('quantity'),
       totalPrice: p.doubleValue('total_price'),
       chargeDate: p.required('charge_date', (value) {
-        if (value is String && RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value)) return DateTime.parse(value);
+        if (value is String && RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value))
+          return DateTime.parse(value);
         if (value is DateTime) return value;
         return DateTimeFormatter.fromDbString(value.toString());
       }), // 新增：收费日期

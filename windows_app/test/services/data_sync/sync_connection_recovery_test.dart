@@ -30,7 +30,7 @@ void main() {
         databaseUuid: uuid,
         deviceId: device,
         actorUserId: 1,
-        reconnectSeconds: 300,
+        reconnectSeconds: defaultReconnectIntervalSeconds,
         primaryKind: 'sqlite_surrogate',
         dataDirectory: root.path,
         primarySqlitePath: '${root.path}/primary.sqlite',
@@ -48,7 +48,7 @@ void main() {
         databaseUuid: uuid,
         deviceId: device,
         actorUserId: 1,
-        reconnectSeconds: 300,
+        reconnectSeconds: defaultReconnectIntervalSeconds,
         primaryKind: 'mysql',
         dataDirectory: root.path,
         mysql: SyncMysqlTarget(
@@ -87,7 +87,7 @@ void main() {
       deviceId: device,
       actorUserId: 1,
       registry: SyncTableRegistry.instance,
-      reconnectSeconds: 300,
+      reconnectSeconds: defaultReconnectIntervalSeconds,
       offline: true,
     );
     await session.restoreLocalState();

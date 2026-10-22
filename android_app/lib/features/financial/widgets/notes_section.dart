@@ -11,7 +11,11 @@ class NotesSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SectionTitle(title: '备注信息', icon: Icons.note, color: Colors.orange),
+        const SectionTitle(
+          title: '备注信息',
+          icon: Icons.note,
+          color: Colors.orange,
+        ),
         const SizedBox(height: 8),
 
         TextFormField(

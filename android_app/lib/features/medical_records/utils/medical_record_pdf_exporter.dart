@@ -321,7 +321,8 @@ class MedicalRecordPdfExporter {
 
     // 关联牙齿状况
     final selectedDentalConditionDate = record.selectedDentalConditionDate;
-    if (selectedDentalConditionDate != null && selectedDentalConditionDate.isNotEmpty) {
+    if (selectedDentalConditionDate != null &&
+        selectedDentalConditionDate.isNotEmpty) {
       contentWidgets.add(
         _buildMultipleDentalConditionSection(
           patient,

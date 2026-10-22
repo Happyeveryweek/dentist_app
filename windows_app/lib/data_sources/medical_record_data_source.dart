@@ -1,5 +1,6 @@
 import '../models/patient_medical_record.dart';
 import '../models/medical_record_template.dart';
+import '../models/template_initialization_result.dart';
 
 export 'sqlite_medical_record_data_source.dart';
 export 'mysql_medical_record_data_source.dart';
@@ -35,14 +36,15 @@ abstract class MedicalRecordDataSource {
   });
 
   // 模板数据操作
-  Future<List<MedicalRecordTemplate>> getTemplatesByCategory(String category);
+  Future<List<MedicalRecordTemplate>> getTemplatesByCategory(String category,
+      {bool includeInactive = false});
   Future<MedicalRecordTemplate?> getTemplateById(int id);
   Future<int> createTemplate(MedicalRecordTemplate template);
   Future<bool> updateTemplate(MedicalRecordTemplate template);
   Future<bool> deleteTemplate(int id);
 
   // 初始化预设数据
-  Future<bool> initializeDefaultTemplates();
+  Future<TemplateInitializationResult> initializeDefaultTemplates();
   Future<bool> hasTemplateData();
 
   // 检查关联数据

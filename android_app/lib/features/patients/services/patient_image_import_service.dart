@@ -7,6 +7,14 @@ import '../../../services/data_sync/sync_protocol.dart';
 const patientImageMaxBytes = 20 * 1024 * 1024;
 const patientImageMaxPixels = 24000000;
 
+/// 原图长边 / JPEG 质量：2048/q85 保证病历、处方等小字可辨认（与 Windows 一致）。
+const patientImageMaxSide = 2048;
+const patientImageQuality = 85;
+
+/// 缩略图长边 / 质量（从压缩后的原图生成，不放大）。
+const patientThumbnailMaxSide = 400;
+const patientThumbnailQuality = 85;
+
 class PreparedPatientImage {
   const PreparedPatientImage(this.jpeg, this.thumbnail, this.firstFrameOnly);
   final Uint8List jpeg;
@@ -57,10 +65,15 @@ PreparedPatientImage _preparePatientImage(Uint8List bytes) {
         : image.copyResize(value, height: side);
   }
 
-  final full = fit(oriented, 1024);
+  final full = fit(oriented, patientImageMaxSide);
   return PreparedPatientImage(
-    Uint8List.fromList(image.encodeJpg(full, quality: 85)),
-    Uint8List.fromList(image.encodeJpg(fit(full, 200), quality: 80)),
+    Uint8List.fromList(image.encodeJpg(full, quality: patientImageQuality)),
+    Uint8List.fromList(
+      image.encodeJpg(
+        fit(full, patientThumbnailMaxSide),
+        quality: patientThumbnailQuality,
+      ),
+    ),
     decoder.numFrames() > 1,
   );
 }

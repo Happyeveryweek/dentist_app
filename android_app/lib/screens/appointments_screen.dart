@@ -1,3 +1,4 @@
+import 'package:dentist_app/utils/refresh_with_sync.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -419,7 +420,11 @@ class _AppointmentsScreenState extends State<AppointmentsScreen>
         onAddAppointment: (date) {
           _showAppointmentDialog(context, initialDate: date);
         },
-        onRefreshAll: () => _loadAppointments(isRefresh: true),
+        onRefreshAll:
+            () => refreshWithSync(
+              context,
+              () => _loadAppointments(isRefresh: true),
+            ),
         formatTreatmentType: _formatTreatmentType,
         getAppointmentPatientDoctor: _getAppointmentPatientDoctor,
         onEditAppointment: (appointment) {

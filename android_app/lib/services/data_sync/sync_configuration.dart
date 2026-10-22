@@ -47,6 +47,16 @@ typedef CredentialReader = Future<String> Function(String reference);
 typedef CredentialWriter =
     Future<void> Function(String reference, String password);
 
+/// 保存前读取旧密码，只用于失败回滚。还没有 v2 主库配置时返回空串。
+Future<String> previousCredentialOrEmpty(CredentialReader read) async {
+  try {
+    return await read(SyncConfigurationService.credentialReference);
+  } on SyncProtocolException catch (error) {
+    if (error.code != 'not_ready') rethrow;
+    return '';
+  }
+}
+
 class SyncConfigurationService {
   SyncConfigurationService({
     required this.store,
@@ -57,6 +67,31 @@ class SyncConfigurationService {
   final CredentialReader readCredential;
   final CredentialWriter writeCredential;
   static const credentialReference = 'mysql_primary_v2';
+
+  /// 只读测试：能连上，且主库协议、身份就绪（与 Windows 一致）。不保存、不切换。
+  Future<String> testMysqlConnection(SyncMysqlTarget target) async {
+    final connection = await SyncSessionFactory.connectExplicitMysql(
+      target,
+    ).timeout(connectionProbeTimeout);
+    try {
+      final meta = await connection.query(
+        'SELECT database_uuid,protocol_version,schema_version FROM app_sync_meta WHERE singleton_id=1',
+      );
+      if (meta.length != 1 ||
+          meta.single['protocol_version'] != protocolVersion ||
+          meta.single['schema_version'] != schemaVersion) {
+        throw SyncProtocolException('schema_mismatch', '连接可达，但主库协议尚未就绪');
+      }
+      final uuid = meta.single['database_uuid'];
+      if (uuid is! String) {
+        throw SyncProtocolException('identity_mismatch', '主库身份无效');
+      }
+      validateHexId(uuid, 'database_uuid');
+      return '连接和主库身份检查通过。尚未保存或切换数据源。';
+    } finally {
+      await connection.close();
+    }
+  }
 
   Future<List<String>> inspectMysqlTarget(SyncMysqlTarget target) async {
     final connection = await SyncSessionFactory.connectExplicitMysql(target);
@@ -105,10 +140,9 @@ class SyncConfigurationService {
 
   Future<void> selectMysql({
     required SyncMysqlTarget target,
-    int? actorUserId,
-    String? loginUsername,
     required String dataDirectory,
     required String standalonePath,
+    int? reconnectSeconds,
   }) => SyncRuntime.instance.enqueue(() async {
     final current = SyncRuntime.instance.session;
     final old = await store.read();
@@ -130,19 +164,6 @@ class SyncConfigurationService {
       }
       uuid = rows.single['database_uuid'] as String;
       validateHexId(uuid, 'database_uuid');
-      final users =
-          actorUserId != null
-              ? await connection.query('SELECT id FROM users WHERE id = ?', [
-                actorUserId,
-              ])
-              : await connection.query(
-                'SELECT id FROM users WHERE username = ?',
-                [loginUsername],
-              );
-      if (users.length != 1) {
-        throw SyncProtocolException('permission_denied', '目标主库不存在指定登录账号');
-      }
-      actorUserId = users.single['id'] as int;
     } finally {
       await connection.close();
     }
@@ -162,13 +183,15 @@ class SyncConfigurationService {
             : newSyncHexId();
     final interval = old?['mysql_reconnect_interval_seconds'];
     final seconds =
-        interval is int && reconnectIntervalSeconds.contains(interval)
+        reconnectSeconds != null &&
+                reconnectIntervalSeconds.contains(reconnectSeconds)
+            ? reconnectSeconds
+            : interval is int && reconnectIntervalSeconds.contains(interval)
             ? interval
             : defaultReconnectIntervalSeconds;
     final profile = SyncProfileV2(
       databaseUuid: uuid,
       deviceId: device,
-      actorUserId: actorUserId as int,
       reconnectSeconds: seconds,
       primaryKind: 'mysql',
       dataDirectory: dataDirectory,
@@ -179,7 +202,6 @@ class SyncConfigurationService {
       'selected_source': 'mysql_primary',
       'mysql_database_uuid': uuid,
       'device_id': device,
-      'actor_user_id': actorUserId,
       'mysql_reconnect_interval_seconds': seconds,
       'primary_kind': 'mysql',
       'data_directory': dataDirectory,
@@ -192,7 +214,7 @@ class SyncConfigurationService {
         'password_ref': credentialReference,
       },
     };
-    final previousPassword = await readCredential(credentialReference);
+    final previousPassword = await previousCredentialOrEmpty(readCredential);
     SyncRuntime.instance.configurationRequiresRestart = true;
     SyncRuntime.instance.requiresConfiguredSession = true;
     SyncRuntime.instance.coordinator.stopReconnect();
@@ -209,7 +231,10 @@ class SyncConfigurationService {
     } catch (error) {
       await candidate?.close();
       await writeCredential(credentialReference, previousPassword);
-      // No cache or tasks are deleted. Reopening a prior profile is explicit at restart.
+      if (current == null) {
+        SyncRuntime.instance.configurationRequiresRestart = false;
+        SyncRuntime.instance.requiresConfiguredSession = false;
+      }
       SyncRuntime.instance.lastMessage = '配置未切换，原配置及缓存保留，请重新启动后重试';
       rethrow;
     }

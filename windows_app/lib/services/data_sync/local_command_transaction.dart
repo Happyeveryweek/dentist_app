@@ -155,4 +155,7 @@ class _LocalCommandTransaction implements PrimaryTransaction {
       _serverOnly();
   @override
   Future<void> setCurrentRevision(int revision) async => _serverOnly();
+
+  @override
+  Future<void> deleteRowState(String table, int id) async => _serverOnly();
 }

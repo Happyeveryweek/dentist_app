@@ -10,7 +10,8 @@ class AppointmentSearchFilterBar extends StatelessWidget {
   final Function() onClearSearch;
   final Function() onFilterPressed;
 
-  const AppointmentSearchFilterBar({super.key, 
+  const AppointmentSearchFilterBar({
+    super.key,
     required this.searchController,
     required this.searchQuery,
     required this.onSearchChanged,

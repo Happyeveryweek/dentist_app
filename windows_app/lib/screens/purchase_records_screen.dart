@@ -21,6 +21,7 @@ import '../widgets/pagination_control.dart';
 import '../services/purchase_export_service.dart';
 import '../utils/log_manager.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
+import 'package:dentist_app_windows/utils/refresh_with_sync.dart';
 
 class PurchaseRecordsScreen extends StatefulWidget {
   const PurchaseRecordsScreen({Key? key}) : super(key: key);
@@ -325,8 +326,7 @@ class _PurchaseRecordsScreenState extends State<PurchaseRecordsScreen> {
                               size: 11, color: context.tokens.info),
                           const SizedBox(width: 3),
                           Text(
-                            DateFormat('yyyy-MM-dd')
-                                .format(record.purchaseDate),
+                            '采购：${DateFormat('yyyy-MM-dd').format(record.purchaseDate)}',
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w500,
@@ -611,6 +611,8 @@ class _PurchaseRecordsScreenState extends State<PurchaseRecordsScreen> {
             child: IconButton(
               icon: Icon(Icons.refresh_rounded, color: colors.onPrimary),
               onPressed: () async {
+                await syncBeforeRefresh(context);
+                if (!context.mounted) return;
                 await _loadData(showLoading: false);
                 if (!context.mounted) return;
                 // 使用公用成功提示组件

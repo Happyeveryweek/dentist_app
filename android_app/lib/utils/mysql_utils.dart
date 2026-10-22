@@ -2,6 +2,7 @@ import 'package:mysql1/mysql1.dart';
 import 'package:dentist_app/models/database_config.dart';
 import 'dart:async';
 import './app_logger.dart';
+import '../services/data_sync/sync_credentials.dart';
 
 /// MySQL连接工具类
 class MySqlUtils {
@@ -14,7 +15,7 @@ class MySqlUtils {
             int.tryParse(config.mysql.port) ??
             int.parse(DatabaseDefaults.mysqlPort),
         user: config.mysql.username,
-        password: config.mysql.password,
+        password: await resolveLegacyMysqlPassword(config.mysql),
         db: config.mysql.database,
         timeout: const Duration(seconds: 5),
       );
@@ -37,7 +38,7 @@ class MySqlUtils {
             int.tryParse(config.mysql.port) ??
             int.parse(DatabaseDefaults.mysqlPort),
         user: config.mysql.username,
-        password: config.mysql.password,
+        password: await resolveLegacyMysqlPassword(config.mysql),
         db: config.mysql.database,
         timeout: const Duration(seconds: 10),
       );

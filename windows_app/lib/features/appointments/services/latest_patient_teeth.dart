@@ -3,8 +3,9 @@ import 'dart:convert';
 import '../../../utils/log_manager.dart';
 
 const int patientDentalChartCount = 3;
+const int appointmentDentalChartCount = 2;
 
-/// 预约牙位与患者牙齿状况对齐，至少显示三个十字。
+/// 预约补齐两个十字，额外的历史牙位数据保留以免编辑时丢失。
 List<Map<String, String>> normalizeAppointmentTeethData(
   Iterable<Map<String, String>>? teethData,
 ) {
@@ -19,7 +20,7 @@ List<Map<String, String>> normalizeAppointmentTeethData(
       });
     }
   }
-  while (normalized.length < patientDentalChartCount) {
+  while (normalized.length < appointmentDentalChartCount) {
     normalized.add(_emptyToothChart());
   }
   return normalized;

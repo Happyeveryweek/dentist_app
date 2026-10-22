@@ -19,6 +19,7 @@ import '../widgets/success_toast.dart';
 import './patient_detail_screen.dart';
 import '../utils/log_manager.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
+import 'package:dentist_app_windows/utils/refresh_with_sync.dart';
 
 // 牙位映射表 - 从医生视角看患者牙齿
 final Map<String, String> positionMap = {
@@ -298,7 +299,7 @@ class _AppointmentDetailsScreenState extends State<AppointmentDetailsScreen> {
                 color: context.tokens.info,
               ),
               tooltip: '刷新',
-              onPressed: _loadAppointmentData,
+              onPressed: () => refreshWithSync(context, _loadAppointmentData),
             ),
           ),
         ],

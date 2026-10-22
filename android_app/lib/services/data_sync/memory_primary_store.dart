@@ -257,6 +257,14 @@ class _MemoryTransaction implements PrimaryTransaction {
   }
 
   @override
+  Future<void> deleteRowState(String table, int id) async {
+    _write();
+    if (draft.revisions[table]?.remove(id) == null) {
+      throw SyncProtocolException('version_conflict', '待删除的版本索引已变化。');
+    }
+  }
+
+  @override
   Future<void> setCurrentRevision(int revision) async {
     _write();
     draft.currentRevision = revision;

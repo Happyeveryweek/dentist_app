@@ -125,7 +125,34 @@ class _LocalCommandTransaction implements PrimaryTransaction {
       throw SyncProtocolException('protocol_error', '缺少已持久分配的临时 ID');
     }
     final id = ids.removeAt(0);
-    await txn.insert(table, {'id': id, ..._write(values)});
+    if (table == 'ai_provider_settings') {
+      // 建表前的本机草稿没有服务器版本，允许同账号／设备的新建操作接管。
+      final drafts = await txn.query(
+        table,
+        columns: ['id'],
+        where: 'account_user_id = ? AND device_id = ?',
+        whereArgs: [values['account_user_id'], values['device_id']],
+      );
+      for (final draft in drafts) {
+        final versions = await txn.query(
+          'app_local_row_state',
+          where: 'table_name = ? AND record_id = ?',
+          whereArgs: [table, draft['id']],
+        );
+        if (versions.isNotEmpty) {
+          throw SyncProtocolException(
+            'version_conflict',
+            'AI 配置已有主库版本，不能按新增覆盖',
+          );
+        }
+      }
+      await txn.insert(table, {
+        'id': id,
+        ..._write(values),
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    } else {
+      await txn.insert(table, {'id': id, ..._write(values)});
+    }
     return id;
   }
 
@@ -167,4 +194,7 @@ class _LocalCommandTransaction implements PrimaryTransaction {
   }) async => _serverOnly();
   @override
   Future<void> setCurrentRevision(int revision) async => _serverOnly();
+
+  @override
+  Future<void> deleteRowState(String table, int id) async => _serverOnly();
 }

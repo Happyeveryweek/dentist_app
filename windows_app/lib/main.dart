@@ -2,6 +2,8 @@ import 'services/data_sync/sync_status_banner.dart';
 import 'services/data_sync/target_backup_service.dart';
 import 'services/data_sync/patient_sync_session.dart';
 import 'services/data_sync/database_diagnostics_page.dart';
+import 'services/data_sync/auto_sync_settings.dart';
+import 'services/data_sync/snapshot_budget_settings.dart';
 import 'services/data_sync/sync_runtime.dart';
 import 'services/data_sync/replica_data_sources.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -42,6 +44,10 @@ import 'services/medical_template_service.dart';
 import 'config/app_defaults.dart';
 import 'models/data_source.dart';
 import 'models/app_module.dart';
+
+/// 保持引用，窗口恢复前台时触发同步。
+// ignore: unused_element
+AppLifecycleListener? _syncLifecycleListener;
 
 void main() async {
   // 确保Flutter绑定初始化
@@ -185,6 +191,13 @@ void main() async {
     }
 
     // 确保所有平台都正确设置了数据库工厂
+
+    // 在线时按保存的周期（默认 1 分钟）自动增量同步，窗口回到前台时立即同步一次。
+    unawaited(AutoSyncSettings.loadAndApply());
+    unawaited(SnapshotBudgetSettings.load());
+    _syncLifecycleListener = AppLifecycleListener(
+      onResume: () => unawaited(SyncRuntime.instance.onForeground()),
+    );
 
     LogManager.i('Main', 'main(): 准备启动应用...');
     runApp(const DentistApp());
@@ -963,7 +976,8 @@ class _AppWithProvidersState extends State<AppWithProviders> {
         builder: (context, child) {
           final content = child;
           if (content == null) return const SizedBox.shrink();
-          return SyncStatusBanner(child: content);
+          return SyncStatusBanner(
+              navigatorKey: appState.navigatorKey, child: content);
         },
         debugShowCheckedModeBanner: false,
         localizationsDelegates: const [

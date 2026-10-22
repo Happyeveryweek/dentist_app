@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'patient_sync_session.dart';
+import 'sync_maintenance_page.dart';
 import 'sync_runtime.dart';
-import '../../theme/theme_context_extensions.dart';
 
 class SyncStatusBanner extends StatefulWidget {
-  const SyncStatusBanner({super.key, required this.child});
+  const SyncStatusBanner({super.key, required this.child, this.navigatorKey});
   final Widget child;
+
+  /// 横幅位于 Navigator 之上，点「去处理」时用它打开同步页。
+  final GlobalKey<NavigatorState>? navigatorKey;
   @override
   State<SyncStatusBanner> createState() => _SyncStatusBannerState();
 }
@@ -42,41 +45,79 @@ class _SyncStatusBannerState extends State<SyncStatusBanner> {
   @override
   Widget build(BuildContext context) {
     final session = _session;
+    final blocked = session?.blockedMessage;
+    final visibleBlock = blocked == legacyMissingRowMessage ? null : blocked;
     final message = SyncRuntime.instance.configurationRequiresRestart
         ? '配置或副本已改变，请关闭并重启应用。'
         : session == null
-            ? (SyncRuntime.instance.requiresConfiguredSession
+            ? (SyncRuntime.instance.requiresConfiguredSession &&
+                    !SyncRuntime.instance.awaitingLogin
                 ? 'MySQL 会话未就绪，已禁止使用旧数据源写入，请检查配置。'
                 : null)
-            : session.blockedMessage ??
+            : visibleBlock ??
                 (session.repairPending
                     ? '同步恢复未完成，请前往同步维护继续处理。'
                     : session.offline
-                        ? '已降级到本地 SQLite 副本，尽量不要录入。必要录入会持久保存，原账号登录且 MySQL 恢复后自动回传。'
+                        ? 'MySQL 主库离线，请检查网络，离线期间建议不要编辑或上传数据'
                         : null);
-    if (message == null) return widget.child;
+    final conflicts = session == null ? 0 : session.openConflicts;
+    if (message == null && conflicts == 0) return widget.child;
     final colors = Theme.of(context).colorScheme;
     final isOffline = session?.offline == true &&
-        session?.blockedMessage == null &&
+        visibleBlock == null &&
         session?.repairPending != true &&
         !SyncRuntime.instance.configurationRequiresRestart;
-    final background = isOffline ? context.tokens.warningContainer : colors.errorContainer;
-    final foreground = isOffline ? context.tokens.warning : colors.onErrorContainer;
-    return Column(children: [
-      Material(
+    Widget strip(String text, Color background, Color foreground,
+            {VoidCallback? onTap, String? action}) =>
+        Material(
           color: background,
-          child: SafeArea(
-              bottom: false,
-              child: Padding(
-                  padding: const EdgeInsets.all(10),
-                  child: Row(children: [
-                    Icon(Icons.warning_amber, color: foreground),
-                    const SizedBox(width: 8),
-                    Expanded(
-                        child: Text(message,
-                            style: TextStyle(
-                                color: foreground, fontSize: 13)))
-                  ])))),
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: Row(children: [
+                Icon(Icons.warning_amber, color: foreground),
+                const SizedBox(width: 8),
+                Expanded(
+                    child: Text(text,
+                        style: TextStyle(
+                            color: foreground,
+                            fontSize: 13,
+                            fontWeight: action == null
+                                ? FontWeight.normal
+                                : FontWeight.w600))),
+                if (action != null)
+                  Text(action,
+                      style: TextStyle(
+                          color: foreground,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600)),
+              ]),
+            ),
+          ),
+        );
+    final strips = <Widget>[
+      if (conflicts > 0)
+        strip('有 $conflicts 条本机修改与主库冲突，其他修改已正常同步', const Color(0xFFFCE8E6),
+            const Color(0xFFB3261E),
+            action: '去处理 ›', onTap: () {
+          final navigator =
+              widget.navigatorKey?.currentState ?? Navigator.maybeOf(context);
+          final current = session;
+          if (navigator == null || current == null) return;
+          navigator.push(MaterialPageRoute<void>(
+              builder: (_) => SyncMaintenancePage(session: current)));
+        }),
+      if (message != null)
+        strip(
+            message,
+            isOffline ? const Color(0xFFFEF7E0) : colors.errorContainer,
+            isOffline ? const Color(0xFF8A5A00) : colors.onErrorContainer),
+    ];
+    return Column(children: [
+      SafeArea(
+          bottom: false,
+          child: Column(mainAxisSize: MainAxisSize.min, children: strips)),
       Expanded(child: widget.child),
     ]);
   }

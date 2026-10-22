@@ -1,3 +1,4 @@
+import 'package:dentist_app/utils/refresh_with_sync.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -92,12 +93,19 @@ class _PurchaseRecordsScreenState extends State<PurchaseRecordsScreen> {
                 _isLoading
                     ? const Center(child: CircularProgressIndicator())
                     : RefreshIndicator(
-                      onRefresh: () async {
-                        await _loadData(showToast: false, forceRefresh: true);
-                        if (context.mounted) {
-                          SuccessToastManager.show(context, message: '刷新成功');
-                        }
-                      },
+                      onRefresh:
+                          () => refreshWithSync(context, () async {
+                            await _loadData(
+                              showToast: false,
+                              forceRefresh: true,
+                            );
+                            if (context.mounted) {
+                              SuccessToastManager.show(
+                                context,
+                                message: '刷新成功',
+                              );
+                            }
+                          }),
                       child: _buildPurchaseRecordsList(),
                     ),
           ),

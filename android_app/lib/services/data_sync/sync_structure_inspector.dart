@@ -32,7 +32,8 @@ class SyncStructureInspector {
         if ((row['type'] as String).toUpperCase() !=
                 column.sqliteType.toUpperCase() ||
             (row['pk'] != 0) != column.primaryKey ||
-            (!column.primaryKey && (row['notnull'] == 0) != column.nullable)) {
+            (!column.primaryKey && (row['notnull'] == 0) !=
+                    (replica ? column.replicaNullable : column.nullable))) {
           issues.add('${table.name}.${column.name} 类型或约束不同');
         }
         // Replica DDL intentionally has no defaults: all fields arrive explicitly.

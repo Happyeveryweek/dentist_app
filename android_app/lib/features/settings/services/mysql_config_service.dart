@@ -13,12 +13,7 @@ class MysqlConfigService {
   /// 返回 true 表示连接成功，false 表示连接失败
   static Future<bool> testNetworkConnection(String host, String port) async {
     try {
-      // 如果是Android模拟器使用的localhost，转换为10.0.2.2
-      String effectiveHost = host;
-      if (Platform.isAndroid && (host == 'localhost' || host == '127.0.0.1')) {
-        effectiveHost = '10.0.2.2';
-        AppLogger.info('Android模拟器检测到，网络测试将localhost转换为10.0.2.2');
-      }
+      final effectiveHost = host;
 
       AppLogger.info('测试与 $effectiveHost:$port 的网络连接...');
 
@@ -64,12 +59,7 @@ class MysqlConfigService {
     try {
       AppLogger.info('测试MySQL连接...');
 
-      // 检查并转换localhost为10.0.2.2（如果在Android平台）
-      String effectiveHost = host;
-      if (Platform.isAndroid && (host == 'localhost' || host == '127.0.0.1')) {
-        AppLogger.info('Android连接检测到localhost参数，自动转换为10.0.2.2');
-        effectiveHost = '10.0.2.2';
-      }
+      final effectiveHost = host;
 
       // 先测试Socket连接
       AppLogger.info('测试Socket连接到MySQL: $effectiveHost:$port');
@@ -160,27 +150,5 @@ class MysqlConfigService {
       AppLogger.info('MySQL连接测试错误: $e');
       return false;
     }
-  }
-
-  /// 获取有效的 MySQL 主机地址
-  ///
-  /// [host] - 原始主机地址
-  ///
-  /// 返回转换后的主机地址（Android模拟器 localhost 转换为 10.0.2.2）
-  static String getEffectiveHost(String host) {
-    if (Platform.isAndroid && (host == 'localhost' || host == '127.0.0.1')) {
-      return '10.0.2.2';
-    }
-    return host;
-  }
-
-  /// 检查是否使用了转换后的主机地址
-  ///
-  /// [originalHost] - 原始主机地址
-  /// [effectiveHost] - 转换后的主机地址
-  ///
-  /// 返回 true 表示使用了转换，false 表示未使用
-  static bool isHostConverted(String originalHost, String effectiveHost) {
-    return effectiveHost != originalHost;
   }
 }

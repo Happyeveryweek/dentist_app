@@ -29,6 +29,7 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  UserProvider? _observedUserProvider;
   // 页面列表
   final List<Widget> _allPages = [
     const ModernDashboardScreen(),
@@ -53,7 +54,9 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     // 监听UserProvider的变化以实现权限变更时的菜单动态更新
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       final userProvider = Provider.of<UserProvider>(context, listen: false);
+      _observedUserProvider = userProvider;
       userProvider.addListener(_onUserProviderChanged);
     });
   }
@@ -144,13 +147,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
-    // 移除监听器
-    try {
-      final userProvider = Provider.of<UserProvider>(context, listen: false);
-      userProvider.removeListener(_onUserProviderChanged);
-    } catch (e) {
-      // 忽略dispose时的错误
-    }
+    _observedUserProvider?.removeListener(_onUserProviderChanged);
     super.dispose();
   }
 
@@ -268,14 +265,17 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // 退出时先卸载业务页面，让尚未完成的请求不能再刷新页面或显示提示。
+    if (context.watch<UserProvider>().currentUser == null) {
+      return const SizedBox.shrink();
+    }
     final appState = Provider.of<AppState>(context);
     final tokens = context.tokens;
 
     // 确保当前索引在可见项范围内
     int currentIndex = appState.activePageIndex;
-    if (currentIndex >= _visibleNavItems.length) {
+    if (currentIndex < 0 || currentIndex >= _visibleNavItems.length) {
       currentIndex = 0;
-      appState.activePageIndex = 0;
     }
 
     return Scaffold(

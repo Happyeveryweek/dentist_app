@@ -153,7 +153,10 @@ class _ToastWidgetState extends State<_ToastWidget>
                 Expanded(
                   child: Text(
                     widget.message,
-                    style: const TextStyle(color: Colors.black87, fontSize: 16.0),
+                    style: const TextStyle(
+                      color: Colors.black87,
+                      fontSize: 16.0,
+                    ),
                   ),
                 ),
                 GestureDetector(

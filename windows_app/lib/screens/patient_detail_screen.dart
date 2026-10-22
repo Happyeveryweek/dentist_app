@@ -56,9 +56,6 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
   bool _dataChanged = false;
   bool _dataLoaded = false;
   PatientProvider? _patientProvider;
-  // 患者数据同步状态
-  PatientSyncStatus _syncStatus = PatientSyncStatus.checking;
-  bool _isSyncing = false;
   // 牙齿状况区域的滚动控制器，必须共享给 Scrollbar 和 SingleChildScrollView
   final ScrollController _dentalScrollController = ScrollController();
 
@@ -127,8 +124,6 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
           _medicalRecords = data.medicalRecords;
           _isLoading = false;
         });
-        // 加载完成后检查同步状态
-        _checkSyncStatus();
       }
     } catch (e) {
       LogManager.e('PatientDetailScreen', '加载患者数据错误', error: e);
@@ -191,9 +186,6 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
           Navigator.of(context).pop(_dataChanged);
         },
         onEditPatient: _isLoading ? null : _editPatient,
-        syncStatus: _syncStatus,
-        isSyncing: _isSyncing,
-        onSync: _isLoading ? null : _syncPatient,
         tabViews: _isLoading
             ? const []
             : [
@@ -203,7 +195,6 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
                   patient: _patient,
                   onMaterialsChanged: () {
                     _dataChanged = true;
-                    _checkSyncStatus();
                   },
                 ),
                 _buildAppointmentsTab(),
@@ -850,113 +841,11 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
         // 使用公用成功提示组件
         AppToastManager.showSuccess(context, message: '患者信息已更新');
       }
-
-      // PatientCoreService.updatePatient 已完成同步，这里只刷新同步状态，
-      // 避免同一次保存再次同步并写入重复日志。
-      await _checkSyncStatus();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('更新失败: $e')),
         );
-      }
-    }
-  }
-
-  /// 检查患者数据在 SQLite 与 MySQL 之间的同步状态
-  Future<void> _checkSyncStatus() async {
-    final patient = _patient;
-    if (patient == null) return;
-    final patientId = patient.id;
-    if (patientId == null) return;
-
-    if (mounted) {
-      setState(() {
-        _syncStatus = PatientSyncStatus.checking;
-      });
-    }
-
-    try {
-      final patientProvider =
-          Provider.of<PatientProvider>(context, listen: false);
-      final medicalRecordProvider =
-          Provider.of<MedicalRecordProvider>(context, listen: false);
-      final patientStatus =
-          await patientProvider.comparePatientSyncStatus(patientId);
-      final result = patientStatus != true
-          ? patientStatus
-          : await medicalRecordProvider
-              .comparePatientRecordsSyncStatus(patientId);
-
-      if (!mounted) return;
-      setState(() {
-        switch (result) {
-          case true:
-            _syncStatus = PatientSyncStatus.synced;
-            break;
-          case false:
-            _syncStatus = PatientSyncStatus.notSynced;
-            break;
-          case null:
-            _syncStatus = PatientSyncStatus.unavailable;
-            break;
-        }
-      });
-    } catch (e) {
-      LogManager.e('PatientDetailScreen', '检查同步状态失败', error: e);
-      if (mounted) {
-        setState(() {
-          _syncStatus = PatientSyncStatus.unavailable;
-        });
-      }
-    }
-  }
-
-  /// 手动同步当前患者到 MySQL
-  Future<void> _syncPatient() async {
-    final patient = _patient;
-    if (patient == null) return;
-    final patientId = patient.id;
-    if (patientId == null) return;
-
-    if (mounted) {
-      setState(() {
-        _isSyncing = true;
-      });
-    }
-
-    try {
-      final patientProvider =
-          Provider.of<PatientProvider>(context, listen: false);
-      final medicalRecordProvider =
-          Provider.of<MedicalRecordProvider>(context, listen: false);
-      final patientSynced =
-          await patientProvider.syncSinglePatientToMySQL(patientId);
-      final success = patientSynced &&
-          await medicalRecordProvider.syncPatientRecordsToMySQL(patientId);
-
-      if (!mounted) return;
-
-      if (success) {
-        AppToastManager.showSuccess(
-          context,
-          message: '患者基本信息、材料和病历已同步到 MySQL',
-        );
-      } else {
-        AppToastManager.showError(context, message: '同步失败，请检查 MySQL 连接');
-      }
-
-      await _checkSyncStatus();
-    } catch (e) {
-      LogManager.e('PatientDetailScreen', '手动同步患者失败', error: e);
-      if (mounted) {
-        AppToastManager.showError(context, message: '同步失败: $e');
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isSyncing = false;
-        });
       }
     }
   }
@@ -1478,7 +1367,6 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
         if (mounted) {
           AppToastManager.showSuccess(context, message: '病历记录已创建');
         }
-        await _checkSyncStatus();
       }
     } catch (e) {
       if (mounted) {
@@ -1572,7 +1460,6 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
         if (mounted) {
           AppToastManager.showSuccess(context, message: '病历记录已更新');
         }
-        await _checkSyncStatus();
       }
     } catch (e) {
       if (mounted) {
@@ -1624,7 +1511,6 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
 
         if (!mounted) return;
         AppToastManager.showDelete(context, message: '病历记录已删除');
-        await _checkSyncStatus();
       } catch (e) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(

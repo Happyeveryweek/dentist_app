@@ -16,6 +16,7 @@ import '../features/users/widgets/user_list_header.dart';
 import '../features/users/widgets/user_form_dialog.dart';
 import '../features/users/widgets/permission_preview_dialog.dart';
 import '../utils/log_manager.dart';
+import 'package:dentist_app_windows/utils/refresh_with_sync.dart';
 
 class UsersScreen extends StatefulWidget {
   const UsersScreen({Key? key}) : super(key: key);
@@ -209,6 +210,8 @@ class _UsersScreenState extends State<UsersScreen>
                 color: context.tokens.info,
               ),
               onPressed: () async {
+                await syncBeforeRefresh(context);
+                if (!context.mounted) return;
                 // 强制刷新数据
                 await _loadUsers(forceRefresh: true, showLoading: false);
                 if (!context.mounted) return;

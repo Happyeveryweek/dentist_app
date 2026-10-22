@@ -22,11 +22,15 @@ class ReplicaStructureRebuild {
       final state = await db.query('app_local_sync_state');
       if (state.length != 1 || state.single['database_uuid'] != raw?['mysql_database_uuid'] ||
           state.single['device_id'] != raw?['device_id'] ||
-          state.single['protocol_version'] != protocolVersion || state.single['schema_version'] != schemaVersion) throw StateError('副本身份无法确认，禁止重建');
+          state.single['protocol_version'] != protocolVersion || state.single['schema_version'] != schemaVersion) {
+        throw StateError('副本身份无法确认，禁止重建');
+      }
       final tasks = await db.query('app_local_outbox', columns: ['status','local_applied','database_uuid','device_id']);
       if (tasks.any((row) => !outboxStatuses.contains(row['status']) ||
           !const [0,1].contains(row['local_applied']) || row['database_uuid'] != state.single['database_uuid'] ||
-          row['device_id'] != state.single['device_id'])) throw StateError('任务状态或身份异常，禁止覆盖');
+          row['device_id'] != state.single['device_id'])) {
+        throw StateError('任务状态或身份异常，禁止覆盖');
+      }
       if ((await db.query('app_local_conflicts', where: 'resolution IS NULL', limit: 1)).isNotEmpty) {
         throw StateError('仍有未处理冲突，禁止重建');
       }

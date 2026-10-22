@@ -56,9 +56,9 @@ class PatientFormBasicSection extends StatelessWidget {
             child: PatientFormTextField(
               controller: medicalRecordController,
               labelText: '病历号',
-              hintText: '选填',
+              hintText: '自动生成',
               icon: Icons.numbers,
-              enabled: canEditBasicInfo,
+              enabled: false,
               keyboardType: TextInputType.number,
             ),
           ),

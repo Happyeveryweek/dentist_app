@@ -23,6 +23,8 @@ class CommandApplier {
     final assigned = Map<String, int>.from(priorIdMap);
 
     switch (command.commandType) {
+      case CommandType.syncDeleteMissingIndexes:
+        return _deleteMissingIndexes(tx, command);
       case CommandType.financialSave:
         return _financialSave(tx, command, assigned, changes, idMap);
       case CommandType.financialDelete:
@@ -36,6 +38,7 @@ class CommandApplier {
           changes: changes,
         );
       case CommandType.financialDeleteItemAndCleanup:
+      case CommandType.purchaseDeleteItemAndCleanup:
         return _cleanupItem(tx, command, assigned, changes);
       case CommandType.purchaseSave:
         return _purchaseSave(tx, command, assigned, changes, idMap);
@@ -87,6 +90,34 @@ class CommandApplier {
     }
   }
 
+  Future<ApplyResult> _deleteMissingIndexes(
+    PrimaryTransaction tx,
+    SyncCommand command,
+  ) async {
+    final payload = command.payload;
+    if (payload.mutationKind != MutationKind.update ||
+        payload.fields.isNotEmpty ||
+        payload.children.isNotEmpty ||
+        payload.expectedRows.isEmpty) {
+      throw SyncProtocolException('validation', '删除版本索引的确认范围无效');
+    }
+    final states = {
+      for (final row in await tx.listRowStates())
+        '${row['table_name']}:${row['record_id']}': row
+    };
+    for (final wire in payload.expectedRows.keys) {
+      final ref = RowRef.parse(wire);
+      registry.require(ref.table);
+      if (!ref.server ||
+          states['${ref.table}:${ref.id}']?['is_deleted'] != 0 ||
+          await tx.readRow(ref.table, ref.id) != null) {
+        throw SyncProtocolException('version_conflict', '记录已恢复或版本状态已变化，请重新检查');
+      }
+      await tx.deleteRowState(ref.table, ref.id);
+    }
+    return ApplyResult(changes: const [], idMap: const []);
+  }
+
   Set<String> _allowedChildren(CommandType type) {
     switch (type) {
       case CommandType.patientSave:
@@ -95,6 +126,7 @@ class CommandApplier {
       case CommandType.financialDeleteItemAndCleanup:
         return const {'financial_items'};
       case CommandType.purchaseSave:
+      case CommandType.purchaseDeleteItemAndCleanup:
         return const {'purchase_items'};
       case CommandType.patientMaterialSave:
         return const {'material_images'};
@@ -332,47 +364,63 @@ class CommandApplier {
     Map<String, int> assigned,
     List<RowChange> changes,
   ) async {
+    final purchase =
+        command.commandType == CommandType.purchaseDeleteItemAndCleanup;
+    final parentTable = purchase ? 'purchase_records' : 'financial_records';
+    final childTable = purchase ? 'purchase_items' : 'financial_items';
+    final parentColumn =
+        purchase ? 'purchase_record_id' : 'financial_record_id';
     final recordId = _requireExisting(command.payload.rootRef, assigned);
-    await _expectRow(tx, 'financial_records', recordId, command.payload);
+    await _expectRow(tx, parentTable, recordId, command.payload);
     final current = await _childrenOf(
       tx,
-      'financial_items',
-      'financial_record_id',
+      childTable,
+      parentColumn,
       recordId,
     );
-    _requireMembers(command.payload, 'financial_items', current, assigned);
-    final targets = command.payload.children['financial_items'] ?? const [];
+    _requireMembers(command.payload, childTable, current, assigned);
+    final targets = command.payload.children[childTable] ?? const [];
     if (targets.length != 1 ||
         targets.single.mutationKind != MutationKind.delete) {
       throw SyncProtocolException('validation', '清空入口一次只删除一条已确认明细');
     }
     final itemId = _requireExisting(targets.single.ref, assigned);
-    await tx.deleteRow('financial_items', itemId);
-    changes.add(RowChange(table: 'financial_items', id: itemId, deleted: true));
+    if (!current.any((row) => row['id'] == itemId)) {
+      throw SyncProtocolException('validation', '待删除明细不属于当前主记录');
+    }
+    await tx.deleteRow(childTable, itemId);
+    changes.add(RowChange(table: childTable, id: itemId, deleted: true));
     final left = await _childrenOf(
       tx,
-      'financial_items',
-      'financial_record_id',
+      childTable,
+      parentColumn,
       recordId,
     );
     if (left.isEmpty) {
-      await tx.deleteRow('financial_records', recordId);
-      changes.add(
-          RowChange(table: 'financial_records', id: recordId, deleted: true));
+      await tx.deleteRow(parentTable, recordId);
+      changes.add(RowChange(table: parentTable, id: recordId, deleted: true));
     } else {
       var quantity = 0;
+      var amount = ScaledDecimal(BigInt.zero, 2);
       for (final item in left) {
         final raw = item['quantity'];
         if (raw is! int) {
           throw SyncProtocolException('validation', '剩余明细数量无效');
         }
         quantity += raw;
+        if (purchase) {
+          final price = item['total_price'];
+          if (price is! String) {
+            throw SyncProtocolException('validation', '采购金额缺失');
+          }
+          amount += ScaledDecimal.parse(price, scale: 2);
+        }
       }
-      await tx.updateRow('financial_records', recordId, {
+      await tx.updateRow(parentTable, recordId, {
         'total_quantity': quantity,
+        if (purchase) 'total_amount': amount.canonical,
       });
-      changes.add(
-          RowChange(table: 'financial_records', id: recordId, deleted: false));
+      changes.add(RowChange(table: parentTable, id: recordId, deleted: false));
     }
     return ApplyResult(changes: changes, idMap: const []);
   }

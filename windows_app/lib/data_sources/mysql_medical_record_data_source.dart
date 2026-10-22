@@ -4,6 +4,8 @@ import '../models/medical_record_template.dart';
 import '../utils/log_manager.dart';
 import 'base_mysql_data_source.dart';
 import 'medical_record_data_source.dart';
+import '../models/template_initialization_result.dart';
+import '../features/medical_records/services/medical_record_template_seeder.dart';
 
 /// MySQL 病历数据源实现
 class MySqlMedicalRecordDataSource extends BaseMySqlDataSource
@@ -178,10 +180,10 @@ class MySqlMedicalRecordDataSource extends BaseMySqlDataSource
   }
 
   @override
-  Future<List<MedicalRecordTemplate>> getTemplatesByCategory(
-      String category) async {
+  Future<List<MedicalRecordTemplate>> getTemplatesByCategory(String category,
+      {bool includeInactive = false}) async {
     final results = await executeQuery(
-        'SELECT * FROM medical_record_templates WHERE category = ? AND is_active = 1 ORDER BY sort_order ASC, name ASC',
+        'SELECT * FROM medical_record_templates WHERE category = ? ${includeInactive ? '' : 'AND is_active = 1'} ORDER BY sort_order ASC, name ASC',
         [category]);
     return results
         .map((row) => MedicalRecordTemplate.fromMap(convertRowToMap(row)))
@@ -234,10 +236,8 @@ class MySqlMedicalRecordDataSource extends BaseMySqlDataSource
   }
 
   @override
-  Future<bool> initializeDefaultTemplates() async {
-    // MySQL 批量初始化逻辑...
-    return true;
-  }
+  Future<TemplateInitializationResult> initializeDefaultTemplates() =>
+      MedicalRecordTemplateSeeder.supplement(this);
 
   @override
   Future<bool> hasTemplateData() async {

@@ -1,5 +1,6 @@
 import '../../../services/data_sync/replica_form_mixin.dart';
 import 'package:flutter/material.dart';
+import 'original_image_hint.dart';
 import 'package:provider/provider.dart';
 import 'dart:io';
 import 'dart:typed_data';
@@ -1096,15 +1097,9 @@ class _SingleMaterialEditorState extends State<SingleMaterialEditor>
       );
     }
 
-    // 如果只有缩略图数据
+    // 如果只有缩略图数据（原图未下载到本机，需联网按需取回）
     if (thumbnailData != null && thumbnailData.isNotEmpty) {
-      return Image.memory(
-        thumbnailData,
-        fit: BoxFit.contain,
-        errorBuilder: (context, error, stackTrace) {
-          return _buildErrorWidget();
-        },
-      );
+      return ThumbnailWithOriginalHint(thumbnail: thumbnailData);
     }
 
     return _buildErrorWidget();

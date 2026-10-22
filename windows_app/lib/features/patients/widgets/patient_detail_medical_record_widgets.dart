@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
 
 import '../../../models/patient_medical_record.dart';
+import 'package:dentist_app_windows/utils/refresh_with_sync.dart';
 
 class PatientMedicalRecordsEmptyState extends StatelessWidget {
   final VoidCallback onAdd;
@@ -138,7 +139,7 @@ class PatientMedicalRecordsListSection extends StatelessWidget {
                     size: 18,
                   ),
                   tooltip: '刷新病历数据',
-                  onPressed: onRefresh,
+                  onPressed: () => refreshWithSync(context, onRefresh),
                 ),
               ),
               ElevatedButton.icon(

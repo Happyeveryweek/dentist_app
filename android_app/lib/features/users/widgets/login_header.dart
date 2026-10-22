@@ -69,11 +69,33 @@ class LoginHeader extends StatelessWidget {
                       ),
                     ),
                   ),
-                  // 牙齿图标
-                  FaIcon(
-                    FontAwesomeIcons.tooth,
-                    size: logoSize * 0.48,
-                    color: Colors.blue.shade700,
+                  // 柔和的地面阴影，让黏土牙宝“站”在磨砂底板上
+                  Positioned(
+                    bottom: logoSize * 0.07,
+                    child: Container(
+                      width: logoSize * 0.46,
+                      height: logoSize * 0.07,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(logoSize),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.indigo.withValues(alpha: 0.18),
+                            blurRadius: logoSize * 0.06,
+                            spreadRadius: logoSize * 0.01,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  // 黏土牙宝（与 AI 助手同一张底图）
+                  Image.asset(
+                    'assets/images/ai_clay_tooth.webp',
+                    key: const ValueKey('login-clay-tooth'),
+                    width: logoSize * 0.88,
+                    height: logoSize * 0.88,
+                    fit: BoxFit.contain,
+                    filterQuality: FilterQuality.medium,
+                    semanticLabel: '牙宝',
                   ),
                 ],
               ),

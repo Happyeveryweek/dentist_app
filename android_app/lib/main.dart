@@ -1,4 +1,6 @@
 import 'services/data_sync/sync_status_banner.dart';
+import 'services/data_sync/auto_sync_settings.dart';
+import 'services/data_sync/snapshot_budget_settings.dart';
 import 'services/data_sync/sync_credentials.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -117,7 +119,9 @@ class _MyAppState extends State<MyApp> {
     if (widget.databaseProvider.isInitialized && !_connectionManagerStarted) {
       _connectionManagerStarted = true;
 
-      AppLogger.info('📊 数据库初始化完成，最终数据库类型: ${widget.databaseProvider.dbType}');
+      AppLogger.info(
+        '📊 数据库初始化完成，最终数据源: ${widget.databaseProvider.dataSourceLabel}',
+      );
 
       // 延迟启动连接管理器，确保数据库类型已经确定
       Future.delayed(const Duration(milliseconds: 100), () {
@@ -146,7 +150,10 @@ class _MyAppState extends State<MyApp> {
           child: MaterialApp(
             builder:
                 (context, child) =>
-                    SyncStatusBanner(child: child ?? const SizedBox.shrink()),
+                    SyncStatusBanner(
+                  navigatorKey: appState.navigatorKey,
+                  child: child ?? const SizedBox.shrink(),
+                ),
             navigatorKey: appState.navigatorKey,
             debugShowCheckedModeBanner: false,
             title: '牙科诊所管理系统',
@@ -259,6 +266,10 @@ void main() async {
 
   // 在后台异步初始化数据库和自动同步
   unawaited(initializeDatabaseInBackground(databaseProvider, settingsProvider));
+
+  // 在线时按保存的周期（默认 1 分钟）自动增量同步；回到前台由生命周期管理器触发。
+  unawaited(AutoSyncSettings.loadAndApply());
+  unawaited(SnapshotBudgetSettings.load());
 
   // 创建应用状态
   final appState = AppState();

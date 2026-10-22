@@ -56,7 +56,7 @@ class MedicalTemplateInitializeDialog extends StatelessWidget {
                   ),
                   const SizedBox(width: 16),
                   Text(
-                    '初始化默认模板',
+                    '补充预设模板',
                     style: TextStyle(
                       color: tokens.cardBackground,
                       fontSize: 20,
@@ -75,7 +75,7 @@ class MedicalTemplateInitializeDialog extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '此操作将初始化默认的医疗模板，包括：',
+                    '此操作将补充缺失的医疗模板，包括：',
                     style: TextStyle(
                       fontSize: 16,
                       color: colors.onSurface,
@@ -111,7 +111,7 @@ class MedicalTemplateInitializeDialog extends StatelessWidget {
                         const SizedBox(width: 12),
                         Expanded(
                           child: Text(
-                            '如果已有同名模板，将会被覆盖',
+                            '已有模板和修改内容保留，只补充缺失的预设',
                             style: TextStyle(
                               color: tokens.warning,
                               fontSize: 14,
@@ -168,7 +168,7 @@ class MedicalTemplateInitializeDialog extends StatelessWidget {
                         elevation: 2,
                       ),
                       child: const Text(
-                        '开始初始化',
+                        '开始补充',
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,

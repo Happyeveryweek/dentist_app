@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/database_provider.dart';
 import '../services/data_sync/sync_runtime.dart';
+import '../features/settings/services/local_backup_service.dart';
+import '../features/settings/widgets/backup_restore_section.dart';
 
 import './app_logger.dart';
 
@@ -26,6 +28,30 @@ class _AppLifecycleManagerState extends State<AppLifecycleManager>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // 启动时检查自动备份是否到期（只处理本机 SQLite）。
+    WidgetsBinding.instance.addPostFrameCallback((_) => _autoBackup());
+  }
+
+  void _autoBackup() {
+    if (!mounted) return;
+    DatabaseProvider? provider;
+    try {
+      provider = Provider.of<DatabaseProvider>(context, listen: false);
+    } catch (_) {}
+    unawaited(
+      LocalBackupService(
+            standalonePath: () => resolveStandaloneSqlitePath(provider),
+          )
+          .runAutoBackupIfDue()
+          .then((results) {
+            for (final entry in results.entries) {
+              AppLogger.info('自动备份 ${entry.key.label}：${entry.value}');
+            }
+          })
+          .catchError((Object e) {
+            AppLogger.info('自动备份检查失败：$e');
+          }),
+    );
   }
 
   @override
@@ -47,6 +73,7 @@ class _AppLifecycleManagerState extends State<AppLifecycleManager>
       case AppLifecycleState.resumed:
         _handleAppResumed(dbProvider);
         SyncRuntime.instance.onForeground();
+        _autoBackup();
         break;
       case AppLifecycleState.detached:
         _handleAppDetached(dbProvider);

@@ -1426,6 +1426,7 @@ const schemaManifestJson = r'''{
           "name": "image_data",
           "logical_type": "blob",
           "nullable": false,
+          "replica_nullable": true,
           "primary_key": false,
           "sqlite_type": "BLOB",
           "mysql_type": "longblob"
@@ -1514,6 +1515,127 @@ const schemaManifestJson = r'''{
             "material_id"
           ],
           "unique": false
+        }
+      ]
+    },
+    {
+      "name": "ai_provider_settings",
+      "replication_order": 14,
+      "columns": [
+        {
+          "name": "id",
+          "logical_type": "integer",
+          "nullable": false,
+          "primary_key": true,
+          "sqlite_type": "INTEGER",
+          "mysql_type": "int(11)"
+        },
+        {
+          "name": "account_user_id",
+          "logical_type": "integer",
+          "nullable": false,
+          "primary_key": false,
+          "sqlite_type": "INTEGER",
+          "mysql_type": "int(11)"
+        },
+        {
+          "name": "device_id",
+          "logical_type": "text",
+          "nullable": false,
+          "primary_key": false,
+          "sqlite_type": "TEXT",
+          "mysql_type": "char(32)"
+        },
+        {
+          "name": "database_uuid",
+          "logical_type": "text",
+          "nullable": false,
+          "primary_key": false,
+          "sqlite_type": "TEXT",
+          "mysql_type": "char(32)"
+        },
+        {
+          "name": "provider_name",
+          "logical_type": "text",
+          "nullable": false,
+          "primary_key": false,
+          "sqlite_type": "TEXT",
+          "mysql_type": "varchar(32)"
+        },
+        {
+          "name": "base_url",
+          "logical_type": "text",
+          "nullable": false,
+          "primary_key": false,
+          "sqlite_type": "TEXT",
+          "mysql_type": "varchar(255)"
+        },
+        {
+          "name": "model_id",
+          "logical_type": "text",
+          "nullable": false,
+          "primary_key": false,
+          "sqlite_type": "TEXT",
+          "mysql_type": "varchar(64)"
+        },
+        {
+          "name": "key_ciphertext",
+          "logical_type": "text",
+          "nullable": false,
+          "primary_key": false,
+          "sqlite_type": "TEXT",
+          "mysql_type": "text"
+        },
+        {
+          "name": "key_nonce",
+          "logical_type": "text",
+          "nullable": false,
+          "primary_key": false,
+          "sqlite_type": "TEXT",
+          "mysql_type": "varchar(64)"
+        },
+        {
+          "name": "encryption_version",
+          "logical_type": "integer",
+          "nullable": false,
+          "primary_key": false,
+          "sqlite_type": "INTEGER",
+          "mysql_type": "int(11)"
+        },
+        {
+          "name": "key_hint",
+          "logical_type": "text",
+          "nullable": true,
+          "primary_key": false,
+          "sqlite_type": "TEXT",
+          "mysql_type": "varchar(8)"
+        },
+        {
+          "name": "created_at",
+          "logical_type": "datetime",
+          "nullable": false,
+          "primary_key": false,
+          "sqlite_type": "TEXT",
+          "mysql_type": "datetime"
+        },
+        {
+          "name": "updated_at",
+          "logical_type": "datetime",
+          "nullable": false,
+          "primary_key": false,
+          "sqlite_type": "TEXT",
+          "mysql_type": "datetime"
+        }
+      ],
+      "foreign_keys": [],
+      "indexes": [
+        {
+          "name": "uk_ai_provider_account_device",
+          "columns": [
+            "account_user_id",
+            "device_id"
+          ],
+          "unique": true
         }
       ]
     }

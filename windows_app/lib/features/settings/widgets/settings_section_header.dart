@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'data_settings_widgets.dart';
 
 class SettingsSectionHeader extends StatelessWidget {
   final String title;
@@ -15,7 +16,7 @@ class SettingsSectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+      padding: const EdgeInsets.only(bottom: DataSettingsMetrics.headingGap),
       child: Row(
         children: [
           Container(

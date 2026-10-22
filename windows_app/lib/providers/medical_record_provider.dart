@@ -9,8 +9,8 @@ import '../models/patient.dart';
 import '../models/patient_medical_record.dart';
 
 import '../models/medical_record_template.dart';
+import '../models/template_initialization_result.dart';
 import '../data_sources/medical_record_data_source.dart';
-import '../features/medical_records/services/medical_record_sync_service.dart';
 import '../features/medical_records/services/medical_record_template_service.dart';
 import '../features/medical_records/services/medical_record_data_source_initializer.dart';
 import '../features/medical_records/services/medical_record_permission_service.dart';
@@ -38,15 +38,6 @@ class MedicalRecordProvider extends ChangeNotifier with ReplicaProviderMixin {
   SqliteMedicalRecordDataSource? _sqliteDataSource;
   MySqlMedicalRecordDataSource? _mysqlDataSource;
 
-  // 同步服务
-  MedicalRecordSyncService? _syncServiceInstance;
-  MedicalRecordSyncService get _syncService =>
-      _syncServiceInstance ??= MedicalRecordSyncService(
-        getSyncMysqlConnection: () => _syncMysqlConnection,
-        getEffectiveDataSourceType: () =>
-            _effectiveDataSourceType ?? _dataSourceType,
-      );
-
   // 模板管理服务
   MedicalRecordTemplateService? _templateServiceInstance;
   MedicalRecordTemplateService get _templateService =>
@@ -57,7 +48,6 @@ class MedicalRecordProvider extends ChangeNotifier with ReplicaProviderMixin {
         setError: _setError,
         notifyListeners: notifyListeners,
         markTemplatesNeedRefresh: markTemplatesNeedRefresh,
-        syncService: _syncService,
       );
 
   // 数据源初始化服务
@@ -89,7 +79,6 @@ class MedicalRecordProvider extends ChangeNotifier with ReplicaProviderMixin {
         clearError: _clearError,
         setError: _setError,
         notifyListeners: notifyListeners,
-        syncService: _syncService,
         permissionService: _permissionService,
         cacheHelper: _cacheHelper,
       );
@@ -149,7 +138,7 @@ class MedicalRecordProvider extends ChangeNotifier with ReplicaProviderMixin {
     final dataSource = _currentDataSource;
     final ready = protocolSession?.readyForRead == true ||
         (dataSource != null && _effectiveDataSourceType != null);
-    LogManager.w('MedicalRecordProvider',
+    LogManager.d('MedicalRecordProvider',
         'MedicalRecordProvider.isDataSourceReady: $ready (dataSource=${dataSource != null}, effectiveType=$_effectiveDataSourceType)');
     return ready;
   }
@@ -172,26 +161,6 @@ class MedicalRecordProvider extends ChangeNotifier with ReplicaProviderMixin {
     return null;
   }
 
-  /// 获取用于同步的MySQL连接
-
-  ///
-  /// 说明：
-  /// - 此连接专门用于SQLite→MySQL数据同步
-  /// - 无论当前模块使用什么数据源，都能获取到MySQL连接
-  /// - 自动从DatabaseProvider获取最新连接，确保连接有效
-  ///
-  /// 使用场景：
-  /// - 当模块配置为SQLite时，需要同步数据到MySQL
-  /// - 不能使用_currentMysqlConnection（它在SQLite模式下不会获取连接）
-  MySqlConnection? get _syncMysqlConnection {
-    return _dataSourceInitializer.getSyncMysqlConnection(
-      cachedConnection: _mysqlConnection,
-      onConnectionUpdate: (newConnection) {
-        _mysqlConnection = newConnection;
-      },
-    );
-  }
-
   // 构造函数
   MedicalRecordProvider({
     UserProvider? userProvider,
@@ -212,7 +181,10 @@ class MedicalRecordProvider extends ChangeNotifier with ReplicaProviderMixin {
     String? dataSourceMode,
     UserProvider? userProvider,
   }) {
-    if (protocolSession != null) { if (userProvider != null) _userProvider = userProvider; return; }
+    if (replicaInitializationPending || protocolSession != null) {
+      if (userProvider != null) _userProvider = userProvider;
+      return;
+    }
     LogManager.w('MedicalRecordProvider',
         'MedicalRecordProvider($_instanceId).initializeFromDatabaseSync: 开始同步初始化');
 
@@ -261,8 +233,6 @@ class MedicalRecordProvider extends ChangeNotifier with ReplicaProviderMixin {
   Future<void> _ensureTablesExistAsync(Database database) async {
     try {
       await _ensureTablesExist();
-      // 初始化默认模板数据（如果需要）
-      await _initializeDefaultTemplatesIfNeeded();
     } catch (e) {
       LogManager.e('MedicalRecordProvider',
           'MedicalRecordProvider($_instanceId): 异步表检查失败',
@@ -277,7 +247,10 @@ class MedicalRecordProvider extends ChangeNotifier with ReplicaProviderMixin {
     String? dataSourceMode,
     UserProvider? userProvider,
   }) async {
-    if (protocolSession != null) { if (userProvider != null) _userProvider = userProvider; return; }
+    if (replicaInitializationPending || protocolSession != null) {
+      if (userProvider != null) _userProvider = userProvider;
+      return;
+    }
     try {
       _databaseProvider = dbProvider;
       _userProvider = userProvider;
@@ -314,9 +287,6 @@ class MedicalRecordProvider extends ChangeNotifier with ReplicaProviderMixin {
       if (result.success) {
         // 清除缓存，强制重新加载
         _cacheHelper.clearAllCache();
-
-        // 初始化默认模板数据（如果需要）
-        await _initializeDefaultTemplatesIfNeeded();
       } else {
         _setError(result.error ?? '初始化失败');
       }
@@ -324,21 +294,6 @@ class MedicalRecordProvider extends ChangeNotifier with ReplicaProviderMixin {
       LogManager.e('MedicalRecordProvider', 'MedicalRecordProvider初始化失败',
           error: e);
       _setError('初始化失败: $e');
-    }
-  }
-
-  /// 如果需要，初始化默认模板数据
-  Future<void> _initializeDefaultTemplatesIfNeeded() async {
-    try {
-      // 检查是否已有模板数据
-      final hasData = await hasTemplateData();
-      if (!hasData) {
-        await initializeDefaultTemplates();
-      }
-    } catch (e) {
-      LogManager.e('MedicalRecordProvider', 'MedicalRecordProvider: 初始化默认模板时出错',
-          error: e);
-      // 不抛出异常，避免影响整体初始化
     }
   }
 
@@ -487,16 +442,6 @@ class MedicalRecordProvider extends ChangeNotifier with ReplicaProviderMixin {
 
   // ================ 病历CRUD操作方法 ===================
 
-  /// 把该患者 SQLite 病历补齐到 MySQL，并删除远端多余病历。
-  Future<bool> syncPatientRecordsToMySQL(int patientId) {
-    return _medicalRecordService.syncPatientRecordsToMySQL(patientId);
-  }
-
-  /// 对比该患者病历是否已经同步。
-  Future<bool?> comparePatientRecordsSyncStatus(int patientId) {
-    return _medicalRecordService.comparePatientRecordsSyncStatus(patientId);
-  }
-
   /// 获取患者的所有病历记录
   Future<List<PatientMedicalRecord>> getPatientMedicalRecords(int patientId,
       {bool forceRefresh = false}) async {
@@ -630,7 +575,7 @@ class MedicalRecordProvider extends ChangeNotifier with ReplicaProviderMixin {
   }
 
   /// 初始化默认模板
-  Future<bool> initializeDefaultTemplates() async {
+  Future<TemplateInitializationResult> initializeDefaultTemplates() async {
     return _templateService.initializeDefaultTemplates(
       clearTemplateCache: () => _cacheHelper.clearTemplateCache(),
     );

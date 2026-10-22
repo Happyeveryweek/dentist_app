@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>牙科 AI · 像素伙伴设计稿</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="preview.js"></script>
+</head>
+<body>
+  <main class="page">
+    <header class="topbar"><a class="brand" href="#">DENTAL <span>/ COMPANIONS</span></a><span class="draft">形象设计稿 · 01</span></header>
+    <section class="intro">
+      <div><p class="eyebrow">小小伙伴，陪你照顾每一个笑容</p><h1>给牙科 AI，一个新模样。</h1><p class="lead">五个原创像素形象，同一套温柔表情。点选一位，看看它在手机里的样子。</p></div>
+      <div class="tools" aria-label="预览选项"><button id="theme" type="button" aria-pressed="false">切换浅色背景</button><button id="motion" type="button" aria-pressed="true">轻动效：开</button></div>
+    </section>
+
+    <section aria-labelledby="gallery-title">
+      <div class="section-head"><h2 id="gallery-title">我的 AI 小伙伴</h2><span>5 个形象 · 点击选择 / 放大</span></div>
+      <div id="gallery" class="gallery"></div>
+    </section>
+
+    <section class="context" aria-labelledby="context-title">
+      <div class="context-copy"><p class="eyebrow">放回手机里，看真实大小</p><h2 id="context-title">小一点，也要认得出。</h2><p>同一形象展示 48px 悬浮入口、64px 选择项和 96px 欢迎形象。透明底，不附带蓝色圆底或医疗角标。</p><div class="selected-name"><span class="status-dot"></span>当前选择：<strong id="selected-name">牙宝</strong></div><div class="size-line" id="sizes"></div><p class="footnote">轻动效仅用于预览整体起伏，当前素材为静态设计稿。</p></div>
+      <div class="mobile-preview"><div class="mobile-header"><span>AI 配置</span><small>选择你的小伙伴</small></div><div class="mobile-body"><div class="mobile-label">助手形象</div><div id="mobile-picker" class="mobile-picker"></div><div class="welcome"><img id="welcome-img" src="assets/tooth.png" width="96" height="96" alt="牙宝欢迎形象"><strong id="welcome-name">你好，我是牙宝。</strong><p>患者、预约、记录，陪你一起理清楚。</p></div><div class="input-preview">今天需要我帮你做什么？</div><div class="fab-preview"><span>悬浮入口 · 48px</span><img id="fab-img" src="assets/tooth.png" width="48" height="48" alt="牙宝悬浮入口"></div></div></div>
+    </section>
+    <footer><span>统一设计语言：像素描边 · 柔和高光 · 薄荷围巾</span><span>仅预览设计，尚未替换应用资源。</span></footer>
+  </main>
+  <dialog id="detail" aria-labelledby="detail-title"><div class="dialog-top"><span>形象细节</span><button id="close-detail" type="button" aria-label="关闭详情">关闭 ×</button></div><div class="detail-stage"><img id="detail-img" src="assets/tooth.png" width="320" height="320" alt="牙宝大图"></div><h2 id="detail-title">牙宝</h2><p id="detail-copy"></p><div id="detail-sizes" class="size-line"></div></dialog>
+</body>
+</html>

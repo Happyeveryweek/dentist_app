@@ -1,5 +1,6 @@
 import '../../../providers/medical_record_provider.dart';
 import '../../../models/medical_record_template.dart';
+import '../../../models/template_initialization_result.dart';
 
 /// 病历模板初始化服务
 /// 负责病历模板的初始化流程编排
@@ -10,23 +11,9 @@ class MedicalTemplateInitializationService {
 
   /// 执行初始化流程
   ///
-  /// 返回初始化结果，成功返回 true，失败返回 false 和错误信息
-  Future<Map<String, dynamic>> executeInitialization() async {
-    try {
-      // 执行初始化
-      await _provider.initializeDefaultTemplates();
-
-      return {
-        'success': true,
-        'error': null,
-      };
-    } catch (e) {
-      return {
-        'success': false,
-        'error': e.toString(),
-      };
-    }
-  }
+  /// 返回新增、跳过和未完成数量，保留部分成功结果供重试。
+  Future<TemplateInitializationResult> executeInitialization() =>
+      _provider.initializeDefaultTemplates();
 
   /// 清除模板缓存
   void clearTemplateCache() {

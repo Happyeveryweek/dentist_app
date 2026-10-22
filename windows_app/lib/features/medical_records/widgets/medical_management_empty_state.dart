@@ -31,7 +31,8 @@ class MedicalManagementEmptyState extends StatelessWidget {
               decoration: BoxDecoration(
                 color: tokens.warningContainer,
                 borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: tokens.warning.withValues(alpha: 0.2)),
+                border:
+                    Border.all(color: tokens.warning.withValues(alpha: 0.2)),
               ),
               child: Icon(
                 Icons.settings_backup_restore_rounded,
@@ -41,7 +42,7 @@ class MedicalManagementEmptyState extends StatelessWidget {
             ),
             const SizedBox(height: 24),
             Text(
-              '病历模板数据未初始化',
+              '暂无疾病模板',
               style: TextStyle(
                 fontSize: 20,
                 fontWeight: FontWeight.bold,
@@ -50,7 +51,7 @@ class MedicalManagementEmptyState extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             Text(
-              '请点击右上角的初始化按钮来导入预设的疾病类型数据',
+              '可补充预设的疾病分类，也可手动添加',
               style: TextStyle(
                 fontSize: 16,
                 color: colors.onSurfaceVariant,
@@ -73,7 +74,7 @@ class MedicalManagementEmptyState extends StatelessWidget {
                 ElevatedButton.icon(
                   onPressed: onInitialize,
                   icon: const Icon(Icons.settings_backup_restore_rounded),
-                  label: const Text('初始化模板数据'),
+                  label: const Text('补充预设模板'),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: tokens.warning,
                     foregroundColor: tokens.cardBackground,

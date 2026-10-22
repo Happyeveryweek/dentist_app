@@ -76,6 +76,7 @@ void authorizeCommand({
     return;
   }
   const adminOnly = {
+    CommandType.syncDeleteMissingIndexes,
     CommandType.initialDataImport,
     CommandType.patientsRefreshPinyin,
     CommandType.invalidRecordsCleanup,

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>牙科助手 · Android 第一版交互原型</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <aside class="rail">
+    <a class="brand" href="#home"><img src="assets/assistant.webp" alt=""><span>牙科助手<small>ANDROID / V1 PROTOTYPE</small></span></a>
+    <div class="rail-label">页面预览</div>
+    <nav id="navigation" aria-label="原型页面"></nav>
+    <div class="rail-bottom"><span class="version">方案预览 · 2026.10.19</span><p>所有患者与金额均为虚构示例。<br>不连接 AI，不写入数据库。</p><a href="../../android_ai_assistant_v1_plan_2026_10_19.md">查看完整实施方案</a></div>
+  </aside>
+  <main class="workspace">
+    <header class="workspace-header"><div><div class="eyebrow">DENTAL CLINIC / AI ASSISTANT</div><h1 id="page-title">让纸上的记录，接上诊所的工作。</h1></div><span class="prototype-label"><span></span>可点击交互原型</span></header>
+    <div class="preview-layout">
+      <section class="phone" aria-label="Android 应用界面预览">
+        <div class="status-bar"><span>09:41</span><span>5G · 100%</span></div>
+        <div id="app" class="app"></div>
+        <div class="gesture-bar" aria-hidden="true"></div>
+        <div id="overlay" class="overlay" hidden></div>
+        <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+      </section>
+      <aside class="annotations"><div class="annotation-kicker">这一屏怎么用</div><h2 id="note-title"></h2><p id="note-description"></p><ol id="note-steps"></ol><div class="boundary"><img src="assets/shield.svg" alt=""><div><strong>确认后才录入</strong><p>识别和聊天修改只更新草稿。<br>查询模式始终不能修改数据。</p></div></div><div class="try-box"><span>建议体验</span><p id="try-text"></p></div><a class="asset-credit" href="assets/ATTRIBUTION.md">图标与动态图片来源</a></aside>
+    </div>
+    <footer class="workspace-footer">延续现有 Android 蓝色主题 · 单据识别 → 核对 → 聊天修改 → 确认录入</footer>
+  </main>
+  <script src="prototype.js"></script>
+</body>
+</html>

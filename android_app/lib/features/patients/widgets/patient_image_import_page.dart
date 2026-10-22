@@ -1,145 +1,44 @@
-import '../../../providers/database_provider.dart';
-import 'dart:typed_data';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
-import '../../../models/database_models.dart';
-import '../../../models/patient_material.dart';
-import '../../../providers/patient_image_provider.dart';
-import '../../../services/data_sync/replica_data_sources.dart';
-import '../../../utils/permission_utils.dart';
-import '../services/patient_image_import_service.dart';
 
+import '../../../models/database_models.dart';
+import '../../../widgets/toast_manager.dart';
+import '../services/patient_image_repository.dart';
+import 'patient_image_sources.dart';
+
+const _quickDescriptions = ['术前', '术后', '复查', '全景片', '口内照', 'CT'];
+
+/// 导入页：预览/移除/继续添加 → 选择新建分组或已有分组 → 说明（新建必填）→ 导入（进度）。
+/// 成功时 pop(true)。
 class PatientImageImportPage extends StatefulWidget {
-  const PatientImageImportPage({super.key, required this.patient});
+  const PatientImageImportPage({
+    super.key,
+    required this.patient,
+    required this.initialFiles,
+    this.groups = const [],
+    this.initialGroupId,
+    this.repository,
+  });
+
   final Patient patient;
+  final List<PendingPatientImage> initialFiles;
+  final List<PatientImageGroup> groups;
+  final int? initialGroupId;
+  final PatientImageRepository? repository;
+
   @override
   State<PatientImageImportPage> createState() => _PatientImageImportPageState();
 }
 
 class _PatientImageImportPageState extends State<PatientImageImportPage> {
   final _description = TextEditingController();
-  List<PatientMaterial> _groups = [];
-  int? _group;
+  late final List<PendingPatientImage> _files = [...widget.initialFiles];
+  late int? _group =
+      widget.groups.any((g) => g.id == widget.initialGroupId)
+          ? widget.initialGroupId
+          : null;
   bool _busy = false;
-  String _message = '每张图片独立保存；GIF 仅导入首帧。取消选择不会创建材料组。';
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    final id = widget.patient.id;
-    if (id == null) return;
-    try {
-      final groups = await context
-          .read<PatientImageProvider>()
-          .getPatientMaterials(id);
-      if (mounted) setState(() => _groups = groups);
-    } catch (_) {
-      if (mounted) setState(() => _message = '材料组加载失败，请返回重试');
-    }
-  }
-
-  Future<void> _pick() async {
-    if (_busy) return;
-    final allowed = await PermissionUtils.canEdit(context, 'patients');
-    if (!mounted) return;
-    final doctorAllowed = await PermissionUtils.canEditDoctor(
-      context,
-      widget.patient.doctor,
-    );
-    if (!mounted) return;
-    if (!allowed || !doctorAllowed) {
-      PermissionUtils.showPermissionDeniedMessage(context);
-      return;
-    }
-    final session = boundReplicaSession;
-    final patientId = widget.patient.id;
-    final database = context.read<DatabaseProvider>();
-    if (patientId == null || (session == null && database.dbType != 'sqlite')) {
-      setState(() => _message = '请先完成全局数据源配置');
-      return;
-    }
-    setState(() => _busy = true);
-    var saved = 0;
-    var failed = 0;
-    final errors = <String>[];
-    var animated = 0;
-    try {
-      final result = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'],
-        allowMultiple: true,
-        withData: false,
-        withReadStream: true,
-      );
-      if (result == null) return;
-      final PatientImageImportService service;
-      if (session != null) {
-        service = PatientImageImportService(session);
-      } else {
-        final sqlite = await database.sqliteDatabase;
-        if (sqlite == null) throw StateError('独立 SQLite 未就绪');
-        service = PatientImageImportService.standalone(sqlite);
-      }
-      for (var i = 0; i < result.files.length; i++) {
-        final file = result.files[i];
-        if (mounted) {
-          setState(
-            () =>
-                _message = '正在处理 ${i + 1}/${result.files.length}：${file.name}',
-          );
-        }
-        try {
-          if (file.size > patientImageMaxBytes) {
-            throw const FormatException('超过 20 MiB');
-          }
-          final builder = BytesBuilder(copy: false);
-          final stream = file.readStream;
-          if (stream != null) {
-            await for (final chunk in stream) {
-              if (builder.length + chunk.length > patientImageMaxBytes) {
-                throw const FormatException('超过 20 MiB');
-              }
-              builder.add(chunk);
-            }
-          } else if (file.bytes != null) {
-            builder.add(file.bytes as Uint8List);
-          } else {
-            throw const FormatException('选择器没有返回可读取内容');
-          }
-          if (await service.importImage(
-            patientId: patientId,
-            name: file.name,
-            bytes: builder.takeBytes(),
-            description: _description.text,
-            groupId: _group,
-          )) {
-            animated++;
-          }
-          saved++;
-        } catch (error) {
-          failed++;
-          errors.add('${file.name}：$error');
-          if (mounted) setState(() => _message = '${file.name} 导入失败：$error');
-        }
-      }
-      if (mounted) {
-        context.read<PatientImageProvider>().clearAllCache();
-        setState(
-          () =>
-              _message =
-                  '已确认保存 $saved 张，未确认 $failed 张，$animated 张动画只保留首帧。离线任务会自动回传。\n${errors.join("\n")}\n如写入阶段未确认，请先同步并检查已有图片，勿直接重复导入。',
-        );
-      }
-    } catch (error) {
-      if (mounted) setState(() => _message = '选择或读取失败：$error');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
+  int _done = 0;
+  String? _descriptionError;
 
   @override
   void dispose() {
@@ -147,48 +46,331 @@ class _PatientImageImportPageState extends State<PatientImageImportPage> {
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !_busy,
-    child: Scaffold(
-      appBar: AppBar(title: const Text('导入患者图片')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          if (_busy) const LinearProgressIndicator(),
-          Text(_message),
-          DropdownButtonFormField<int>(
-            initialValue: _group,
-            decoration: const InputDecoration(labelText: '材料组'),
-            items: [
-              const DropdownMenuItem<int>(
-                value: null,
-                child: Text('每张图片新建材料组'),
-              ),
-              for (final group in _groups)
-                DropdownMenuItem(
-                  value: group.id,
-                  child: Text(
-                    group.description.isEmpty
-                        ? '材料组 ${group.id}'
-                        : group.description,
-                  ),
+  Future<void> _addMore() async {
+    final source = await showPatientImageSourceSheet(context);
+    if (source == null || !mounted) return;
+    try {
+      final picked = await pickPatientImages(source);
+      if (picked == null || !mounted) return;
+      setState(() => _files.addAll(picked.files));
+      if (picked.rejected.isNotEmpty) {
+        SuccessToastManager.showError(
+          context,
+          message:
+              '${picked.rejected.length} 张未添加：${picked.rejected.values.first}',
+        );
+      }
+    } catch (e) {
+      if (mounted) SuccessToastManager.showError(context, message: '选择图片失败：$e');
+    }
+  }
+
+  Future<void> _submit() async {
+    if (_busy) return;
+    if (_files.isEmpty) {
+      SuccessToastManager.showError(context, message: '请先选择图片');
+      return;
+    }
+    if (_group == null && _description.text.trim().isEmpty) {
+      setState(() => _descriptionError = '请填写说明');
+      return;
+    }
+    final patientId = widget.patient.id;
+    if (patientId == null) return;
+    setState(() {
+      _busy = true;
+      _done = 0;
+    });
+    try {
+      final repo =
+          widget.repository ?? await resolvePatientImageRepository(context);
+      final result = await repo.importImages(
+        patientId: patientId,
+        files: _files,
+        description: _description.text,
+        groupId: _group,
+        onProgress: (i, _, _) {
+          if (mounted) setState(() => _done = i);
+        },
+      );
+      if (!mounted) return;
+      if (result.saved == 0) {
+        setState(() => _busy = false);
+        SuccessToastManager.showError(
+          context,
+          message: '导入失败：${result.failures.values.firstOrNull ?? '未知错误'}',
+        );
+        return;
+      }
+      final notes = [
+        if (result.failures.isNotEmpty) '${result.failures.length} 张失败',
+        if (result.firstFrameOnly > 0) '${result.firstFrameOnly} 张动图仅保留首帧',
+      ];
+      final message =
+          '已导入 ${result.saved} 张${notes.isEmpty ? '' : '，${notes.join('，')}'}';
+      if (result.failures.isEmpty) {
+        SuccessToastManager.show(context, message: message);
+      } else {
+        SuccessToastManager.showError(context, message: message);
+      }
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      SuccessToastManager.showError(context, message: '导入失败：$e');
+    }
+  }
+
+  Widget _section(String title, Widget child, {Widget? trailing}) => Container(
+    margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: kImgText,
                 ),
-            ],
-            onChanged: _busy ? null : (value) => setState(() => _group = value),
-          ),
-          if (_group == null)
-            TextField(
-              controller: _description,
-              enabled: !_busy,
-              decoration: const InputDecoration(labelText: '材料说明'),
+              ),
             ),
-          FilledButton(
-            onPressed: _busy ? null : _pick,
-            child: const Text('选择并导入图片'),
-          ),
-        ],
-      ),
+            if (trailing != null) trailing,
+          ],
+        ),
+        const SizedBox(height: 12),
+        child,
+      ],
     ),
   );
+
+  Widget _previewGrid() {
+    final tiles = <Widget>[
+      for (var i = 0; i < _files.length; i++)
+        Stack(
+          key: ValueKey('pending_$i'),
+          fit: StackFit.expand,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Image.memory(
+                _files[i].bytes,
+                fit: BoxFit.cover,
+                cacheWidth: 240,
+                gaplessPlayback: true,
+                errorBuilder:
+                    (_, _, _) => Container(
+                      color: kImgBg,
+                      child: const Icon(Icons.broken_image, color: kImgHint),
+                    ),
+              ),
+            ),
+            if (!_busy)
+              Positioned(
+                top: 2,
+                right: 2,
+                child: GestureDetector(
+                  key: ValueKey('remove_pending_$i'),
+                  onTap: () => setState(() => _files.removeAt(i)),
+                  child: const CircleAvatar(
+                    radius: 11,
+                    backgroundColor: Colors.black54,
+                    child: Icon(Icons.close, size: 14, color: Colors.white),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      if (!_busy)
+        InkWell(
+          key: const ValueKey('add_more_images'),
+          onTap: _addMore,
+          borderRadius: BorderRadius.circular(8),
+          child: Container(
+            decoration: BoxDecoration(
+              color: kImgBg,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: const Color(0xFFDADCE0)),
+            ),
+            child: const Icon(Icons.add, color: kImgPrimary),
+          ),
+        ),
+    ];
+    return GridView.count(
+      crossAxisCount: 4,
+      mainAxisSpacing: 8,
+      crossAxisSpacing: 8,
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      children: tiles,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final total = _files.length;
+    return PopScope(
+      canPop: !_busy,
+      child: Scaffold(
+        backgroundColor: kImgBg,
+        appBar: AppBar(
+          title: Text('导入图片 · ${widget.patient.name}'),
+          backgroundColor: Colors.white,
+          foregroundColor: kImgText,
+          elevation: 0,
+        ),
+        body: ListView(
+          padding: const EdgeInsets.only(bottom: 24),
+          children: [
+            _section(
+              '已选 $total 张',
+              total == 0
+                  ? Column(
+                    children: [
+                      const Text('还没有图片', style: TextStyle(color: kImgHint)),
+                      TextButton.icon(
+                        onPressed: _busy ? null : _addMore,
+                        icon: const Icon(Icons.add),
+                        label: const Text('添加图片'),
+                      ),
+                    ],
+                  )
+                  : _previewGrid(),
+            ),
+            if (widget.groups.isNotEmpty)
+              _section(
+                '保存到',
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    ChoiceChip(
+                      key: const ValueKey('group_new'),
+                      label: const Text('新建分组'),
+                      selected: _group == null,
+                      onSelected:
+                          _busy ? null : (_) => setState(() => _group = null),
+                    ),
+                    for (final g in widget.groups)
+                      ChoiceChip(
+                        key: ValueKey('group_${g.id}'),
+                        label: Text(
+                          '${g.description}（${g.images.length}）',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        selected: _group == g.id,
+                        onSelected:
+                            _busy
+                                ? null
+                                : (_) => setState(() {
+                                  _group = g.id;
+                                  _descriptionError = null;
+                                }),
+                      ),
+                  ],
+                ),
+              ),
+            if (_group == null)
+              _section(
+                '说明 *',
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextField(
+                      key: const ValueKey('import_description'),
+                      controller: _description,
+                      enabled: !_busy,
+                      maxLength: 50,
+                      onChanged: (_) {
+                        if (_descriptionError != null) {
+                          setState(() => _descriptionError = null);
+                        }
+                      },
+                      decoration: InputDecoration(
+                        hintText: '如：术前全景片',
+                        errorText: _descriptionError,
+                        filled: true,
+                        fillColor: kImgBg,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(8),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final q in _quickDescriptions)
+                          ActionChip(
+                            label: Text(q),
+                            onPressed:
+                                _busy
+                                    ? null
+                                    : () => setState(() {
+                                      _description.text = q;
+                                      _descriptionError = null;
+                                    }),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 12, 20, 0),
+              child: Text(
+                '图片会压缩到长边 2048 像素；单张不超过 20MB；GIF 仅保留首帧。',
+                style: TextStyle(fontSize: 12, color: kImgHint),
+              ),
+            ),
+          ],
+        ),
+        bottomNavigationBar: SafeArea(
+          child: Container(
+            color: Colors.white,
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_busy) ...[
+                  LinearProgressIndicator(
+                    value: total == 0 ? null : _done / total,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    _done >= total ? '正在保存…' : '正在处理 ${_done + 1}/$total',
+                    style: const TextStyle(fontSize: 12, color: kImgSub),
+                  ),
+                  const SizedBox(height: 6),
+                ],
+                SizedBox(
+                  width: double.infinity,
+                  height: 44,
+                  child: FilledButton(
+                    key: const ValueKey('import_submit'),
+                    onPressed: _busy || total == 0 ? null : _submit,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: kImgPrimary,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    child: Text(_busy ? '导入中…' : '导入 $total 张'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

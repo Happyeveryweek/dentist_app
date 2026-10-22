@@ -45,7 +45,7 @@ class SyncStructureInspector {
   }
 
   Map<String, String> standaloneDefinitions() {
-    final result = {for (final table in registry.replicationOrder) table.name: registry.createTableSql(table, includeDefaults: true)};
+    final result = {for (final table in registry.replicationOrder) table.name: registry.createTableSql(table, includeDefaults: true, replica: false)};
     // Independent mode retains its existing column types, defaults and helper tables.
     for (final name in TableDefinitionsAdapter.getAllSystemTableNames()) {
       result[name] = TableSchemaFactory.getSchema(name, DatabaseType.sqlite).createTableSql;
@@ -76,7 +76,8 @@ class SyncStructureInspector {
         if ((row['type'] as String).toUpperCase() !=
                 column.sqliteType.toUpperCase() ||
             (row['pk'] != 0) != column.primaryKey ||
-            (!column.primaryKey && (row['notnull'] == 0) != column.nullable)) {
+            (!column.primaryKey && (row['notnull'] == 0) !=
+                    (replica ? column.replicaNullable : column.nullable))) {
           issues.add('${table.name}.${column.name} 类型或约束不同');
         }
         // Replica DDL intentionally has no defaults: all fields arrive explicitly.

@@ -64,6 +64,16 @@ void authorizeCommand({
   if (command.actorUserId != actor.id) {
     throw SyncProtocolException('permission_denied', '操作者与认证用户不一致');
   }
+  if (command.commandType == CommandType.aiProviderSettingsSave) {
+    final fields = command.payload.fields;
+    if ((fields['account_user_id'] ?? targetRow?['account_user_id']) !=
+            actor.id ||
+        (fields['database_uuid'] ?? targetRow?['database_uuid']) !=
+            command.databaseUuid ||
+        (targetRow != null && targetRow['account_user_id'] != actor.id)) {
+      throw SyncProtocolException('permission_denied', '只能保存当前主库中本人的 AI 配置');
+    }
+  }
   if (command.commandType == CommandType.userAuthUpgrade) {
     final root = command.payload.rootRef;
     if (root.isEmpty) {
@@ -76,6 +86,7 @@ void authorizeCommand({
     return;
   }
   const adminOnly = {
+    CommandType.syncDeleteMissingIndexes,
     CommandType.initialDataImport,
     CommandType.patientsRefreshPinyin,
     CommandType.invalidRecordsCleanup,

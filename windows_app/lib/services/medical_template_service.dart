@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:convert';
 import 'package:path/path.dart' as path;
 import '../models/medical_template.dart';
+import '../models/template_initialization_result.dart';
 import '../utils/app_paths.dart';
 import '../utils/log_manager.dart';
 import '../utils/datetime_formatter.dart';
@@ -38,7 +39,8 @@ class MedicalTemplateService {
   }
 
   /// 初始化默认模板数据
-  static Future<void> initializeDefaultTemplates() async {
+  static Future<TemplateInitializationResult>
+      initializeDefaultTemplates() async {
     LogManager.w(
         'MedicalTemplateService', 'MedicalTemplateService: 开始初始化默认模板数据');
 
@@ -47,13 +49,18 @@ class MedicalTemplateService {
       await AppPaths.ensureDirectoryExists(AppPaths.dataDirectory);
 
       // 初始化治疗方案模板
-      await _initializeTreatmentTemplates();
+      final treatment = await _initializeTreatmentTemplates();
 
       // 初始化医嘱模板
-      await _initializeNotesTemplates();
+      final notes = await _initializeNotesTemplates();
 
       LogManager.i(
           'MedicalTemplateService', 'MedicalTemplateService: 默认模板数据初始化完成');
+      return TemplateInitializationResult(
+          added: treatment.added + notes.added,
+          skipped: treatment.skipped + notes.skipped,
+          failed: treatment.failed + notes.failed,
+          error: treatment.error ?? notes.error);
     } catch (e) {
       LogManager.e(
           'MedicalTemplateService', 'MedicalTemplateService: 初始化默认模板数据失败',
@@ -63,7 +70,8 @@ class MedicalTemplateService {
   }
 
   /// 初始化默认治疗方案模板
-  static Future<void> _initializeTreatmentTemplates() async {
+  static Future<TemplateInitializationResult>
+      _initializeTreatmentTemplates() async {
     final defaultTemplates = [
       MedicalTemplate(
         id: 'treatment_001',
@@ -116,11 +124,12 @@ class MedicalTemplateService {
       ),
     ];
 
-    await _saveTemplates(MedicalTemplateType.treatment, defaultTemplates);
+    return _supplementDefaults(MedicalTemplateType.treatment, defaultTemplates);
   }
 
   /// 初始化默认医嘱模板
-  static Future<void> _initializeNotesTemplates() async {
+  static Future<TemplateInitializationResult>
+      _initializeNotesTemplates() async {
     final defaultTemplates = [
       MedicalTemplate(
         id: 'notes_001',
@@ -173,7 +182,63 @@ class MedicalTemplateService {
       ),
     ];
 
-    await _saveTemplates(MedicalTemplateType.notes, defaultTemplates);
+    return _supplementDefaults(MedicalTemplateType.notes, defaultTemplates);
+  }
+
+  static Future<TemplateInitializationResult> _supplementDefaults(
+      String type, List<MedicalTemplate> defaults) async {
+    final session = boundReplicaSession;
+    var added = 0;
+    var skipped = 0;
+    if (session != null) {
+      final rows = await session.readRows('clinical_text_templates');
+      for (final template in defaults) {
+        final key = sha256Text('default_template_v1|$type|${template.id}');
+        if (rows.any((row) =>
+            row['legacy_source_key'] == key ||
+            (row['type'] == type && row['title'] == template.title))) {
+          skipped++;
+          continue;
+        }
+        try {
+          await session.saveAggregate(
+              type: CommandType.clinicalTextTemplateSave,
+              fields: {..._databaseFields(template), 'legacy_source_key': key});
+          added++;
+        } catch (_) {
+          return TemplateInitializationResult(
+              added: added,
+              skipped: skipped,
+              failed: defaults.length - added - skipped,
+              error: '部分预设未保存，请检查连接、权限或同步状态后重试');
+        }
+      }
+    } else {
+      // 初始化必须严格读取旧文件，不能把读取失败当成空模板后覆盖。
+      final file = File(_getTemplateFilePath(type));
+      final existing = <MedicalTemplate>[];
+      if (await file.exists()) {
+        final decoded = jsonDecode(await file.readAsString());
+        if (decoded is! List ||
+            decoded.any((row) => row is! Map<String, dynamic>)) {
+          throw const FormatException('已有模板文件格式无效，已停止补充');
+        }
+        existing.addAll(decoded.map(
+            (row) => MedicalTemplate.fromMap(row as Map<String, dynamic>)));
+      }
+      for (final template in defaults) {
+        if (existing.any(
+            (item) => item.id == template.id || item.title == template.title)) {
+          skipped++;
+        } else {
+          existing.add(template);
+          added++;
+        }
+      }
+      if (added > 0) await _saveTemplates(type, existing);
+    }
+    return TemplateInitializationResult(
+        added: added, skipped: skipped, failed: 0);
   }
 
   /// 获取指定类型的所有模板
@@ -229,20 +294,6 @@ class MedicalTemplateService {
   /// 保存指定类型的模板列表
   static Future<void> _saveTemplates(
       String type, List<MedicalTemplate> templates) async {
-    final session = boundReplicaSession;
-    if (session != null) {
-      // This entry is only used by the explicit default-initialization action.
-      // Stable keys prevent retries from overwriting user-edited defaults.
-      final rows = await session.readRows('clinical_text_templates');
-      for (final template in templates) {
-        final key = sha256Text('default_template_v1|$type|${template.id}');
-        if (rows.any((row) => row['legacy_source_key'] == key)) continue;
-        await session.saveAggregate(
-            type: CommandType.clinicalTextTemplateSave,
-            fields: {..._databaseFields(template), 'legacy_source_key': key});
-      }
-      return;
-    }
     try {
       final filePath = _getTemplateFilePath(type);
       final file = File(filePath);

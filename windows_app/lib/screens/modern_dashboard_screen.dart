@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
+import 'dart:typed_data';
+import 'dart:math' as math;
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 // import 'package:animated_text_kit/animated_text_kit.dart'; // 暂时注释掉
 // import 'package:shimmer/shimmer.dart'; // 暂时注释掉
-import 'dart:convert';
-import 'dart:typed_data';
-import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import '../features/dashboard/widgets/hoverable_stat_card.dart';
 import '../features/dashboard/services/dashboard_treatment_formatter.dart';
@@ -27,6 +25,7 @@ import '../utils/permission_utils.dart';
 import '../widgets/success_toast.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
 import 'package:dentist_app_windows/theme/medical_semantic_colors.dart';
+import 'package:dentist_app_windows/utils/refresh_with_sync.dart';
 
 class ModernDashboardScreen extends StatefulWidget {
   const ModernDashboardScreen({Key? key}) : super(key: key);
@@ -52,7 +51,6 @@ class _ModernDashboardScreenState extends State<ModernDashboardScreen>
 
   late AnimationController _animationController;
   late AnimationController _pulseController;
-  late AnimationController _welcomeAmbientController;
   late Animation<double> _slideAnimation;
   late Animation<double> _fadeAnimation;
   late Animation<double> _pulseAnimation;
@@ -73,11 +71,6 @@ class _ModernDashboardScreenState extends State<ModernDashboardScreen>
       vsync: this,
       duration: const Duration(seconds: 2),
     )..repeat(reverse: true);
-
-    _welcomeAmbientController = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 18),
-    )..repeat();
 
     _slideAnimation = Tween<double>(
       begin: 50.0,
@@ -130,7 +123,6 @@ class _ModernDashboardScreenState extends State<ModernDashboardScreen>
     _appointmentProvider.removeListener(_handleAppointmentProviderChanged);
     _animationController.dispose();
     _pulseController.dispose();
-    _welcomeAmbientController.dispose();
     super.dispose();
   }
 
@@ -272,111 +264,169 @@ class _ModernDashboardScreenState extends State<ModernDashboardScreen>
     );
   }
 
+  /// 按当前时间返回问候语。
+  String get _greeting {
+    final hour = DateTime.now().hour;
+    if (hour < 12) return '上午好';
+    if (hour < 18) return '下午好';
+    return '晚上好';
+  }
+
+  List<Widget> _buildTodaySummaryChips() => [
+        _buildTodaySummaryChip(
+          label: '已预约',
+          value: dataTodayScheduledAppointments,
+          color: context.tokens.info,
+        ),
+        _buildTodaySummaryChip(
+          label: '已完成',
+          value: dataTodayCompletedAppointments,
+          color: context.tokens.success,
+        ),
+        _buildTodaySummaryChip(
+          label: '未完成',
+          value: dataTodayUnfinishedAppointments,
+          color: context.tokens.warning,
+        ),
+        _buildTodaySummaryChip(
+          label: '合计',
+          value: _todayAppointmentCount,
+          color: context.tokens.primaryAccent,
+        ),
+      ];
+
   Widget _buildWelcomeCard() {
     return AnimatedBuilder(
       animation: _animationController,
       builder: (context, child) {
         return LayoutBuilder(
           builder: (context, constraints) {
+            final tokens = context.tokens;
             final isCompact = constraints.maxWidth < 980;
+            final showChips = constraints.maxWidth >= 760;
             final bannerHeight =
                 (constraints.maxWidth / 7.2).clamp(140.0, 214.0).toDouble();
-            final horizontalPadding = isCompact ? 28.0 : 40.0;
+            final pending = dataTodayScheduledAppointments;
+            final name = _currentUserName.isEmpty ? '' : '，$_currentUserName';
 
             return Transform.translate(
               offset: Offset(0, _slideAnimation.value),
               child: Opacity(
                 opacity: _fadeAnimation.value,
                 child: Container(
+                  key: const ValueKey('dashboard-welcome-banner'),
                   height: bannerHeight,
+                  padding:
+                      EdgeInsets.symmetric(horizontal: isCompact ? 24 : 32),
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(24),
-                    boxShadow: context.tokens.cardShadow,
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(24),
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        Transform.scale(
-                          scale: 1.08,
-                          child: Image.asset(
-                            'assets/images/home_welcome_banner.png',
-                            fit: BoxFit.cover,
-                            alignment: Alignment.center,
-                          ),
-                        ),
-                        IgnorePointer(
-                          child: AnimatedBuilder(
-                            animation: _welcomeAmbientController,
-                            builder: (context, child) {
-                              return CustomPaint(
-                                painter: _WelcomeBannerAmbientPainter(
-                                  progress: _welcomeAmbientController.value,
-                                  primary: context.tokens.primaryAccent,
-                                  secondary: context.tokens.secondaryAccent,
-                                  panel: context.tokens.cardBackground,
-                                  border: context.tokens.border,
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                        Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: horizontalPadding,
-                            vertical: isCompact ? 22 : 28,
-                          ),
-                          child: Row(
-                            children: [
-                              _buildWelcomeAvatar(
-                                size: isCompact ? 56 : 64,
-                              ),
-                              SizedBox(width: isCompact ? 16 : 20),
-                              Expanded(
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      '你好，$_currentUserName',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: isCompact ? 24 : 28,
-                                        fontWeight: FontWeight.bold,
-                                        color: context.tokens.primaryAccent,
-                                        height: 1.2,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 10),
-                                    Text(
-                                      '欢迎回来工作，祝您今天心情愉快！',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: isCompact ? 14 : 15,
-                                        color: context.colors.onSurfaceVariant,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              IconButton(
-                                icon: Icon(
-                                  Icons.refresh_rounded,
-                                  color: context.tokens.primaryAccent,
-                                  size: 24,
-                                ),
-                                onPressed: _loadData,
-                                tooltip: '刷新数据',
-                              ),
-                            ],
-                          ),
-                        ),
+                    gradient: LinearGradient(
+                      colors: [
+                        Color.alphaBlend(
+                            tokens.primaryAccent.withValues(alpha: 0.07),
+                            tokens.cardBackground),
+                        Color.alphaBlend(
+                            tokens.primaryAccent.withValues(alpha: 0.03),
+                            tokens.cardBackground),
+                        tokens.cardBackground,
                       ],
+                      stops: const [0, 0.6, 1],
                     ),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                        color: tokens.primaryAccent.withValues(alpha: 0.12)),
+                    boxShadow: tokens.cardShadow,
+                  ),
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: CustomPaint(
+                            key: const ValueKey('dashboard-banner-decor'),
+                            painter: DentalBannerDecorPainter(
+                              primary: tokens.primaryAccent,
+                              secondary: tokens.secondaryAccent,
+                            ),
+                          ),
+                        ),
+                      ),
+                      Positioned.fill(
+                          child: Row(
+                        children: [
+                          _buildWelcomeAvatar(size: isCompact ? 56 : 64),
+                          const SizedBox(width: 18),
+                          Expanded(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '$_greeting$name',
+                                  key: const ValueKey('dashboard-greeting'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: isCompact ? 20 : 22,
+                                    fontWeight: FontWeight.bold,
+                                    color: tokens.primaryAccent,
+                                    height: 1.2,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  pending > 0
+                                      ? '今天有 $pending 个预约等待处理，祝您今天心情愉快！'
+                                      : '今天暂无待处理预约，祝您今天心情愉快！',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    color: context.colors.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (showChips) ...[
+                            const SizedBox(width: 16),
+                            Text('今日',
+                                style: TextStyle(
+                                    fontSize: 13, color: tokens.textMuted)),
+                            const SizedBox(width: 8),
+                            Row(
+                              key: const ValueKey('dashboard-today-chips'),
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                for (final chip
+                                    in _buildTodaySummaryChips()) ...[
+                                  const SizedBox(width: 8),
+                                  chip,
+                                ],
+                              ],
+                            ),
+                          ],
+                          const SizedBox(width: 16),
+                          Tooltip(
+                            message: '刷新数据',
+                            child: OutlinedButton(
+                              key: const ValueKey('dashboard-refresh'),
+                              onPressed: () =>
+                                  refreshWithSync(context, _loadData),
+                              style: OutlinedButton.styleFrom(
+                                shape: const CircleBorder(),
+                                padding: const EdgeInsets.all(10),
+                                minimumSize: const Size(40, 40),
+                                side: BorderSide(
+                                    color: tokens.primaryAccent
+                                        .withValues(alpha: 0.25)),
+                                backgroundColor: tokens.cardBackground,
+                              ),
+                              child: Icon(Icons.refresh_rounded,
+                                  size: 20, color: tokens.primaryAccent),
+                            ),
+                          ),
+                        ],
+                      )),
+                    ],
                   ),
                 ),
               ),
@@ -395,10 +445,10 @@ class _ModernDashboardScreenState extends State<ModernDashboardScreen>
       height: size,
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
-        color: context.tokens.cardBackground.withValues(alpha: 0.52),
+        color: context.tokens.cardBackground,
         borderRadius: BorderRadius.circular(size * 0.28),
         border: Border.all(
-          color: context.tokens.border.withValues(alpha: 0.55),
+          color: context.tokens.primaryAccent.withValues(alpha: 0.18),
           width: 1,
         ),
       ),
@@ -407,6 +457,7 @@ class _ModernDashboardScreenState extends State<ModernDashboardScreen>
         child: avatar != null && avatar.isNotEmpty
             ? Image.memory(
                 avatar,
+                key: const ValueKey('dashboard-avatar-image'),
                 fit: BoxFit.cover,
                 alignment: Alignment.center,
                 errorBuilder: (context, error, stackTrace) {
@@ -420,11 +471,17 @@ class _ModernDashboardScreenState extends State<ModernDashboardScreen>
 
   Widget _buildWelcomeAvatarFallback() {
     return Container(
-      color: context.tokens.cardBackground.withValues(alpha: 0.42),
-      child: Icon(
-        DentalIcons.userDoctor,
-        color: context.tokens.primaryAccent,
-        size: 32,
+      key: const ValueKey('dashboard-avatar-fallback'),
+      color: context.tokens.cardBackground,
+      padding: const EdgeInsets.all(6),
+      child: Image.asset(
+        'assets/images/sidebar_tooth_logo.png',
+        fit: BoxFit.contain,
+        errorBuilder: (context, error, stackTrace) => Icon(
+          DentalIcons.tooth,
+          color: context.tokens.primaryAccent,
+          size: 32,
+        ),
       ),
     );
   }
@@ -616,36 +673,6 @@ class _ModernDashboardScreenState extends State<ModernDashboardScreen>
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
                             color: context.colors.onSurface,
-                          ),
-                        ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: Wrap(
-                            alignment: WrapAlignment.end,
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              _buildTodaySummaryChip(
-                                label: '已预约',
-                                value: dataTodayScheduledAppointments,
-                                color: context.tokens.info,
-                              ),
-                              _buildTodaySummaryChip(
-                                label: '已完成',
-                                value: dataTodayCompletedAppointments,
-                                color: context.tokens.success,
-                              ),
-                              _buildTodaySummaryChip(
-                                label: '未完成',
-                                value: dataTodayUnfinishedAppointments,
-                                color: context.tokens.warning,
-                              ),
-                              _buildTodaySummaryChip(
-                                label: '合计',
-                                value: _todayAppointmentCount,
-                                color: context.tokens.primaryAccent,
-                              ),
-                            ],
                           ),
                         ),
                       ],
@@ -1025,23 +1052,8 @@ class _ModernDashboardScreenState extends State<ModernDashboardScreen>
         ? MedicalSemanticColors.femaleGender
         : MedicalSemanticColors.maleGender;
 
-    // 获取显示的电话号码
-    String displayPhone = '未设置';
-    if (patient.phone.isNotEmpty) {
-      try {
-        // 尝试解析JSON格式的电话号码
-        if (patient.phone.startsWith('[')) {
-          final phones = json.decode(patient.phone) as List;
-          if (phones.isNotEmpty) {
-            displayPhone = phones[0].toString();
-          }
-        } else {
-          displayPhone = patient.phone;
-        }
-      } catch (e) {
-        displayPhone = patient.phone;
-      }
-    }
+    final mainPhone = patient.mainPhone;
+    final displayPhone = mainPhone.isEmpty ? '未设置' : mainPhone;
 
     return HoverableListCard(
       onTap: PermissionUtils.hasModulePermission(context, 'patients')
@@ -1196,148 +1208,148 @@ class _ModernDashboardScreenState extends State<ModernDashboardScreen>
   }
 }
 
-class _WelcomeBannerAmbientPainter extends CustomPainter {
-  const _WelcomeBannerAmbientPainter({
-    required this.progress,
+/// 欢迎横幅的静态牙科装饰：线描牙齿、牙刷、牙膏与小气泡，低透明度主题色。
+class DentalBannerDecorPainter extends CustomPainter {
+  const DentalBannerDecorPainter({
     required this.primary,
     required this.secondary,
-    required this.panel,
-    required this.border,
   });
 
-  final double progress;
   final Color primary;
   final Color secondary;
-  final Color panel;
-  final Color border;
 
   @override
   void paint(Canvas canvas, Size size) {
-    _paintSoftOrbits(canvas, size);
-    _paintFloatingDots(canvas, size);
-    _paintClinicalGlyphs(canvas, size);
-  }
-
-  void _paintSoftOrbits(Canvas canvas, Size size) {
-    final phase = progress * math.pi * 2;
-    final pathPaint = Paint()
+    if (size.isEmpty) return;
+    final h = size.height;
+    final stroke = (h * 0.014).clamp(1.2, 2.6).toDouble();
+    Paint line(Color color, double alpha) => Paint()
+      ..color = color.withValues(alpha: alpha)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2
-      ..color = panel.withValues(alpha: 0.34);
-    final glowPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 4.0
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8)
-      ..color = secondary.withValues(alpha: 0.08);
+      ..strokeWidth = stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    Paint fill(Color color, double alpha) =>
+        Paint()..color = color.withValues(alpha: alpha);
 
-    for (var i = 0; i < 2; i++) {
-      final path = Path();
-      final baseY = size.height * (0.44 + i * 0.16);
-      final amplitude = size.height * (0.08 + i * 0.02);
-      path.moveTo(size.width * 0.22, baseY);
-      for (var x = size.width * 0.22; x <= size.width * 0.82; x += 18) {
-        final normalized = x / size.width;
-        final y = baseY +
-            math.sin(normalized * math.pi * 3.4 + phase + i) * amplitude;
-        path.lineTo(x, y);
-      }
-      canvas.drawPath(path, glowPaint);
-      canvas.drawPath(path, pathPaint);
+    // 牙齿（中右侧，略大）
+    _tooth(canvas, Offset(size.width * 0.44, h * 0.52), h * 0.62,
+        line(primary, 0.16), fill(primary, 0.05));
+    // 小牙齿（右下）
+    _tooth(canvas, Offset(size.width * 0.62, h * 0.78), h * 0.26,
+        line(secondary, 0.14), fill(secondary, 0.04));
+    // 牙刷
+    _toothbrush(canvas, Offset(size.width * 0.535, h * 0.5), h * 0.7,
+        line(primary, 0.15), fill(primary, 0.06));
+    // 牙膏
+    _toothpaste(canvas, Offset(size.width * 0.36, h * 0.74), h * 0.42,
+        line(secondary, 0.15), fill(secondary, 0.06));
+    // 气泡与闪光
+    for (final b in const [
+      [0.40, 0.18, 0.045],
+      [0.50, 0.14, 0.03],
+      [0.58, 0.26, 0.05],
+      [0.66, 0.16, 0.028],
+      [0.33, 0.30, 0.025],
+    ]) {
+      canvas.drawCircle(
+          Offset(size.width * b[0], h * b[1]), h * b[2], line(primary, 0.12));
     }
+    _sparkle(canvas, Offset(size.width * 0.495, h * 0.22), h * 0.07,
+        fill(secondary, 0.18));
+    _sparkle(canvas, Offset(size.width * 0.70, h * 0.62), h * 0.05,
+        fill(primary, 0.14));
+    _sparkle(canvas, Offset(size.width * 0.31, h * 0.56), h * 0.045,
+        fill(primary, 0.12));
   }
 
-  void _paintFloatingDots(Canvas canvas, Size size) {
-    final dotPaint = Paint();
-    final glowPaint = Paint()
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10);
-    final points = <Offset>[
-      Offset(size.width * 0.39, size.height * 0.37),
-      Offset(size.width * 0.51, size.height * 0.62),
-      Offset(size.width * 0.63, size.height * 0.31),
-      Offset(size.width * 0.73, size.height * 0.55),
-    ];
+  void _tooth(Canvas canvas, Offset c, double s, Paint stroke, Paint fill) {
+    final w = s * 0.86;
+    final top = c.dy - s / 2;
+    final l = c.dx - w / 2;
+    final path = Path()
+      ..moveTo(c.dx, top + s * 0.12)
+      ..cubicTo(c.dx - w * 0.18, top, l, top, l, top + s * 0.28)
+      ..cubicTo(l, top + s * 0.5, l + w * 0.12, top + s * 0.58, l + w * 0.17,
+          top + s * 0.98)
+      ..cubicTo(l + w * 0.22, top + s * 1.04, l + w * 0.34, top + s * 1.0,
+          l + w * 0.38, top + s * 0.72)
+      ..quadraticBezierTo(c.dx, top + s * 0.6, l + w * 0.62, top + s * 0.72)
+      ..cubicTo(l + w * 0.66, top + s * 1.0, l + w * 0.78, top + s * 1.04,
+          l + w * 0.83, top + s * 0.98)
+      ..cubicTo(l + w * 0.88, top + s * 0.58, l + w, top + s * 0.5, l + w,
+          top + s * 0.28)
+      ..cubicTo(l + w, top, c.dx + w * 0.18, top, c.dx, top + s * 0.12)
+      ..close();
+    canvas.drawPath(path, fill);
+    canvas.drawPath(path, stroke);
+    canvas.drawArc(
+        Rect.fromCenter(
+            center: Offset(l + w * 0.32, top + s * 0.3),
+            width: w * 0.24,
+            height: s * 0.2),
+        math.pi * 1.05,
+        math.pi * 0.5,
+        false,
+        stroke);
+  }
 
-    for (var i = 0; i < points.length; i++) {
-      final pulse = (math.sin(progress * math.pi * 2 + i * 1.3) + 1) / 2;
-      final drift = math.sin(progress * math.pi * 2 + i) * size.height * 0.018;
-      final center = points[i].translate(0, drift);
-      final color = i.isEven ? primary : secondary;
-      glowPaint.color = color.withValues(alpha: 0.10 + pulse * 0.06);
-      dotPaint.color = panel.withValues(alpha: 0.58 + pulse * 0.18);
-      canvas.drawCircle(center, 11 + pulse * 5, glowPaint);
-      canvas.drawCircle(center, 3.2 + pulse * 1.5, dotPaint);
+  void _toothbrush(
+      Canvas canvas, Offset c, double len, Paint stroke, Paint fill) {
+    canvas.save();
+    canvas.translate(c.dx, c.dy);
+    canvas.rotate(-math.pi / 5);
+    final handle = RRect.fromRectAndRadius(
+        Rect.fromLTWH(-len / 2, -len * 0.035, len * 0.72, len * 0.07),
+        Radius.circular(len * 0.035));
+    canvas.drawRRect(handle, fill);
+    canvas.drawRRect(handle, stroke);
+    final head = RRect.fromRectAndRadius(
+        Rect.fromLTWH(len * 0.24, -len * 0.04, len * 0.26, len * 0.08),
+        Radius.circular(len * 0.03));
+    canvas.drawRRect(head, stroke);
+    for (var i = 0; i < 6; i++) {
+      final x = len * 0.27 + i * len * 0.04;
+      canvas.drawLine(Offset(x, -len * 0.04), Offset(x, -len * 0.13), stroke);
     }
+    canvas.restore();
   }
 
-  void _paintClinicalGlyphs(Canvas canvas, Size size) {
-    final phase = progress * math.pi * 2;
-    _drawIconBubble(
-      canvas,
-      size,
-      icon: Icons.monitor_heart_outlined,
-      center: Offset(
-        size.width * 0.58,
-        size.height * (0.36 + math.sin(phase) * 0.018),
-      ),
-      radius: size.height * 0.18,
-      color: primary,
-    );
-    _drawIconBubble(
-      canvas,
-      size,
-      icon: Icons.health_and_safety_outlined,
-      center: Offset(
-        size.width * 0.70,
-        size.height * (0.58 + math.cos(phase * 0.85) * 0.018),
-      ),
-      radius: size.height * 0.15,
-      color: secondary,
-    );
+  void _toothpaste(
+      Canvas canvas, Offset c, double len, Paint stroke, Paint fill) {
+    canvas.save();
+    canvas.translate(c.dx, c.dy);
+    canvas.rotate(math.pi / 12);
+    final w = len * 0.34;
+    final body = Path()
+      ..moveTo(-len / 2, -w / 2)
+      ..lineTo(len * 0.3, -w * 0.32)
+      ..lineTo(len * 0.3, w * 0.32)
+      ..lineTo(-len / 2, w / 2)
+      ..close();
+    canvas.drawPath(body, fill);
+    canvas.drawPath(body, stroke);
+    canvas.drawLine(
+        Offset(-len * 0.44, -w / 2), Offset(-len * 0.44, w / 2), stroke);
+    final cap = RRect.fromRectAndRadius(
+        Rect.fromLTWH(len * 0.3, -w * 0.22, len * 0.16, w * 0.44),
+        Radius.circular(w * 0.08));
+    canvas.drawRRect(cap, stroke);
+    canvas.restore();
   }
 
-  void _drawIconBubble(
-    Canvas canvas,
-    Size size, {
-    required IconData icon,
-    required Offset center,
-    required double radius,
-    required Color color,
-  }) {
-    final bubblePaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.1
-      ..color = panel.withValues(alpha: 0.24);
-    final fillPaint = Paint()
-      ..style = PaintingStyle.fill
-      ..color = panel.withValues(alpha: 0.07);
-
-    canvas.drawCircle(center, radius, fillPaint);
-    canvas.drawCircle(center, radius, bubblePaint);
-
-    final textPainter = TextPainter(
-      text: TextSpan(
-        text: String.fromCharCode(icon.codePoint),
-        style: TextStyle(
-          fontFamily: icon.fontFamily,
-          package: icon.fontPackage,
-          fontSize: radius * 0.9,
-          color: color.withValues(alpha: 0.18),
-        ),
-      ),
-      textDirection: ui.TextDirection.ltr,
-    )..layout();
-    textPainter.paint(
-      canvas,
-      center - Offset(textPainter.width / 2, textPainter.height / 2),
-    );
+  void _sparkle(Canvas canvas, Offset c, double r, Paint fill) {
+    final path = Path()
+      ..moveTo(c.dx, c.dy - r)
+      ..quadraticBezierTo(c.dx, c.dy, c.dx + r, c.dy)
+      ..quadraticBezierTo(c.dx, c.dy, c.dx, c.dy + r)
+      ..quadraticBezierTo(c.dx, c.dy, c.dx - r, c.dy)
+      ..quadraticBezierTo(c.dx, c.dy, c.dx, c.dy - r)
+      ..close();
+    canvas.drawPath(path, fill);
   }
 
   @override
-  bool shouldRepaint(covariant _WelcomeBannerAmbientPainter oldDelegate) {
-    return oldDelegate.progress != progress ||
-        oldDelegate.primary != primary ||
-        oldDelegate.secondary != secondary ||
-        oldDelegate.panel != panel ||
-        oldDelegate.border != border;
-  }
+  bool shouldRepaint(DentalBannerDecorPainter oldDelegate) =>
+      oldDelegate.primary != primary || oldDelegate.secondary != secondary;
 }

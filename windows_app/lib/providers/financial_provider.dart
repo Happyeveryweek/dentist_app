@@ -273,7 +273,11 @@ class FinancialProvider extends ChangeNotifier with ReplicaProviderMixin {
       String? dataSourceMode,
       PatientProvider? patientProvider,
       UserProvider? userProvider}) async {
-    if (protocolSession != null) { if (userProvider != null) _userProvider = userProvider; if (patientProvider != null) _patientProvider = patientProvider; return; }
+    if (replicaInitializationPending || protocolSession != null) {
+      if (userProvider != null) _userProvider = userProvider;
+      if (patientProvider != null) _patientProvider = patientProvider;
+      return;
+    }
     try {
       LogManager.w(
           'FinancialProvider', 'FinancialProvider开始从DatabaseProvider初始化...');
@@ -598,8 +602,7 @@ class FinancialProvider extends ChangeNotifier with ReplicaProviderMixin {
       // 使用数据源模式（统一接口）
       final success = await _currentDataSource.deleteFinancialItem(id);
       if (success) {
-        // 处理数据变更后的缓存清理和同步（财务项目不清理缓存，只标记刷新）
-        _handleAfterDataChange(clearCache: false);
+        _handleAfterDataChange();
 
         // 同步删除到MySQL
         _syncDeleteFinancialItemToMySQL(id);
@@ -615,44 +618,15 @@ class FinancialProvider extends ChangeNotifier with ReplicaProviderMixin {
     required int itemId,
     required int recordId,
   }) async {
+    if (!initialized) throw Exception('数据库未初始化');
     final session = protocolSession;
-    if (session != null) {
-      final result = await ReplicaFinancialDataSource(session)
-          .deleteItemAndCleanup(itemId, recordId);
-      _handleAfterDataChange();
-      return result;
-    }
-    if (!initialized) {
-      throw Exception('数据库未初始化');
-    }
-
-    try {
-      final deleteItemSuccess = await _currentDataSource.deleteFinancialItem(
-        itemId,
-      );
-      if (!deleteItemSuccess) {
-        return false;
-      }
-
-      final remainingItems =
-          await _currentDataSource.getFinancialItemsByRecordId(recordId);
-      if (remainingItems.isEmpty) {
-        final deleteRecordSuccess =
-            await _currentDataSource.deleteFinancialRecord(recordId);
-        if (!deleteRecordSuccess) {
-          return false;
-        }
-
-        _syncDeleteFinancialRecordToMySQL(recordId);
-      }
-
-      _handleAfterDataChange(clearCache: false);
-      _syncDeleteFinancialItemToMySQL(itemId);
-      return true;
-    } catch (e) {
-      LogManager.e('FinancialProvider', '删除财务项目并清理空记录时出错', error: e);
-      return false;
-    }
+    final actualItemId = session == null
+        ? itemId
+        : await session.resolveRowId('financial_items', itemId);
+    final items =
+        await _currentDataSource.getFinancialItemsByRecordId(recordId);
+    if (!items.any((item) => item.id == actualItemId)) return false;
+    return deleteFinancialItem(actualItemId);
   }
 
   // 获取财务统计信息

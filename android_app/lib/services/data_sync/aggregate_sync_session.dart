@@ -1,5 +1,23 @@
 part of 'patient_sync_session.dart';
 
+class SavedOperationCapture {
+  String? operationId;
+  String? status;
+  String? errorCode;
+  String table = '';
+  int? localId;
+  int localApplied = 0;
+
+  void copyFrom(SavedOperationCapture other) {
+    operationId = other.operationId;
+    status = other.status;
+    errorCode = other.errorCode;
+    table = other.table;
+    localId = other.localId;
+    localApplied = other.localApplied;
+  }
+}
+
 /// A form owns this immutable view even if an automatic pull refreshes the cache.
 class AggregateEditSnapshot {
   AggregateEditSnapshot._(
@@ -94,6 +112,66 @@ extension AggregateSyncSession on PatientSyncSession {
 
   Future<int> resolveRowId(String table, int id) => _resolveId(table, id);
 
+  Future<SavedOperationCapture?> findSavedOperation(String operationId) async {
+    final rows = await cache.query(
+      'app_local_outbox',
+      where: 'operation_id = ?',
+      whereArgs: [operationId],
+    );
+    if (rows.isEmpty) return null;
+    final row = rows.single;
+    final raw = jsonDecode('${row['payload_json']}');
+    if (raw is! Map) {
+      throw SyncProtocolException('protocol_error', '原操作载荷无效');
+    }
+    final payload = raw['payload'];
+    if (payload is! Map || payload['root_ref'] is! String) {
+      throw SyncProtocolException('protocol_error', '原操作缺少记录引用');
+    }
+    final ref = RowRef.parse(payload['root_ref'] as String);
+    final applied = row['local_applied'];
+    return SavedOperationCapture()
+      ..operationId = operationId
+      ..status = row['status']?.toString()
+      ..errorCode = row['error_code']?.toString()
+      ..table = ref.table
+      ..localId = ref.id
+      ..localApplied = applied is int ? applied : 0;
+  }
+
+  /// 只释放尚未在本地落业务行、且已被明确拒绝的原操作，供同一操作号重试。
+  Future<bool> releaseRejectedUnapplied(String operationId) {
+    validateHexId(operationId, 'operation_id');
+    return cache.transaction((txn) async {
+      final rows = await txn.query(
+        'app_local_outbox',
+        where: 'operation_id = ?',
+        whereArgs: [operationId],
+      );
+      if (rows.length != 1) return false;
+      final row = rows.single;
+      if (row['status'] != 'rejected' || row['local_applied'] != 0) {
+        return false;
+      }
+      await txn.delete(
+        'app_local_outbox',
+        where: 'operation_id = ?',
+        whereArgs: [operationId],
+      );
+      await txn.delete(
+        'app_local_dependencies',
+        where: 'operation_id = ?',
+        whereArgs: [operationId],
+      );
+      await txn.delete(
+        'app_local_edit_contexts',
+        where: 'context_id = ?',
+        whereArgs: [operationId],
+      );
+      return true;
+    });
+  }
+
   Future<int> saveAggregate({
     required CommandType type,
     int? id,
@@ -102,9 +180,23 @@ extension AggregateSyncSession on PatientSyncSession {
     MutationKind? mutation,
     int? expectedRevision,
     List<String>? expectedMembers,
+    String? operationId,
+    SavedOperationCapture? capture,
   }) {
     return SyncRuntime.instance.enqueue(() async {
       _requireWritable();
+      if (operationId != null) {
+        validateHexId(operationId, 'operation_id');
+        final existing = await findSavedOperation(operationId);
+        if (existing != null) {
+          capture?.copyFrom(existing);
+          final localId = existing.localId;
+          if (localId == null) {
+            throw SyncProtocolException('uncertain', '原操作已存在，但还不能定位业务记录，结果待核实');
+          }
+          return _resolveId(existing.table, localId);
+        }
+      }
       final kind =
           mutation ?? (id == null ? MutationKind.create : MutationKind.update);
       if (kind != MutationKind.create && id == null) {
@@ -131,6 +223,17 @@ extension AggregateSyncSession on PatientSyncSession {
       }
       late final SyncCommand command;
       late final int localId;
+      void note(String status, {String? errorCode}) {
+        final target = capture;
+        if (target == null) return;
+        target
+          ..operationId = command.operationId
+          ..status = status
+          ..errorCode = errorCode
+          ..table = table
+          ..localId = localId;
+      }
+
       await cache.transaction((txn) async {
         await txn.execute('PRAGMA defer_foreign_keys = ON');
         localId = resolved ?? await _allocateNamed(txn, table);
@@ -139,6 +242,19 @@ extension AggregateSyncSession on PatientSyncSession {
         final dependencies = <String>{};
         final blobs = <String>{};
         Future<void> expect(String ref, int? captured) async {
+          final target = RowRef.parse(ref);
+          final missing = await txn.query(
+            'app_local_row_state',
+            where: 'table_name = ? AND record_id = ? AND is_deleted = ?',
+            whereArgs: [target.table, target.id, localMissingRowState],
+            limit: 1,
+          );
+          if (missing.isNotEmpty) {
+            throw SyncProtocolException(
+              'missing_business_row',
+              '该记录在主库缺失，请先到设置处理：${target.table} ID ${target.id}',
+            );
+          }
           final previous = await _openDependencies(txn, ref);
           final parsed = RowRef.parse(ref);
           final editKey = edit?.key(parsed.table, parsed.id);
@@ -313,7 +429,8 @@ extension AggregateSyncSession on PatientSyncSession {
         final members = <String>[...?expectedMembers];
         if (expectedMembers == null &&
             (kind == MutationKind.delete ||
-                type == CommandType.financialDeleteItemAndCleanup)) {
+                type == CommandType.financialDeleteItemAndCleanup ||
+                type == CommandType.purchaseDeleteItemAndCleanup)) {
           for (final candidate in registry.tables) {
             for (final column in candidate.columns) {
               if (column.references != '$table.id') continue;
@@ -335,7 +452,7 @@ extension AggregateSyncSession on PatientSyncSession {
           protocolVersion: protocolVersion,
           databaseUuid: databaseUuid,
           deviceId: deviceId,
-          operationId: newSyncHexId(),
+          operationId: operationId ?? newSyncHexId(),
           actorUserId: actorUserId,
           commandType: type,
           payload: SyncPayload(
@@ -365,6 +482,7 @@ extension AggregateSyncSession on PatientSyncSession {
         if (stageOffline) await _applyLocalCommand(txn, command);
       });
       if (stageOffline) {
+        note('pending');
         _notifyStateChanged();
         return localId;
       }
@@ -372,9 +490,11 @@ extension AggregateSyncSession on PatientSyncSession {
         final receipt = await executor.execute(command);
         await _acknowledge(command.operationId, receipt);
       } on SyncProtocolException catch (error) {
-        if (error.code == 'version_conflict' ||
-            error.code == 'permission_denied') {
-          blockedMessage = '业务数据或权限已变更，输入已保留，已暂停同步';
+        final blocked =
+            error.code == 'version_conflict' ||
+            error.code == 'permission_denied';
+        note(blocked ? 'blocked' : 'rejected', errorCode: error.code);
+        if (blocked) {
           final tasks = await cache.query(
             'app_local_outbox',
             where: 'operation_id = ?',
@@ -393,6 +513,7 @@ extension AggregateSyncSession on PatientSyncSession {
       } catch (error) {
         if (!isSyncConnectionFailure(error)) rethrow;
         if (type.onlineOnly) {
+          note('uncertain');
           markOffline('连接已中断，在线操作结果待确认；恢复后将核对原操作回执');
           throw SyncProtocolException(
             'online_required',
@@ -405,9 +526,11 @@ extension AggregateSyncSession on PatientSyncSession {
           patientId: localId,
           rootTable: table,
         );
+        note('pending');
         markOffline('已回退到本地 SQLite，尽量暂停录入；本次操作已持久保存');
         return localId;
       }
+      note('acknowledged');
       await _convergeAfterCommit();
       _notifyStateChanged();
       return _resolveId(table, localId);

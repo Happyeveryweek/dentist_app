@@ -1,69 +1,6 @@
 part of 'patient_sync_session.dart';
 
 extension SyncMaintenanceSession on PatientSyncSession {
-  Future<void> importLegacyTemplates(
-          String operationId, List<Map<String, Object?>> rows) =>
-      SyncRuntime.instance.enqueue(() async {
-        _requireWritable();
-        validateHexId(operationId, 'operation_id');
-        if (offline || await _queueBusy()) {
-          throw SyncProtocolException('online_required', '导入要求在线且没有待处理任务');
-        }
-        final existing = await cache.query('app_local_outbox',
-            where: 'operation_id = ?', whereArgs: [operationId]);
-        late SyncCommand command;
-        if (existing.isNotEmpty) {
-          command = _restoreCommand(existing.single);
-          final previousRows =
-              command.payload.children['clinical_text_templates'] ?? [];
-          if (command.commandType != CommandType.initialDataImport ||
-              jsonEncode(previousRows.map((c) => c.fields).toList()) !=
-                  jsonEncode(rows)) {
-            throw SyncProtocolException('business_constraint', '导入批次内容已经变化');
-          }
-          if (existing.single['status'] == 'cancelled') {
-            throw SyncProtocolException('not_ready', '原导入已取消，请重新预览');
-          }
-        } else {
-          await cache.transaction((txn) async {
-            final root = await _allocateNamed(txn, 'clinical_text_templates');
-            final children = <ChildMutation>[];
-            for (final row in rows) {
-              final id = await _allocateNamed(txn, 'clinical_text_templates');
-              children.add(ChildMutation(
-                  ref: _ref('clinical_text_templates', id),
-                  mutationKind: MutationKind.create,
-                  fields: row));
-            }
-            command = SyncCommand(
-                protocolVersion: protocolVersion,
-                databaseUuid: databaseUuid,
-                deviceId: deviceId,
-                operationId: operationId,
-                actorUserId: actorUserId,
-                commandType: CommandType.initialDataImport,
-                payload: SyncPayload(
-                    schemaVersion: schemaVersion,
-                    rootRef: _ref('clinical_text_templates', root),
-                    mutationKind: MutationKind.create,
-                    fields: const {},
-                    children: {'clinical_text_templates': children},
-                    expectedRows: const {},
-                    expectedMembers: const [],
-                    blobRefs: const [],
-                    dependencies: const []));
-            await _persistCommand(txn, command, 'sending', 0);
-          });
-        }
-        final receipt = await executor.execute(command);
-        if (receipt.outcome != 'committed') {
-          throw SyncProtocolException('not_ready', '原导入已取消，请重新预览');
-        }
-        await _acknowledge(command.operationId, receipt);
-        await _convergeAfterCommit();
-        _notifyStateChanged();
-      });
-
   Future<List<Map<String, Object?>>> repairScope(
       {List<String> selectedRejected = const []}) async {
     for (final id in selectedRejected) {

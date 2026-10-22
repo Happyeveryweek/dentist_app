@@ -1,4 +1,5 @@
 import '../services/data_sync/replica_provider_mixin.dart';
+import '../services/data_sync/replica_data_sources.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:sqflite/sqflite.dart';
@@ -315,7 +316,11 @@ class AppointmentProvider extends ChangeNotifier with ReplicaProviderMixin {
     PatientProvider? patientProvider,
     UserProvider? userProvider,
   }) async {
-    if (protocolSession != null) { if (userProvider != null) _userProvider = userProvider; if (patientProvider != null) _patientProvider = patientProvider; return; }
+    if (replicaInitializationPending || protocolSession != null) {
+      if (userProvider != null) _userProvider = userProvider;
+      if (patientProvider != null) _patientProvider = patientProvider;
+      return;
+    }
     try {
       LogManager.w('AppointmentProvider',
           '🔧 AppointmentProvider.initializeFromDatabase 开始初始化');

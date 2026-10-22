@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
 import 'dart:convert';
 import 'package:dentist_app/features/appointments/services/latest_patient_teeth.dart';
+import 'package:dentist_app/features/appointments/widgets/appointment_teeth_crosses.dart';
 import 'package:dentist_app/theme/app_theme.dart';
 
 class TreatmentInfoDisplay extends StatelessWidget {
@@ -65,17 +66,7 @@ class TreatmentInfoDisplay extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 8),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (var index = 0; index < teeth.length; index++) ...[
-                    if (index > 0) const SizedBox(width: 8),
-                    Expanded(
-                      child: _buildTeethDataRow(teeth[index], index + 1),
-                    ),
-                  ],
-                ],
-              ),
+              AppointmentTeethCrosses(teethData: teeth),
             ],
           ),
         ),
@@ -127,154 +118,4 @@ class TreatmentInfoDisplay extends StatelessWidget {
     } catch (_) {}
     return null;
   }
-
-  Widget _buildTeethDataRow(Map<String, dynamic> teethData, int groupNumber) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Text(
-          '牙位 $groupNumber',
-          style: const TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.bold,
-            color: Colors.blue,
-          ),
-        ),
-        const SizedBox(height: 8),
-        _buildTeethCrossWidget(teethData),
-      ],
-    );
-  }
-
-  Widget _buildTeethCrossWidget(Map<String, dynamic> teethData) {
-    return Container(
-      height: 100,
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.blue.withValues(alpha: 0.3)),
-      ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final width = constraints.maxWidth;
-          final height = constraints.maxHeight;
-          final centerX = width / 2;
-          final centerY = height / 2;
-
-          return CustomPaint(
-            painter: _TeethCrossPainter(),
-            child: Stack(
-              children: [
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  width: centerX - 2,
-                  height: centerY - 2,
-                  child: Container(
-                    alignment: Alignment.bottomRight,
-                    padding: const EdgeInsets.only(right: 2, bottom: 1),
-                    child: Text(
-                      teethData['topLeft']?.toString() ?? '',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: AppTheme.primaryText,
-                      ),
-                      textAlign: TextAlign.right,
-                    ),
-                  ),
-                ),
-                Positioned(
-                  top: 0,
-                  right: 0,
-                  width: centerX - 2,
-                  height: centerY - 2,
-                  child: Container(
-                    alignment: Alignment.bottomLeft,
-                    padding: const EdgeInsets.only(left: 2, bottom: 1),
-                    child: Text(
-                      teethData['topRight']?.toString() ?? '',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: AppTheme.primaryText,
-                      ),
-                      textAlign: TextAlign.left,
-                    ),
-                  ),
-                ),
-                Positioned(
-                  bottom: 0,
-                  left: 0,
-                  width: centerX - 2,
-                  height: centerY - 2,
-                  child: Container(
-                    alignment: Alignment.topRight,
-                    padding: const EdgeInsets.only(right: 2, top: 1),
-                    child: Text(
-                      teethData['bottomLeft']?.toString() ?? '',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: AppTheme.primaryText,
-                      ),
-                      textAlign: TextAlign.right,
-                    ),
-                  ),
-                ),
-                Positioned(
-                  bottom: 0,
-                  right: 0,
-                  width: centerX - 2,
-                  height: centerY - 2,
-                  child: Container(
-                    alignment: Alignment.topLeft,
-                    padding: const EdgeInsets.only(left: 2, top: 1),
-                    child: Text(
-                      teethData['bottomRight']?.toString() ?? '',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: AppTheme.primaryText,
-                      ),
-                      textAlign: TextAlign.left,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _TeethCrossPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint =
-        Paint()
-          ..color = Colors.blue.shade600
-          ..strokeWidth = 2.0;
-
-    final centerX = size.width / 2;
-    final centerY = size.height / 2;
-
-    canvas.drawLine(Offset(0, centerY), Offset(size.width, centerY), paint);
-
-    // 与添加预约的十字一致：竖线长度为宽度的一半，不拉满格子高度。
-    final verticalLineLength = size.width / 2;
-    final verticalStartY = centerY - verticalLineLength / 2;
-    final verticalEndY = centerY + verticalLineLength / 2;
-    canvas.drawLine(
-      Offset(centerX, verticalStartY),
-      Offset(centerX, verticalEndY),
-      paint,
-    );
-  }
-
-  @override
-  bool shouldRepaint(CustomPainter oldDelegate) => false;
 }

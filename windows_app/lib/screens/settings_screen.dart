@@ -6,32 +6,27 @@ import 'package:file_picker/file_picker.dart';
 import '../providers/settings_provider.dart';
 import '../providers/database_provider.dart';
 import '../screens/data_source_screen.dart'; // 数据源配置页面
-import '../widgets/dental_icons.dart';
 import '../config/app_defaults.dart';
 import '../services/data_sync/database_targets.dart';
 import '../services/data_sync/structure_result_page.dart';
-import '../services/data_sync/target_restore_panel.dart';
 import '../services/data_sync/sync_maintenance_page.dart';
 import '../services/data_sync/sync_runtime.dart';
 import '../services/data_sync/patient_sync_session.dart';
 
-import '../features/settings/widgets/settings_header_card.dart';
-import '../features/settings/widgets/settings_section_header.dart';
-import '../features/settings/widgets/setting_item.dart';
-import '../features/settings/widgets/backup_info_display.dart';
-import '../features/settings/widgets/auto_backup_settings.dart';
+import '../features/settings/widgets/backup_settings_panel.dart';
+import '../features/settings/widgets/backup_summary_card.dart';
+import '../features/settings/widgets/about_summary_card.dart';
+import '../features/settings/widgets/settings_status_chips.dart';
+import '../features/settings/widgets/data_settings_widgets.dart';
 import '../features/settings/widgets/data_source_selection_dialog.dart';
 import '../features/settings/widgets/edit_app_name_dialog.dart';
 import '../features/settings/widgets/theme_section.dart';
-import '../features/settings/widgets/about_section.dart';
-import '../features/settings/widgets/backup_path_inputs.dart';
 import '../features/settings/widgets/reset_app_data_dialog.dart';
 import '../features/settings/helpers/data_storage_location_helper.dart';
 import '../features/settings/services/backup_restore_service.dart';
 import '../features/settings/services/database_structure_check_service.dart';
 import '../features/settings/services/app_reset_service.dart';
 import '../features/settings/widgets/backup_log_dialog.dart';
-import '../features/settings/widgets/patient_sync_log_dialog.dart';
 import '../features/settings/widgets/structure_log_dialog.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
 
@@ -46,7 +41,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _isBackingUp = false;
   bool _isCheckingStructure = false;
 
-  final GlobalKey _backupAnchor = GlobalKey();
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final TextEditingController _backupPathController = TextEditingController();
   final TextEditingController _backupPath2Controller = TextEditingController();
 
@@ -71,7 +66,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final dbProvider = Provider.of<DatabaseProvider>(context, listen: false);
     final settingsProvider =
         Provider.of<SettingsProvider>(context, listen: false);
-    _backupRestoreService = BackupRestoreService(dbProvider: dbProvider, settingsProvider: settingsProvider);
+    _backupRestoreService = BackupRestoreService(
+        dbProvider: dbProvider, settingsProvider: settingsProvider);
     _databaseStructureCheckService = DatabaseStructureCheckService();
     _appResetService = AppResetService(
       dbProvider: dbProvider,
@@ -146,8 +142,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     });
 
     try {
-      final path1 = _backupPathController.text;
-      final path2 = _backupPath2Controller.text;
+      final settings = context.read<SettingsProvider>();
+      final path1 = settings.backupPath;
+      final path2 = settings.backupPath2;
 
       // 如果两个路径都为空，提示用户至少设置一个
       if (path1.isEmpty && path2.isEmpty) {
@@ -177,8 +174,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (result.success) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('${result.errorMessage == null ? '备份成功' : '部分成功'}：${result.successPaths.join(", ")}\n${result.errorMessage ?? ''}'),
-            backgroundColor: result.errorMessage == null ? context.tokens.success : context.tokens.warning,
+            content: Text(
+                '${result.errorMessage == null ? '备份成功' : '部分成功'}：${result.successPaths.join(", ")}\n${result.errorMessage ?? ''}'),
+            backgroundColor: result.errorMessage == null
+                ? context.tokens.success
+                : context.tokens.warning,
             duration: const Duration(seconds: 4),
           ),
         );
@@ -214,8 +214,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         builder: (_) => DataSourceScreen(onOpenBackup: () {
           Navigator.of(context).pop();
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            final anchor = _backupAnchor.currentContext;
-            if (anchor != null) Scrollable.ensureVisible(anchor, duration: const Duration(milliseconds: 250));
+            if (mounted) _openBackupDetails();
           });
         }),
       ),
@@ -227,6 +226,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final tokens = context.tokens;
 
     return Scaffold(
+      key: _scaffoldKey,
       backgroundColor: tokens.pageBackground,
       appBar: AppBar(
         title: Row(
@@ -251,311 +251,303 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 fontSize: 20,
               ),
             ),
+            const SizedBox(width: 16),
+            const Expanded(
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: SettingsStatusChips(),
+              ),
+            ),
           ],
         ),
         backgroundColor: tokens.cardBackground,
         foregroundColor: context.colors.onSurface,
         elevation: 0,
       ),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          // Responsive layout: 2 columns for screens wider than 900px
-          if (constraints.maxWidth >= 900) {
-            return _buildTwoColumnLayout();
-          } else {
-            return _buildSingleColumnLayout();
-          }
-        },
-      ),
-    );
-  }
-
-  // 构建单列布局
-  Widget _buildSingleColumnLayout() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        children: [
-          const SettingsHeaderCard(),
-          const SizedBox(height: 16),
-          const ThemeSection(),
-          _buildDataManagementSection(),
-          AboutSection(
-            onEditAppName: () async {
-              final result = await EditAppNameDialog.show(context);
-              if (result != null && result.isNotEmpty) {
-                if (!mounted) return;
-                final settingsProvider =
-                    Provider.of<SettingsProvider>(context, listen: false);
-                await settingsProvider.setAppName(result);
-                if (!mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('应用名称已更新为：$result'),
-                    backgroundColor: context.tokens.success,
-                  ),
-                );
-              }
-            },
-            onOpenDataStorageLocation: () {
-              final settingsProvider =
-                  Provider.of<SettingsProvider>(context, listen: false);
-              DataStorageLocationHelper.openDataStorageLocation(
-                  context, settingsProvider);
-            },
-            onResetAppData: _resetAppData,
-            getDataStorageLocation: (settingsProvider) =>
-                DataStorageLocationHelper.getDataStorageLocation(
-                    settingsProvider),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // 构建双列布局
-  Widget _buildTwoColumnLayout() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        children: [
-          const SettingsHeaderCard(),
-          const SizedBox(height: 24),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Left Column: Theme & About
-              Expanded(
-                flex: 4,
-                child: Column(
-                  children: [
-                    const ThemeSection(),
-                    // No extra spacing needed as ThemeSection has bottom margin
-                    AboutSection(
-                      onEditAppName: () async {
-                        final result = await EditAppNameDialog.show(context);
-                        if (result != null && result.isNotEmpty) {
-                          if (!mounted) return;
-                          final settingsProvider =
-                              Provider.of<SettingsProvider>(context,
-                                  listen: false);
-                          await settingsProvider.setAppName(result);
-                          if (!mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text('应用名称已更新为：$result'),
-                              backgroundColor: context.tokens.success,
-                            ),
-                          );
-                        }
-                      },
-                      onOpenDataStorageLocation: () {
-                        final settingsProvider = Provider.of<SettingsProvider>(
-                            context,
-                            listen: false);
-                        DataStorageLocationHelper.openDataStorageLocation(
-                            context, settingsProvider);
-                      },
-                      onResetAppData: _resetAppData,
-                      getDataStorageLocation: (settingsProvider) =>
-                          DataStorageLocationHelper.getDataStorageLocation(
-                              settingsProvider),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 24),
-              // Right Column: Data Management
-              Expanded(
-                flex: 6,
-                child: Column(
-                  children: [
-                    _buildDataManagementSection(),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  // 构建数据管理部分
-  Widget _buildDataManagementSection() {
-    return Column(
-      children: [
-        SettingsSectionHeader(
-          title: '数据管理',
-          icon: Icons.storage,
-          color: context.tokens.secondaryAccent,
-        ),
-        Container(
-          margin: const EdgeInsets.only(bottom: 16),
-          decoration: BoxDecoration(
-            color: context.tokens.cardBackground,
-            borderRadius: BorderRadius.circular(16),
-            boxShadow: context.tokens.elevatedShadow,
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      endDrawer: _buildBackupDrawer(),
+      body: LayoutBuilder(builder: (context, viewport) {
+        final desktop =
+            viewport.maxWidth >= DataSettingsMetrics.wideWidth + 2 * _gridGap;
+        final fill = desktop && viewport.maxHeight >= _fillMinHeight;
+        Widget columns({required bool stretch}) => Row(
+              key: const ValueKey('settings-top-panels'),
+              crossAxisAlignment: stretch
+                  ? CrossAxisAlignment.stretch
+                  : CrossAxisAlignment.start,
               children: [
-                SettingItem(
-                  icon: Icons.storage,
-                  title: '数据源配置',
-                  subtitle: '所有模块统一使用 MySQL 主库或独立 SQLite',
-                  trailing: DentalGradientButton(
-                    text: '配置',
-                    icon: Icons.settings,
-                    onPressed: _openDataSourceSettings,
-                    isOutlined: true,
-                  ),
-                ),
-                const Divider(height: 20),
-                SettingItem(
-                  icon: Icons.sync, title: '同步与本地副本',
-                  subtitle: '查看离线状态、回传任务，或重新下载 MySQL 专属副本',
-                  trailing: DentalGradientButton(text: '打开', icon: Icons.sync,
-                    isOutlined: true, onPressed: () {
-                      final session = SyncRuntime.instance.session;
-                      if (session is PatientSyncSession) {
-                        Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SyncMaintenancePage(session: session)));
-                      } else {
-                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('请先启用 MySQL 并登录；独立 SQLite 不参与同步。')));
-                      }
-                    })),
-                const Divider(height: 20),
-                // 数据库结构检测
-                SettingItem(
-                  icon: Icons.architecture,
-                  title: '数据库结构检测',
-                  subtitle: '只读检查三个数据库目标；修复单独预览确认',
-                  trailing: _isCheckingStructure
-                      ? Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: context.tokens.primaryAccent
-                                .withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: CircularProgressIndicator(
-                            valueColor: AlwaysStoppedAnimation<Color>(
-                                context.tokens.primaryAccent),
-                            strokeWidth: 2,
-                          ),
-                        )
-                      : DentalGradientButton(
-                          text: '检测',
-                          icon: Icons.search,
-                          onPressed: _checkDatabaseStructure,
-                          isOutlined: true,
-                        ),
-                ),
-                const Divider(height: 16),
-                // 数据库结构检测日志查看
-                SettingItem(
-                  icon: Icons.architecture,
-                  title: '结构检测日志',
-                  subtitle: '查看数据库结构检测记录',
-                  trailing: DentalGradientButton(
-                    text: '查看',
-                    icon: Icons.visibility,
-                    onPressed: _showStructureCheckLogs,
-                    isOutlined: true,
-                  ),
-                ),
-                const Divider(height: 16),
-                SettingItem(
-                  icon: Icons.sync_alt,
-                  title: '患者同步日志',
-                  subtitle: '查看 SQLite 患者同步 MySQL 的结果',
-                  trailing: DentalGradientButton(
-                    text: '查看',
-                    icon: Icons.visibility,
-                    onPressed: _showPatientSyncLogs,
-                    isOutlined: true,
-                  ),
-                ),
-
-                const Divider(height: 20),
-                // 备份目录设置
-                _buildBackupSettings(),
-                // 自动备份设置
-                const AutoBackupSettings(),
-                // 备份日志查看
-                SettingItem(
-                  icon: Icons.history,
-                  title: '备份日志',
-                  subtitle: '查看历史备份记录',
-                  trailing: DentalGradientButton(
-                    text: '查看',
-                    icon: Icons.visibility,
-                    onPressed: _showBackupLogs,
-                    isOutlined: true,
-                  ),
+                Expanded(child: _buildDataManagementSection(stretch: stretch)),
+                const SizedBox(width: _gridGap),
+                Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _buildBackupSummary(),
+                        const SizedBox(height: _gridGap),
+                        if (stretch)
+                          Expanded(child: _buildAboutSection())
+                        else
+                          _buildAboutSection(),
+                      ]),
                 ),
               ],
-            ),
-          ),
-        ),
-      ],
+            );
+        // 与其他页面一致：内容铺满宽度，左侧从标准页边距开始。
+        Widget frame(Widget child) => child;
+
+        if (fill) {
+          // 桌面窗口足够高时填满内容区，左右两列顶部与底部对齐。
+          return Padding(
+            padding: _pagePadding,
+            child: frame(Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const ThemeSection(compact: true),
+                const SizedBox(height: _gridGap),
+                Expanded(child: columns(stretch: true)),
+              ],
+            )),
+          );
+        }
+        // 小窗口回退为可滚动布局。
+        return SingleChildScrollView(
+          padding: _pagePadding,
+          child: frame(Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const ThemeSection(compact: true),
+              const SizedBox(height: _gridGap),
+              if (desktop)
+                columns(stretch: false)
+              else ...[
+                _buildDataManagementSection(),
+                const SizedBox(height: _gridGap),
+                _buildBackupSummary(),
+                const SizedBox(height: _gridGap),
+                _buildAboutSection(),
+              ],
+            ],
+          )),
+        );
+      }),
     );
   }
 
-  // 构建备份设置
-  Widget _buildBackupSettings() {
-    return Column(
-      key: _backupAnchor,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SettingsSectionHeader(
-          title: '备份与恢复',
-          icon: Icons.backup,
-          color: context.tokens.secondaryAccent,
+  /// 与用户管理等页面相同的水平页边距。
+  static const _pagePadding =
+      EdgeInsets.symmetric(horizontal: 24, vertical: _gridGap);
+  static const _fillMinHeight = 640.0;
+  static const _gridGap = 16.0;
+
+  void _openBackupDetails() => _scaffoldKey.currentState?.openEndDrawer();
+
+  Widget _buildBackupSummary() => BackupSummaryCard(
+        onBackup: _performBackup,
+        onRestore: _openBackupDetails,
+        onOpenLogs: _showBackupLogs,
+        onOpenDetails: _openBackupDetails,
+        isBackingUp: _isBackingUp,
+      );
+
+  Widget _buildBackupDrawer() => LayoutBuilder(
+        builder: (context, constraints) => Drawer(
+          key: const ValueKey('settings-backup-drawer'),
+          width: constraints.maxWidth * 0.92 < 820
+              ? constraints.maxWidth * 0.92
+              : 820,
+          backgroundColor: context.tokens.pageBackground,
+          child: SafeArea(
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 16, 12, 0),
+                    child: Row(children: [
+                      const Expanded(
+                          child: Text('备份与恢复设置',
+                              style: TextStyle(
+                                  fontSize: 18, fontWeight: FontWeight.w600))),
+                      IconButton(
+                        tooltip: '关闭',
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: const Icon(Icons.close),
+                      ),
+                    ]),
+                  ),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      padding:
+                          const EdgeInsets.all(DataSettingsMetrics.padding),
+                      child: _buildBackupSettings(),
+                    ),
+                  ),
+                ]),
+          ),
         ),
+      );
+
+  Widget _buildAboutSection() => AboutSummaryCard(
+        onEditAppName: () async {
+          final result = await EditAppNameDialog.show(context);
+          if (result != null && result.isNotEmpty) {
+            if (!mounted) return;
+            final settingsProvider =
+                Provider.of<SettingsProvider>(context, listen: false);
+            await settingsProvider.setAppName(result);
+            if (!mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text('应用名称已更新为：$result'),
+                backgroundColor: context.tokens.success,
+              ),
+            );
+          }
+        },
+        onOpenDataStorageLocation: () {
+          final settingsProvider =
+              Provider.of<SettingsProvider>(context, listen: false);
+          DataStorageLocationHelper.openDataStorageLocation(
+              context, settingsProvider);
+        },
+        onResetAppData: _resetAppData,
+        getDataStorageLocation: (settingsProvider) =>
+            DataStorageLocationHelper.getDataStorageLocation(settingsProvider),
+      );
+
+  Widget _managementItem({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required Widget trailing,
+    bool stretch = false,
+  }) {
+    final item = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 44),
+      child: Row(children: [
         Container(
-          margin: const EdgeInsets.only(left: 16, right: 16, bottom: 12),
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
             color: context.tokens.mutedBackground,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: context.tokens.border),
+            borderRadius:
+                BorderRadius.circular(context.tokens.smallBorderRadius),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // 备份数据源信息显示
-              const BackupInfoDisplay(),
-
-              // 数据备份和恢复备份功能
-              FilledButton.icon(onPressed: _isBackingUp ? null : _performBackup,
-                icon: const Icon(Icons.backup), label: Text(_isBackingUp ? '正在备份…' : '立即备份')),
-              const TargetRestorePanel(),
-
-              const Divider(height: 20),
-
-              // 备份目录设置
-              BackupPathInputs(
-                backupPathController: _backupPathController,
-                backupPath2Controller: _backupPath2Controller,
-                onSelectDirectory: _selectBackupDirectory,
-              ),
-            ],
-          ),
+          child: Icon(icon, size: 20, color: context.tokens.primaryAccent),
         ),
-      ],
+        const SizedBox(width: 12),
+        Expanded(
+            child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+              Text(title,
+                  style: const TextStyle(
+                      fontSize: 14, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 4),
+              Text(subtitle,
+                  style:
+                      TextStyle(fontSize: 12, color: context.tokens.textMuted)),
+            ])),
+        const SizedBox(width: 12),
+        trailing,
+      ]),
     );
+    return stretch
+        ? Expanded(child: Center(child: item))
+        : Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12), child: item);
   }
+
+  Widget _buildDataManagementSection({bool stretch = false}) =>
+      DataSettingsCard(
+        key: const ValueKey('settings-data-card'),
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          DataSettingsHeading(
+              title: '数据管理',
+              icon: Icons.storage_outlined,
+              trailing: SettingsStatusChip(
+                  key: const ValueKey('settings-data-source-chip'),
+                  context.watch<SettingsProvider>().dataSourceType == 'mysql'
+                      ? 'MySQL 主库'
+                      : '独立 SQLite',
+                  color: context.watch<SettingsProvider>().dataSourceType ==
+                          'mysql'
+                      ? context.tokens.success
+                      : context.tokens.primaryAccent)),
+          const SizedBox(height: 12),
+          _managementItem(
+            stretch: stretch,
+            icon: Icons.storage,
+            title: '数据源配置',
+            subtitle: '统一配置业务数据源',
+            trailing: OutlinedButton.icon(
+              onPressed: _openDataSourceSettings,
+              icon: const Icon(Icons.settings_outlined, size: 16),
+              label: const Text('配置'),
+            ),
+          ),
+          const Divider(height: 8),
+          _managementItem(
+            stretch: stretch,
+            icon: Icons.sync,
+            title: '同步与本地副本',
+            subtitle: '查看同步状态与本机离线副本',
+            trailing: OutlinedButton.icon(
+              icon: const Icon(Icons.sync, size: 16),
+              label: const Text('打开'),
+              onPressed: () {
+                final session = SyncRuntime.instance.session;
+                if (session is PatientSyncSession) {
+                  Navigator.of(context).push(MaterialPageRoute<void>(
+                      builder: (_) => SyncMaintenancePage(session: session)));
+                } else {
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                      content: Text('请先启用 MySQL 并登录；独立 SQLite 不参与同步。')));
+                }
+              },
+            ),
+          ),
+          const Divider(height: 8),
+          _managementItem(
+            stretch: stretch,
+            icon: Icons.architecture,
+            title: '数据库结构检测',
+            subtitle: '只读检测，修复前单独确认',
+            trailing: _isCheckingStructure
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2))
+                : OutlinedButton.icon(
+                    onPressed: _checkDatabaseStructure,
+                    icon: const Icon(Icons.search, size: 16),
+                    label: const Text('检测')),
+          ),
+          const Divider(height: 8),
+          _managementItem(
+            stretch: stretch,
+            icon: Icons.architecture,
+            title: '结构检测日志',
+            subtitle: '查看数据库结构检测记录',
+            trailing: OutlinedButton.icon(
+                onPressed: _showStructureCheckLogs,
+                icon: const Icon(Icons.visibility_outlined, size: 16),
+                label: const Text('查看')),
+          ),
+        ]),
+      );
+
+  Widget _buildBackupSettings() => BackupSettingsPanel(
+        backupPathController: _backupPathController,
+        backupPath2Controller: _backupPath2Controller,
+        onSelectDirectory: _selectBackupDirectory,
+        onBackup: _performBackup,
+        onOpenLogs: _showBackupLogs,
+        isBackingUp: _isBackingUp,
+      );
 
   // 显示备份日志对话框
   void _showBackupLogs() async {
     await BackupLogDialog.show(context);
-  }
-
-  void _showPatientSyncLogs() async {
-    await PatientSyncLogDialog.show(context);
   }
 
   // 检测数据库结构
@@ -579,8 +571,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (result.success) {
         // 显示检测结果
         final report = result.checkResult;
-        if (report != null) await Navigator.of(context).push(MaterialPageRoute<void>(
-          builder: (_) => StructureResultPage(info: selectedDataSource, result: report)));
+        if (report != null) {
+          await Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => StructureResultPage(
+                  info: selectedDataSource, result: report)));
+        }
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -610,7 +605,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<DatabaseTargetInfo?> _showDataSourceSelectionDialog() async {
     return showDialog<DatabaseTargetInfo>(
       context: context,
-      builder: (_) => DataSourceSelectionDialog(standalonePath: context.read<SettingsProvider>().sqliteDbPath),
+      builder: (_) => DataSourceSelectionDialog(
+          standalonePath: context.read<SettingsProvider>().sqliteDbPath),
     );
   }
 

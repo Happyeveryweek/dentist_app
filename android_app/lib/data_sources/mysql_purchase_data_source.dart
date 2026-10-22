@@ -351,12 +351,27 @@ class MySqlPurchaseDataSource implements PurchaseDataSource {
     required int purchaseRecordId,
   }) async {
     return _runTransaction((connection) async {
+      final parent = await connection.query(
+        'SELECT id FROM purchase_records WHERE id = ? FOR UPDATE',
+        [purchaseRecordId],
+      );
+      if (parent.isEmpty) throw StateError('采购主记录不存在');
       final result = await connection.query(
         'DELETE FROM purchase_items WHERE id = ? AND purchase_record_id = ?',
         [itemId, purchaseRecordId],
       );
       if ((result.affectedRows ?? 0) == 0) return false;
-      await _updateTotals(connection, purchaseRecordId);
+      final remaining = await connection.query(
+        'SELECT id FROM purchase_items WHERE purchase_record_id = ? LIMIT 1 FOR UPDATE',
+        [purchaseRecordId],
+      );
+      if (remaining.isEmpty) {
+        await connection.query('DELETE FROM purchase_records WHERE id = ?', [
+          purchaseRecordId,
+        ]);
+      } else {
+        await _updateTotals(connection, purchaseRecordId);
+      }
       return true;
     });
   }

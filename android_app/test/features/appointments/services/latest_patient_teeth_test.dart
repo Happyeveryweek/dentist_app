@@ -44,7 +44,7 @@ void main() {
       );
     });
 
-    test('查看预约不足三个十字时补齐空位', () {
+    test('查看预约不足两个十字时补齐空位', () {
       final teeth = appointmentTeethForDisplay(
         jsonEncode({
           'teethData': [
@@ -59,18 +59,17 @@ void main() {
         }),
       );
 
-      expect(teeth, hasLength(3));
+      expect(teeth, hasLength(2));
       expect(teeth.first['topLeft'], '6');
       expect(teeth[1].values.every((value) => value.isEmpty), isTrue);
-      expect(teeth[2].values.every((value) => value.isEmpty), isTrue);
-      expect(appointmentTeethForDisplay(null), hasLength(3));
-      expect(appointmentTeethForDisplay('洗牙'), hasLength(3));
+      expect(appointmentTeethForDisplay(null), hasLength(2));
+      expect(appointmentTeethForDisplay('洗牙'), hasLength(2));
     });
 
     test('没有牙齿状况时不加载、不改预约时间', () {
       expect(latestPatientTeethForAppointment(null), isNull);
       expect(appointmentDateTimeFromLatestDentalRecord('{}'), isNull);
-      expect(blankAppointmentTeethData(), hasLength(3));
+      expect(blankAppointmentTeethData(), hasLength(2));
     });
   });
 }

@@ -1,3 +1,4 @@
+import 'package:dentist_app/utils/refresh_with_sync.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -139,12 +140,13 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
           });
           _onDateFilterChanged();
         },
-        onRefresh: () async {
-          await _loadData(showToast: false, forceRefresh: true);
-          if (context.mounted) {
-            SuccessToastManager.show(context, message: '刷新成功');
-          }
-        },
+        onRefresh:
+            () => refreshWithSync(context, () async {
+              await _loadData(showToast: false, forceRefresh: true);
+              if (context.mounted) {
+                SuccessToastManager.show(context, message: '刷新成功');
+              }
+            }),
         onReconnect: _reconnectDatabase,
         onShowRecordDetails:
             (record) => _showFinancialRecordDetails(context, record),

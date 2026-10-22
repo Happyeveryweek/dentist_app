@@ -153,7 +153,9 @@ class MaterialProvider extends ChangeNotifier with ReplicaProviderMixin {
     Map<String, String>? moduleDataSources,
     String? dataSourceMode,
   }) async {
-    if (protocolSession != null) { return; }
+    if (replicaInitializationPending || protocolSession != null) {
+      return;
+    }
     try {
       _databaseProvider = dbProvider;
 

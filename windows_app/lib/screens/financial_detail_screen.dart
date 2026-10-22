@@ -920,7 +920,7 @@ class _FinancialDetailScreenState extends State<FinancialDetailScreen> {
     );
 
     if (mysqlPatient == null) {
-      return 'MySQL里无此患者信息，无法添加财务信息。请先查看设置页患者同步日志，并重新同步患者。';
+      return 'MySQL 里无此患者信息，无法添加财务信息。请先在设置页“同步与本地副本”中检查状态并同步。';
     }
 
     final mismatchFields =

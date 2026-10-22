@@ -163,7 +163,7 @@
 
 具体聚合从 P0 清单映射至命令，所有公开表单保存入口必须改为调用聚合方法，禁止继续由 UI 顺序调用多个自动提交的 CRUD 模拟事务。
 
-命令名固定采用 `patient.save/delete`、`appointment.save/delete`、`financial.save/delete/delete_item_and_cleanup`、`purchase.save/delete`、`material.save/delete`、`patient_material.save/delete`、`material_image.save/delete`、`medical_record.save/delete`、`record_template.save/delete`、`clinical_text_template.save/delete`、`user.save/delete/change_password/auth_upgrade`、`initial_data.import`、`patients.refresh_pinyin`、`invalid_records.cleanup`。`save` 明确区分 create/update 分支，不能因找不到 update 目标变成 create；明细按钮也构造对应主聚合 save。`financial.delete_item_and_cleanup` 只承接既有清空主记录入口，不引入新的用户配置；`user.auth_upgrade` 仅用于第 9.6 节。不存在的现有功能不新增入口；P0 发现名单之外的实际写业务时先报告、补充明确命令后继续，禁止提供任意 SQL/任意表批量写入命令。
+命令名固定采用 `patient.save/delete`、`appointment.save/delete`、`financial.save/delete/delete_item_and_cleanup`、`purchase.save/delete/delete_item_and_cleanup`、`material.save/delete`、`patient_material.save/delete`、`material_image.save/delete`、`medical_record.save/delete`、`record_template.save/delete`、`clinical_text_template.save/delete`、`user.save/delete/change_password/auth_upgrade`、`initial_data.import`、`patients.refresh_pinyin`、`invalid_records.cleanup`。`save` 明确区分 create/update 分支，不能因找不到 update 目标变成 create；收费及采购明细删除分别使用对应 `delete_item_and_cleanup`，删除末条时原子清理空主记录，不引入新的用户配置；`user.auth_upgrade` 仅用于第 9.6 节。不存在的现有功能不新增入口；P0 发现名单之外的实际写业务时先报告、补充明确命令后继续，禁止提供任意 SQL/任意表批量写入命令。
 
 ### 5.4 新缓存 schema 与合法 NULL
 
@@ -191,9 +191,9 @@ MySQL 副本不是原独立 SQLite 的 schema 克隆。两端新缓存业务列�
 - 主列表/完整明细汇总的应收为 `SUM(item_price * quantity)`，实收为 `SUM(total_price)`，欠费为前两者之差，加工费为 `SUM(processing_fee)`；主记录 total_quantity 为 `SUM(quantity)`。历史数据为 NULL 或非法值时按第 5.4 节保留/报告，不借新汇总规则补历史值。旧页面某些统计口径若与此不同，列为既有差异，不趁同步改造静默改页面计算。
 - 新增收费没有主记录时，打开“添加”只准备草稿，不调用 getOrCreateFinancialRecord 提前写库；确认保存时一笔 financial.save 原子创建主记录和明细，全部正式 ID 同回执返回。取消/验证失败/重复点击不能留下空主记录；离线同样原子分配主子临时 ID。
 - 在已有主记录增改删明细时，同事务更新主记录数量和更新时间，并登记所有实际变更行版本。现有 UI 的“明细先写、再查询并更新主记录”拆分调用必须退出写入路径。
-- 保留现有两种删除入口的区别：普通明细删除属于 financial.save，最后一项删完保留原主记录、数量为 0；原 deleteFinancialItemAndCleanupRecord 入口使用 financial.delete_item_and_cleanup，最后一项删完同事务删除空主记录并登记主子墓碑。不能将所有普通删除擅自改为删除主记录。两者都校验根记录、目标明细和成员基准，防止并发下删掉其他设备新增的明细。
+- 按主人确认的新规则，Windows 与 Android 的收费明细删除统一使用 financial.delete_item_and_cleanup，采购明细删除使用 purchase.delete_item_and_cleanup：仍有明细时保留主记录并更新汇总，删除末条时同事务删除对应空主记录并登记主子墓碑。两类命令都校验根记录、目标明细归属和成员基准，防止并发下删掉其他设备新增的明细；独立 SQLite 和直接 MySQL 数据源也在同一事务内执行，失败回滚。零金额不等于无明细，不据此删除主记录；不批量清理历史空单。
 - Windows updatePatientFinancialSummary 目前仅刷新缓存。保持此语义，不更新 patients.total_cost、不新增患者行版本；真正编辑患者总费用仍通过原患者命令。收费事务结束后清理列表/详情/统计缓存即可。
-- 采购主记录 total_quantity 为明细数量之和，total_amount 为明细 total_price 之和，复用现有合法的新业务计算；增改删和重试均原子执行，空集合汇总为 0。当前采购路径未发现更新 materials.stock_quantity 的联动，禁止自行增加。库存仅在现有材料编辑入口明确修改时写入。
+- 采购主记录 total_quantity 为明细数量之和，total_amount 为明细 total_price 之和，复用现有合法的新业务计算；增改删和重试均原子执行。编辑已有采购单并移除全部明细时，保存需明确确认删除整单；新增采购单不能保存零条明细。替换全部明细时必须避免中间空集合误删主单。当前采购路径未发现更新 materials.stock_quantity 的联动，禁止自行增加。库存仅在现有材料编辑入口明确修改时写入。
 
 更新只作用于本次明确操作的聚合。不得为了让旧主记录汇总“看起来一致”批量修改其他历史单据；P0 的历史汇总差异单独报告。
 
@@ -343,6 +343,14 @@ payload 顶层固定为 `schema_version`、`root_ref`、`mutation_kind`（create
 全局行锁是本次少量自用写入的明确取舍：序列化提交，保证版本号按提交顺序可见，避免自增日志号先分配后提交导致漏拉取。死锁/锁超时最多重试原完整命令一次；失败保留任务，进入有原因的待处理状态，不改编号、不绕过版本校验。
 
 所有业务写入口必须使用此事务协议；旧客户端和人工 SQL 不会自动产生版本索引，因此正式激活后禁止继续使用旧版本写库。数据库工具直接改业务数据必须进入维护流程，完成全量对账和明确的版本索引修复后才能恢复同步，不能声称协议能发现所有外部裸写。
+
+2026-10-22 确认的缺失行隔离规则：主库 `is_deleted=0` 的版本索引仍在、对应业务行已缺失时，仅隔离该行，增量与全量都继续拉取其他有效记录，不触发全局红色受阻提示。沿用本机 `app_local_row_state`，`is_deleted=2` 专用于持久记录该异常（保留表、ID 和原版本），与本次拉取游标同事务提交；该值绝不上传到主库。增量期间保留该行已有本机内容供核对；全量按主库实际业务行重建，仍持久保留异常清单。该记录的后续编辑需先处理异常；正常行仍可写入、回传和查看。若主库业务行恢复，后续同步复查并清除本机异常。
+
+两端打开设置“同步与本地副本”或点击“刷新状态”时，只读核对主库全部版本索引和各业务表 ID，使未推进版本号的手动删行也能被发现；不改变周期增量范围，不自动修复主库。异常说明必须区分“版本索引存在、登记未删除”与“对应业务行不存在”，列出真实表名／ID／版本；普通冲突说明本机待上传修改与主库版本或关联成员的差异，不把缺少业务行直接称为已确认删除。
+
+按主人后续明确要求，管理员确认后使用在线维护命令 `sync.delete_missing_indexes`，在既有锁 meta、版本复核和提交回执事务内物理删除这些无业务行的版本索引，不留删除标记；只删除确认范围内仍为未删除且业务行确实不存在的索引。业务行恢复或版本变化时整批拒绝。主库全局版本递增并保留操作回执，但已删除索引不再通过增量传播；确认框说明各设备应重新下载完整副本，按主库业务数据、版本索引及同步游标一起重建本机。无需变更 schema，不直接操作真实主库。
+
+重新下载不得因这类缺失异常禁用，继续校验登录、连接／主库身份、配置重启、待上传任务、冲突和未完成恢复。身份不符、真实表结构不兼容等仍按原有规则阻断。设置里的“无冲突”不再等同“一切正常”，其他同步受阻原因也应展示。
 
 ### 8.3 未知结果确认与取消：与写入共用同一行锁
 

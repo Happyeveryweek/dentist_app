@@ -41,7 +41,8 @@ void main() {
 
     setUp(() {
       provider = AppointmentProvider();
-      service = AppointmentStateService(appointmentProvider: provider);
+      service = AppointmentStateService(appointmentProvider: provider)
+        ..selectView(AppointmentView.all);
     });
 
     test('空预约列表分页结果为空', () {
@@ -122,7 +123,7 @@ void main() {
     setUp(() {
       service = AppointmentStateService(
         appointmentProvider: AppointmentProvider(),
-      );
+      )..selectView(AppointmentView.all);
     });
 
     test('按选定日期筛选预约', () {
@@ -179,7 +180,7 @@ void main() {
     setUp(() {
       service = AppointmentStateService(
         appointmentProvider: AppointmentProvider(),
-      );
+      )..selectView(AppointmentView.all);
       service.isFiltering = false;
     });
 
@@ -238,7 +239,7 @@ void main() {
     setUp(() {
       service = AppointmentStateService(
         appointmentProvider: AppointmentProvider(),
-      );
+      )..selectView(AppointmentView.all);
       service.isFiltering = false;
     });
 
@@ -284,7 +285,7 @@ void main() {
     setUp(() {
       service = AppointmentStateService(
         appointmentProvider: AppointmentProvider(),
-      );
+      )..selectView(AppointmentView.all);
     });
 
     test('翻页变化时通知监听者', () {

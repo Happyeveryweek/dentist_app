@@ -225,10 +225,34 @@ class _PatientDetailRow extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 6),
-        _InfoChip(
-          icon: Icons.event,
-          value: DateFormat('yyyy-MM-dd').format(patient.firstVisitDate),
-          color: tokens.info,
+        Flexible(
+          flex: 2,
+          child: Tooltip(
+            message:
+                '初诊：${DateFormat('yyyy-MM-dd').format(patient.firstVisitDate)}',
+            child: _InfoChip(
+              icon: Icons.event,
+              value:
+                  '初诊：${DateFormat('yyyy-MM-dd').format(patient.firstVisitDate)}',
+              color: tokens.info,
+              flexibleValue: true,
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Flexible(
+          flex: 3,
+          child: Tooltip(
+            message:
+                '更新：${DateFormat('yyyy-MM-dd HH:mm:ss').format(patient.updatedAt)}',
+            child: _InfoChip(
+              icon: Icons.update_rounded,
+              value:
+                  '更新：${DateFormat('yyyy-MM-dd HH:mm').format(patient.updatedAt)}',
+              color: tokens.textMuted,
+              flexibleValue: true,
+            ),
+          ),
         ),
         if (address != null && address.isNotEmpty) ...[
           const SizedBox(width: 6),

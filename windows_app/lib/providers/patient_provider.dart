@@ -11,11 +11,8 @@ import '../models/patient_material.dart';
 import '../models/material_image.dart';
 import '../models/patient_material_with_images.dart';
 import '../data_sources/patient_data_source.dart';
-import '../utils/mysql_sync_connection_helper.dart';
-import 'database_provider.dart';
 import 'user_provider.dart';
 import '../features/patients/services/patient_material_service.dart';
-import '../features/patients/services/patient_material_sync_service.dart';
 import '../features/patients/services/patient_search_service.dart';
 import '../features/patients/services/patient_core_service.dart';
 import '../features/patients/services/patient_default_doctor_resolver.dart';
@@ -64,11 +61,6 @@ class PatientProvider extends ChangeNotifier {
   PatientMaterialService get _materialService =>
       _materialServiceInstance ??= PatientMaterialService(
         getCurrentDataSource: () => _currentDataSource,
-        syncService: PatientMaterialSyncService(
-          getSyncMysqlConnection: () => _syncMysqlConnection,
-          getEffectiveDataSourceType: () =>
-              _effectiveDataSourceType ?? _dataSourceType,
-        ),
       );
   PatientSearchService? _searchServiceInstance;
   PatientSearchService get _searchService =>
@@ -79,11 +71,6 @@ class PatientProvider extends ChangeNotifier {
   PatientCoreService get _coreService =>
       _coreServiceInstance ??= PatientCoreService(
         getCurrentDataSource: () => _currentDataSource,
-        getSyncMysqlConnection: () => _syncMysqlConnection,
-        getMysqlConnection: () => _currentMysqlConnection,
-        getDatabase: () => _database,
-        getEffectiveDataSourceType: () =>
-            _effectiveDataSourceType ?? _dataSourceType,
       );
   PatientListService? _listServiceInstance;
   PatientListService get _listService =>
@@ -281,18 +268,6 @@ class PatientProvider extends ChangeNotifier {
     return _mysqlConnection;
   }
 
-  MySqlConnection? get _syncMysqlConnection {
-    return MySqlSyncConnectionHelper.getSyncConnection(
-      databaseProvider: _databaseProvider is DatabaseProvider
-          ? _databaseProvider as DatabaseProvider
-          : null,
-      cachedConnection: _mysqlConnection,
-      onConnectionUpdate: (newConnection) {
-        _mysqlConnection = newConnection;
-      },
-    );
-  }
-
   // 构造函数
   PatientProvider({
     Database? database,
@@ -315,7 +290,10 @@ class PatientProvider extends ChangeNotifier {
     String? dataSourceMode,
     UserProvider? userProvider,
   }) async {
-    if (boundReplicaSession != null) { if (userProvider != null) _userProvider = userProvider; return; }
+    if (replicaInitializationPending || boundReplicaSession != null) {
+      if (userProvider != null) _userProvider = userProvider;
+      return;
+    }
     final signature = _buildInitializationSignature(
       dbProvider: dbProvider,
       moduleDataSources: moduleDataSources,
@@ -558,25 +536,6 @@ class PatientProvider extends ChangeNotifier {
     if (!initialized) throw Exception('数据库未初始化');
     final ds = _dataSourceForType(effectiveDataSourceType);
     return ds?.getPatientById(id);
-  }
-
-  /// 对比 SQLite 与 MySQL 中同一患者的基本信息、材料和图片是否一致。
-  /// 返回 true=一致 / false=不一致 / null=无法比较
-  Future<bool?> comparePatientSyncStatus(int patientId) async {
-    if (_boundPatientSession() != null) return null;
-    final patientStatus =
-        await _coreService.comparePatientSyncStatus(patientId);
-    if (patientStatus != true) return patientStatus;
-    return _materialService.comparePatientMaterialsSyncStatus(patientId);
-  }
-
-  /// 手动同步单个患者的基本信息、材料和图片到 MySQL。
-  Future<bool> syncSinglePatientToMySQL(int patientId) async {
-    final session = _boundPatientSession();
-    if (session != null) return (await session.synchronize()).ok;
-    final patientSynced = await _coreService.syncPatientToMySQL(patientId);
-    if (!patientSynced) return false;
-    return _materialService.syncAllPatientMaterialsToMySQL(patientId);
   }
 
   Future<List<Patient>> searchPatientsInDataSource(
@@ -1109,12 +1068,7 @@ class PatientProvider extends ChangeNotifier {
 
   Future<void> deletePatient(int patientId) async {
     _boundPatientSession();
-    Patient? p;
-    try {
-      p = await getPatient(patientId);
-    } catch (_) {}
-    final success = await _coreService.deletePatient(patientId,
-        patientName: p?.name, medicalRecordNumber: p?.medicalRecordNumber);
+    final success = await _coreService.deletePatient(patientId);
     if (success) {
       clearCache();
       markPatientsNeedRefresh();

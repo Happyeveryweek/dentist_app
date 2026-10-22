@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:sqflite/sqflite.dart';
 
 import 'sync_protocol.dart';
+import 'replica_nullable_migration.dart';
 import 'sync_table_registry.dart';
 
 class ReplicaDatabaseFactory {
@@ -205,7 +206,28 @@ CREATE TABLE app_local_repairs (
 )''');
   }
 
+  Future<void> _ensureAiProviderSettings(Database db) async {
+    const name = 'ai_provider_settings';
+    final table = registry.byName[name];
+    if (table == null) return;
+    final existing = await db.rawQuery(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+      [name],
+    );
+    if (existing.isNotEmpty) return;
+    await db.execute(registry.createTableSql(table));
+    for (final index in table.indexes) {
+      final unique = index.unique ? 'UNIQUE ' : '';
+      await db.execute(
+        'CREATE ${unique}INDEX IF NOT EXISTS ${index.name} ON ${table.name} '
+        '(${index.columns.join(', ')})',
+      );
+    }
+  }
+
   Future<void> _validateOpen(Database db) async {
+    await migrateReplicaNullableColumns(db, registry);
+    await _ensureAiProviderSettings(db);
     final rows = await db.rawQuery(
       "SELECT name FROM sqlite_master WHERE type = 'table'",
     );

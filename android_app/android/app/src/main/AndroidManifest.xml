@@ -60,6 +60,10 @@
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
         </intent>
+        <!-- AI 录入助手“拍照”：Android 11+ 需要声明可调起的相机应用 -->
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE"/>
+        </intent>
         <!-- 添加电话意图过滤器 -->
         <intent>
             <action android:name="android.intent.action.DIAL"/>

@@ -7,6 +7,7 @@ import '../features/medical_records/widgets/medical_template_empty_state.dart';
 import '../features/medical_records/widgets/medical_template_list.dart';
 import '../features/medical_records/widgets/medical_template_initialize_dialog.dart';
 import '../widgets/success_toast.dart';
+import 'package:dentist_app_windows/utils/refresh_with_sync.dart';
 
 /// 医疗模板管理页面
 /// 管理治疗方案模板和医嘱模板
@@ -134,8 +135,9 @@ class _MedicalTemplateManagementScreenState
               borderRadius: BorderRadius.circular(12),
             ),
             child: IconButton(
-              icon: Icon(Icons.refresh_rounded, color: context.tokens.cardBackground),
-              onPressed: _refreshData,
+              icon: Icon(Icons.refresh_rounded,
+                  color: context.tokens.cardBackground),
+              onPressed: () => refreshWithSync(context, _refreshData),
               tooltip: '刷新数据',
             ),
           ),
@@ -155,7 +157,7 @@ class _MedicalTemplateManagementScreenState
               icon: Icon(Icons.settings_backup_restore_rounded,
                   color: context.tokens.cardBackground),
               onPressed: _showInitializeDialog,
-              tooltip: '初始化默认模板',
+              tooltip: '补充预设模板',
             ),
           ),
         ],
@@ -261,7 +263,9 @@ class _MedicalTemplateManagementScreenState
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.error, size: 48, color: context.tokens.error.withValues(alpha: 0.5)),
+                Icon(Icons.error,
+                    size: 48,
+                    color: context.tokens.error.withValues(alpha: 0.5)),
                 const SizedBox(height: 16),
                 Text('加载失败: ${snapshot.error}'),
                 const SizedBox(height: 16),
@@ -337,7 +341,7 @@ class _MedicalTemplateManagementScreenState
     });
 
     try {
-      await MedicalTemplateService.initializeDefaultTemplates();
+      final result = await MedicalTemplateService.initializeDefaultTemplates();
 
       if (!mounted) return;
       setState(() {
@@ -345,9 +349,14 @@ class _MedicalTemplateManagementScreenState
         _refreshKey++;
       });
 
+      if (!result.success) {
+        AppToastManager.showError(context,
+            message: '${result.summary}。${result.error ?? '请重试'}');
+        return;
+      }
       AppToastManager.showSuccess(
         context,
-        message: '默认模板初始化成功！',
+        message: '预设模板补充完成：${result.summary}',
         duration: const Duration(seconds: 3),
       );
     } catch (e) {
@@ -414,7 +423,8 @@ class _MedicalTemplateManagementScreenState
           ),
           ElevatedButton(
             onPressed: () => Navigator.of(context).pop(true),
-            style: ElevatedButton.styleFrom(backgroundColor: context.tokens.error),
+            style:
+                ElevatedButton.styleFrom(backgroundColor: context.tokens.error),
             child: const Text('删除'),
           ),
         ],

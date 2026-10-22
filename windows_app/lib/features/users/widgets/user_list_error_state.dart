@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../theme/theme_context_extensions.dart';
 import '../../../widgets/dental_icons.dart';
+import 'package:dentist_app_windows/utils/refresh_with_sync.dart';
 
 class UserListErrorState extends StatelessWidget {
   final String errorMessage;
@@ -57,7 +58,7 @@ class UserListErrorState extends StatelessWidget {
             DentalGradientButton(
               text: '重试',
               icon: Icons.refresh,
-              onPressed: onRetry,
+              onPressed: () => refreshWithSync(context, onRetry),
             ),
           ],
         ),

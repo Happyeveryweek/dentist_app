@@ -15,6 +15,9 @@ import 'package:dentist_app_windows/services/data_sync/patient_sync_session.dart
 import 'package:dentist_app_windows/services/data_sync/sqlite_primary_store.dart';
 import 'package:dentist_app_windows/services/data_sync/sync_protocol.dart';
 import 'package:dentist_app_windows/services/data_sync/sync_runtime.dart';
+import 'package:dentist_app_windows/services/data_sync/snapshot_budget_settings.dart';
+import 'package:dentist_app_windows/services/data_sync/replica_nullable_migration.dart';
+import 'package:dentist_app_windows/services/data_sync/sync_table_registry.dart';
 import 'package:dentist_app_windows/services/data_sync/sync_session_factory.dart';
 import 'package:dentist_app_windows/providers/financial_provider.dart';
 import 'package:dentist_app_windows/providers/purchase_provider.dart';
@@ -31,7 +34,6 @@ import 'package:dentist_app_windows/models/medical_record_template.dart';
 import 'package:dentist_app_windows/models/user.dart';
 import 'package:dentist_app_windows/services/medical_template_service.dart';
 import 'package:dentist_app_windows/models/medical_template.dart';
-import 'package:dentist_app_windows/services/data_sync/legacy_template_import.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -253,6 +255,178 @@ void main() {
     expect((await restored.readRows('financial_records')).single['patient_id'],
         await restored.resolvePatientId(patient));
     expect(await restored.pendingTasks(), isEmpty);
+  });
+
+  test('完整快照超出预算只下缩略图，原图按需取回写回同一列；预算内分批写入原图', () async {
+    final session = await _attach(
+        root: root, databaseUuid: databaseUuid, deviceId: deviceA);
+    expect((await session.recoverAfterAuthentication(1)).ok, isTrue);
+    final patient = await session.createPatient(_patientFields(name: '原图'));
+    final original = Uint8List.fromList(List.generate(4096, (i) => i % 251));
+    final thumb = Uint8List.fromList([9, 8, 7]);
+    for (var i = 0; i < 3; i++) {
+      await session
+          .saveAggregate(type: CommandType.patientMaterialSave, fields: {
+        'patient_id': patient,
+        'description': '组$i',
+        'created_at': stamp,
+        'updated_at': stamp,
+      }, children: [
+        AggregateChildInput(table: 'material_images', fields: {
+          'image_data': original,
+          'thumbnail_data': thumb,
+          'image_type': 'jpg',
+          'created_at': stamp,
+        })
+      ]);
+    }
+    addTearDown(() => SnapshotBudgetSettings.debugBytesOverride = null);
+    // 预算只够业务数据和缩略图：原图留空。
+    SnapshotBudgetSettings.debugBytesOverride = 6000;
+    await session.downloadPrimarySnapshot();
+    expect(session.lastSnapshotIncludedOriginals, isFalse);
+    var images = await session.readRows('material_images');
+    expect(images, hasLength(3));
+    expect(images.every((r) => r['image_data'] == null), isTrue);
+    expect(
+        images.every((r) => (r['thumbnail_data'] as List).length == 3), isTrue);
+    final id = images.first['id'] as int;
+    // 离线：取不到原图，界面显示缩略图 + 提示。
+    session.markOffline('test');
+    expect(await session.fetchOriginalImage(id), isNull);
+    session.offline = false;
+    expect(await session.fetchOriginalImage(id), original);
+    images = await session.readRows('material_images');
+    expect(images.firstWhere((r) => r['id'] == id)['image_data'], original);
+    // 预算足够：分批写入全部原图。
+    SnapshotBudgetSettings.debugBytesOverride = 10 * 1024 * 1024;
+    await session.downloadPrimarySnapshot();
+    expect(session.lastSnapshotIncludedOriginals, isTrue);
+    images = await session.readRows('material_images');
+    expect(
+        images.every((r) => (r['image_data'] as List).length == 4096), isTrue);
+  });
+
+  test('旧缓存 material_images.image_data NOT NULL 自动迁移为可空，数据与索引保留', () async {
+    final registry = SyncTableRegistry.instance;
+    final table = registry.require('material_images');
+    final db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+    await db.execute(registry.createTableSql(table, replica: false));
+    await db.execute(
+        'CREATE INDEX idx_test_material ON material_images (material_id)');
+    await db.insert('material_images', {
+      'id': 7,
+      'material_id': 1,
+      'image_data': Uint8List.fromList([1, 2]),
+      'image_type': 'jpg',
+      'created_at': stamp,
+    });
+    expect(
+        await migrateReplicaNullableColumns(db, registry), ['material_images']);
+    final info = await db.rawQuery('PRAGMA table_info(material_images)');
+    expect(info.firstWhere((r) => r['name'] == 'image_data')['notnull'], 0);
+    expect((await db.query('material_images')).single['image_data'], [1, 2]);
+    final indexes = await db.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='material_images'");
+    expect(indexes.map((r) => r['name']), contains('idx_test_material'));
+    expect(await migrateReplicaNullableColumns(db, registry), isEmpty);
+    await db.close();
+  });
+
+  Future<(PatientSyncSession, int, int)> conflictSetup(Directory root) async {
+    final a = await _attach(
+        root: root, databaseUuid: databaseUuid, deviceId: deviceA);
+    expect((await a.recoverAfterAuthentication(1)).ok, isTrue);
+    final p = await a.createPatient(_patientFields(name: '原名'));
+    final q = await a.createPatient(
+        _patientFields(name: '另一位')..['medical_record_number'] = 4402);
+    // 模拟其他设备：直接在主库改同一行并推进版本。
+    final primary =
+        await databaseFactoryFfi.openDatabase('${root.path}/primary.sqlite');
+    await primary.transaction((txn) async {
+      await txn.update('patients', {'name': '主库改'},
+          where: 'id = ?', whereArgs: [p]);
+      await txn.rawUpdate(
+          'UPDATE app_sync_meta SET current_revision = current_revision + 1');
+      await txn.rawUpdate(
+          'UPDATE app_sync_row_state SET revision = '
+          '(SELECT current_revision FROM app_sync_meta) '
+          "WHERE table_name = 'patients' AND record_id = ?",
+          [p]);
+    });
+    await primary.close();
+    a.markOffline('test');
+    await a.updatePatient(p, {'name': '本机改'});
+    await a.updatePatient(p, {'phone': '13900000000'});
+    await a.updatePatient(q, {'name': '另一位改'});
+    a.offline = false;
+    final result = await a.synchronize();
+    expect(result.ok, isTrue, reason: result.message);
+    expect(a.openConflicts, 1);
+    return (a, p, q);
+  }
+
+  Future<Map<String, Object?>> masterPatient(Directory root, int id) async {
+    final db =
+        await databaseFactoryFfi.openDatabase('${root.path}/primary.sqlite');
+    try {
+      return (await db.query('patients', where: 'id = ?', whereArgs: [id]))
+          .single;
+    } finally {
+      await db.close();
+    }
+  }
+
+  test('冲突任务搁置：同一行后续等待，其他行照常提交；本机内容保留并给出中文对比', () async {
+    final (a, p, q) = await conflictSetup(root);
+    expect((await masterPatient(root, q))['name'], '另一位改');
+    expect((await masterPatient(root, p))['name'], '主库改');
+    expect(
+        (await a.readRows('patients')).firstWhere((r) => r['id'] == p)['name'],
+        '本机改');
+    final conflicts = await a.listOpenConflicts();
+    expect(conflicts, hasLength(1));
+    final item = conflicts.single;
+    expect(item.tableLabel, '患者');
+    expect(item.reason, contains('本机待上传修改的编辑基准'));
+    expect(item.reason, contains('MySQL 主库当前的记录版本或关联明细不一致'));
+    expect(item.reason, contains('本次修改的主记录：患者（patients），ID $p'));
+    expect(item.reason, contains('MySQL 业务行存在'));
+    expect(item.waiting, 1);
+    final name = item.differences.firstWhere((d) => d.column == 'name');
+    expect(name.label, '姓名');
+    expect(name.master, '主库改');
+    expect(name.local, '本机改');
+    expect((await a.pendingTasks()), hasLength(1));
+  });
+
+  test('用主库的：放弃该任务及同一行后续任务，本机改用主库数据', () async {
+    final (a, p, _) = await conflictSetup(root);
+    final op = (await a.listOpenConflicts()).single.operationId;
+    final result = await a.resolveUseMaster(op);
+    expect(result.ok, isTrue, reason: result.message);
+    expect(a.openConflicts, 0);
+    expect(await a.pendingTasks(), isEmpty);
+    final local =
+        (await a.readRows('patients')).firstWhere((r) => r['id'] == p);
+    expect(local['name'], '主库改');
+    expect(local['phone'], '13800001111');
+    expect((await masterPatient(root, p))['phone'], '13800001111');
+  });
+
+  test('用本机的：以主库当前版本为基准覆盖主库，并放行同一行后续任务', () async {
+    final (a, p, _) = await conflictSetup(root);
+    final op = (await a.listOpenConflicts()).single.operationId;
+    final result = await a.resolveUseLocal(op);
+    expect(result.ok, isTrue, reason: result.message);
+    expect(a.openConflicts, 0);
+    expect(await a.pendingTasks(), isEmpty);
+    final master = await masterPatient(root, p);
+    expect(master['name'], '本机改');
+    expect(master['phone'], '13900000000');
+    final local =
+        (await a.readRows('patients')).firstWhere((r) => r['id'] == p);
+    expect(local['name'], '本机改');
   });
 
   test('真实 Provider 无旧数据库时离线写全部模块，重启自动回传并刷新缓存', () async {
@@ -577,42 +751,6 @@ void main() {
         '恢复后继续编辑');
   });
 
-  test('旧模板严格预览、原文时间保真、同批重试和新预览去重', () async {
-    final session = await _attach(
-        root: root, databaseUuid: databaseUuid, deviceId: deviceA);
-    final file = File('${root.path}/notes.json');
-    final row = {
-      'id': 'notes_01',
-      'type': 'notes',
-      'title': '原文  ',
-      'content': '  内容\n%20',
-      'sortOrder': 2,
-      'createdAt': '2026-10-18T09:00:00.000',
-      'updatedAt': '2026-10-18T09:00:00.000'
-    };
-    await file.writeAsString(jsonEncode([row]));
-    final before = await file.readAsBytes();
-    final preview =
-        await LegacyTemplateImporter.preview(session, {'notes': file});
-    expect(preview.additions, 1);
-    expect(await session.readRows('clinical_text_templates'), isEmpty);
-    await LegacyTemplateImporter.execute(session, preview, {'notes': file},
-        confirmed: true);
-    await LegacyTemplateImporter.execute(session, preview, {'notes': file},
-        confirmed: true);
-    expect(await session.readRows('clinical_text_templates'), hasLength(1));
-    expect(
-        (await session.readRows('clinical_text_templates')).single['content'],
-        '  内容\n%20');
-    final again =
-        await LegacyTemplateImporter.preview(session, {'notes': file});
-    expect(again.additions, 0);
-    expect(await file.readAsBytes(), before);
-    await file.writeAsString(jsonEncode([row, row]));
-    await expectLater(LegacyTemplateImporter.preview(session, {'notes': file}),
-        throwsA(isA<SyncProtocolException>()));
-  });
-
   test('整批放弃先保留草稿并取消独立任务，再完整恢复旧版本行', () async {
     final session = await _attach(
         root: root, databaseUuid: databaseUuid, deviceId: deviceA);
@@ -682,6 +820,37 @@ void main() {
         [1, 2, 255]);
   });
 
+  test('重新下载取得主库完整数据，未登录或有待回传任务时保留原副本', () async {
+    final session = await _attach(
+        root: root, databaseUuid: databaseUuid, deviceId: deviceA);
+    await session.recoverAfterAuthentication(1);
+    final peer = await SyncSessionFactory.openProfile(SyncProfileV2(
+      databaseUuid: databaseUuid,
+      deviceId: deviceB,
+      actorUserId: 1,
+      reconnectSeconds: defaultReconnectIntervalSeconds,
+      primaryKind: 'sqlite_surrogate',
+      primarySqlitePath: '${root.path}/primary.sqlite',
+      dataDirectory: '${root.path}/peer',
+    ));
+    addTearDown(peer.close);
+    await expectLater(
+        peer.downloadPrimarySnapshot(), throwsA(isA<SyncProtocolException>()));
+    final remoteId = await peer.createPatient(_patientFields(name: '主库新增患者'));
+    expect(await session.listPatients(), isEmpty);
+    await session.downloadPrimarySnapshot();
+    expect((await session.listPatients()).single['id'], remoteId);
+    expect((await session.listPatients()).single['name'], '主库新增患者');
+    session.markOffline('test');
+    await session.createPatient(_patientFields(name: '本机待回传患者'));
+    session.offline = false;
+    final before = await session.cache.query('patients');
+    await expectLater(session.downloadPrimarySnapshot(),
+        throwsA(isA<SyncProtocolException>()));
+    expect(await session.cache.query('patients'), before);
+    expect(await session.pendingTasks(), hasLength(1));
+  });
+
   test('完整副本备份保留离线任务、拒绝错身份与活动任务覆盖，恢复沿用原编号', () async {
     final session = await _attach(
         root: root, databaseUuid: databaseUuid, deviceId: deviceA);
@@ -717,7 +886,7 @@ void main() {
         throwsA(isA<SyncProtocolException>()));
   });
 
-  test('全局五档重连持久保存，非法周期不改文件，只读检测不改业务行', () async {
+  test('全局三档重连持久保存，非法周期不改文件，只读检测不改业务行', () async {
     final session = await _attach(
         root: root, databaseUuid: databaseUuid, deviceId: deviceA);
     final store = SyncConfigurationStore('${root.path}/config');
@@ -725,14 +894,14 @@ void main() {
         store: store,
         readCredential: (_) async => '',
         writeCredential: (reference, password) async {});
-    for (final seconds in [300, 600, 1800, 3600, 21600]) {
+    for (final seconds in [15, 30, 60]) {
       await service.setReconnectInterval(seconds);
       expect(session.reconnectSeconds, seconds);
       expect(
           (await store.read())!['mysql_reconnect_interval_seconds'], seconds);
     }
     final bytes = await store.file.readAsBytes();
-    await expectLater(service.setReconnectInterval(30),
+    await expectLater(service.setReconnectInterval(300),
         throwsA(isA<SyncProtocolException>()));
     expect(await store.file.readAsBytes(), bytes);
     final before = await session.cache
@@ -790,7 +959,11 @@ void main() {
     final local = (await session.pendingTasks()).single;
     await session.cache.update('app_local_outbox', {'status': 'rejected'},
         where: 'operation_id = ?', whereArgs: [local['operation_id']]);
-    expect((await session.synchronize()).ok, isFalse);
+    // 冲突任务搁置，不再阻断整轮同步；仍可选入整批恢复。
+    final parked = await session.synchronize();
+    expect(parked.ok, isTrue);
+    expect(parked.message, contains('冲突待处理'));
+    expect(session.openConflicts, 1);
     expect(await session.repairScope(), hasLength(1));
     final secondRepair =
         await session.beginRepair('discard', [local['operation_id'] as String]);
@@ -1002,7 +1175,7 @@ void main() {
     await primary.close();
   });
 
-  test('另一设备修改同一行时阻塞并保留双方内容，且不推进本机游标', () async {
+  test('另一设备修改同一行时保留双方内容，增量同步推进游标但不覆盖冲突行', () async {
     final primaryPath = '${root.path}/primary.sqlite';
     await _seedPatient(primaryPath, databaseUuid);
     _writeProfile(
@@ -1030,7 +1203,7 @@ void main() {
         'mysql_database_uuid': databaseUuid,
         'device_id': deviceB,
         'actor_user_id': 1,
-        'mysql_reconnect_interval_seconds': 300,
+        'mysql_reconnect_interval_seconds': defaultReconnectIntervalSeconds,
         'primary_kind': 'sqlite_surrogate',
         'primary_sqlite_path': primaryPath,
         'data_directory': remoteRoot.path,
@@ -1052,10 +1225,15 @@ void main() {
     expect(conflicts, hasLength(1));
     expect(conflicts.single['local_json'], contains('本地名'));
     expect(conflicts.single['remote_json'], contains('远端名'));
-    final blocked = await local.synchronize();
-    expect(blocked.ok, isFalse);
-    expect(await local.cursor(), cursor);
+    final result = await local.synchronize();
+    expect(result.ok, isTrue);
+    expect(result.message, contains('冲突待处理'));
+    expect(local.openConflicts, 1);
+    expect(await local.cursor(), greaterThan(cursor));
+    expect(await local.cursor(), result.pulled);
     expect((await local.readPatient(7))?['name'], '原名');
+    expect(await local.cache.query('app_local_conflicts'), conflicts);
+    expect((await remote.readPatient(7))?['name'], '远端名');
   });
 
   test('关联删除检查权限、成员和墓碑', () async {
@@ -1174,10 +1352,6 @@ void main() {
     final spy = _SpyPatientDataSource();
     final core = PatientCoreService(
       getCurrentDataSource: () => spy,
-      getSyncMysqlConnection: () => null,
-      getDatabase: () => null,
-      getMysqlConnection: () => null,
-      getEffectiveDataSourceType: () => 'sqlite',
     );
     session.repairPending = false;
     session.blockedMessage = null;
@@ -1264,7 +1438,7 @@ void _writeProfile({
       'mysql_database_uuid': databaseUuid,
       'device_id': deviceId,
       'actor_user_id': actorUserId,
-      'mysql_reconnect_interval_seconds': 300,
+      'mysql_reconnect_interval_seconds': defaultReconnectIntervalSeconds,
       'primary_kind': 'sqlite_surrogate',
       'primary_sqlite_path': primaryPath,
       'data_directory': data.path,

@@ -1,7 +1,6 @@
 import 'package:sqflite/sqflite.dart';
 import 'package:mysql1/mysql1.dart';
 import '../../../data_sources/medical_record_data_source.dart';
-import '../../../utils/mysql_sync_connection_helper.dart';
 import '../../../models/user.dart';
 import '../../../providers/user_provider.dart';
 import '../../../config/app_defaults.dart';
@@ -23,19 +22,6 @@ class MedicalRecordDataSourceInitializer {
     required this.setError,
     required this.printLog,
   });
-
-  /// 获取用于同步的MySQL连接
-  MySqlConnection? getSyncMysqlConnection({
-    MySqlConnection? cachedConnection,
-    Function(MySqlConnection?)? onConnectionUpdate,
-  }) {
-    final dbProvider = getDatabaseProvider();
-    return MySqlSyncConnectionHelper.getSyncConnection(
-      databaseProvider: dbProvider,
-      cachedConnection: cachedConnection,
-      onConnectionUpdate: onConnectionUpdate ?? (newConnection) {},
-    );
-  }
 
   /// 获取当前MySQL连接（动态）
   MySqlConnection? getCurrentMysqlConnection({

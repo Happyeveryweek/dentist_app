@@ -12,6 +12,9 @@ import 'login_screen.dart';
 import '../theme/app_theme.dart';
 import '../providers/user_provider.dart';
 import '../widgets/lazy_indexed_stack.dart';
+import '../features/ai_assistant/ai_assistant_controller.dart';
+import '../features/ai_assistant/screens/assistant_screen.dart';
+import '../features/ai_assistant/widgets/assistant_fab.dart';
 
 class HomeScreen extends StatefulWidget {
   final int initialIndex;
@@ -25,6 +28,8 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   int _selectedIndex = 0;
   late final List<Widget> _pages;
+  final _assistant = AiAssistantController();
+  bool _assistantOpen = false;
 
   @override
   void initState() {
@@ -40,6 +45,26 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   @override
+  void dispose() {
+    _assistant.dispose();
+    super.dispose();
+  }
+
+  void _openAssistant() {
+    if (_assistantOpen) return;
+    _assistantOpen = true;
+    Navigator.of(context)
+        .push(
+          MaterialPageRoute<void>(
+            builder: (_) => AssistantScreen(controller: _assistant),
+          ),
+        )
+        .whenComplete(() {
+          if (mounted) _assistantOpen = false;
+        });
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Consumer<UserProvider>(
       builder: (context, userProvider, child) {
@@ -48,60 +73,69 @@ class _HomeScreenState extends State<HomeScreen> {
           return const LoginScreen();
         }
 
-        return Scaffold(
-          body: LazyIndexedStack(index: _selectedIndex, children: _pages),
-          bottomNavigationBar: Container(
-            decoration: BoxDecoration(
-              color: Colors.white,
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.05),
-                  blurRadius: 10,
-                  offset: const Offset(0, -2),
-                ),
-              ],
-            ),
-            child: SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
-                  children: [
-                    _buildNavItem(
-                      icon: Icons.dashboard_rounded,
-                      label: '仪表盘',
-                      index: 0,
-                      color: AppTheme.primaryColor,
-                    ),
-                    _buildNavItem(
-                      icon: Icons.people_rounded,
-                      label: '患者',
-                      index: 1,
-                      color: AppTheme.secondaryColor,
-                    ),
-                    _buildNavItem(
-                      icon: Icons.calendar_month_rounded,
-                      label: '预约',
-                      index: 2,
-                      color: AppTheme.accentColor,
-                    ),
-                    _buildNavItem(
-                      icon: Icons.business_center_rounded,
-                      label: '业务',
-                      index: 3,
-                      color: AppTheme.navigationBusiness,
-                    ),
-                    _buildNavItem(
-                      icon: Icons.settings_rounded,
-                      label: '设置',
-                      index: 4,
-                      color: AppTheme.navigationSettings,
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            Scaffold(
+              body: LazyIndexedStack(index: _selectedIndex, children: _pages),
+              bottomNavigationBar: Container(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.05),
+                      blurRadius: 10,
+                      offset: const Offset(0, -2),
                     ),
                   ],
                 ),
+                child: SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 8,
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      children: [
+                        _buildNavItem(
+                          icon: Icons.dashboard_rounded,
+                          label: '仪表盘',
+                          index: 0,
+                          color: AppTheme.primaryColor,
+                        ),
+                        _buildNavItem(
+                          icon: Icons.people_rounded,
+                          label: '患者',
+                          index: 1,
+                          color: AppTheme.secondaryColor,
+                        ),
+                        _buildNavItem(
+                          icon: Icons.calendar_month_rounded,
+                          label: '预约',
+                          index: 2,
+                          color: AppTheme.accentColor,
+                        ),
+                        _buildNavItem(
+                          icon: Icons.business_center_rounded,
+                          label: '业务',
+                          index: 3,
+                          color: AppTheme.navigationBusiness,
+                        ),
+                        _buildNavItem(
+                          icon: Icons.settings_rounded,
+                          label: '设置',
+                          index: 4,
+                          color: AppTheme.navigationSettings,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
-          ),
+            AssistantFab(onOpen: _openAssistant),
+          ],
         );
       },
     );

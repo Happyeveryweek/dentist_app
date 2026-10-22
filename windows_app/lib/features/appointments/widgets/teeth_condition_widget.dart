@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
+import '../services/latest_patient_teeth.dart';
 
 class TeethConditionWidget extends StatefulWidget {
   final List<Map<String, String>> teethData;
@@ -22,8 +23,7 @@ class _TeethConditionWidgetState extends State<TeethConditionWidget> {
   @override
   void initState() {
     super.initState();
-    _localTeethData =
-        widget.teethData.map((item) => Map<String, String>.from(item)).toList();
+    _localTeethData = normalizeAppointmentTeethData(widget.teethData);
     _controllers = _localTeethData
         .map(
           (item) => {
@@ -84,26 +84,17 @@ class _TeethConditionWidgetState extends State<TeethConditionWidget> {
               ),
             ],
           ),
-          if (_localTeethData.isEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Text(
-                '暂无牙位信息',
-                style: TextStyle(color: tokens.textMuted),
-              ),
-            )
-          else
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                for (int index = 0;
-                    index < _localTeethData.length;
-                    index++) ...[
-                  if (index > 0) const SizedBox(width: 4),
-                  Expanded(child: _buildCrossWidget(index)),
-                ],
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              for (int index = 0;
+                  index < appointmentDentalChartCount;
+                  index++) ...[
+                if (index > 0) const SizedBox(width: 4),
+                Expanded(child: _buildCrossWidget(index)),
               ],
-            ),
+            ],
+          ),
         ],
       ),
     );

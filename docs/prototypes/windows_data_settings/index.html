@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light">
+  <title>数据与备份 · 牙科诊所管理系统</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <svg class="svg-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-tooth" viewBox="0 0 24 24"><path d="M12 5C8 2 3 4 4 10s3 12 5 10l2-6h2l2 6c2 2 4-4 5-10s-4-8-8-5Z"/><path d="m8 7 3 1"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 5a3 3 0 0 1 0 6m3 10v-3a6 6 0 0 0-2-4"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 11h18m-14 5 3 2 5-4"/></symbol>
+    <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M20 8V5H5a2 2 0 0 0 0 4h16v12H5a2 2 0 0 1-2-2V7m18 7h-6v4h6"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="m3 7 9-4 9 4v13H3V7Zm0 0h18M9 11h6"/></symbol>
+    <symbol id="i-cart" viewBox="0 0 24 24"><path d="M2 3h3l3 12h11l3-8H6"/><circle cx="9" cy="20" r="1"/><circle cx="19" cy="20" r="1"/></symbol>
+    <symbol id="i-record" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="15" rx="3"/><path d="M8 6V3h8v3m-4 5v6m-3-3h6"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="m9 3-1 3-3 1 1 4-2 2 2 4h3l2 4 4-1 1-3 4-1-1-4 2-2-2-4h-3l-2-4Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/></symbol>
+    <symbol id="i-backup" viewBox="0 0 24 24"><path d="M6 18a5 5 0 0 1-1-10 7 7 0 0 1 13-2 6 6 0 0 1 1 12M12 21V10m-4 4 4-4 4 4"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H5v18h14V8l-5-5Zm0 0v5h5M8 12h8m-8 4h5"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6h7l2 3h9v12H3V6Z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-5-5 5 5-5 5"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="m12 3 8 3v7c0 5-8 9-8 9s-8-4-8-9V6l8-3Z"/><path d="m8 12 3 3 5-5"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 9a8 8 0 1 0 0 7M20 3v6h-6"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v1"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 4H4v16h5m5-12 4 4-4 4m-6-4h13"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="m10 14 4-4m-5 7-2 2a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m2-2 2-2a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0"/></symbol>
+  </svg>
+
+  <div class="window-bar"><span><svg class="icon"><use href="#i-tooth"/></svg>牙科诊所管理系统</span><span class="window-controls" aria-hidden="true">─<span>□</span>×</span></div>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand"><div class="brand-mark"><svg><use href="#i-tooth"/></svg></div><strong>牙科诊所管理系统</strong><small>DENTAL CLINIC</small></div>
+      <nav class="main-nav" aria-label="应用导航">
+        <span class="nav-label">工作空间</span>
+        <button disabled><svg class="icon"><use href="#i-grid"/></svg>仪表盘</button>
+        <button disabled><svg class="icon"><use href="#i-users"/></svg>患者管理</button>
+        <button disabled><svg class="icon"><use href="#i-calendar"/></svg>预约管理</button>
+        <button disabled><svg class="icon"><use href="#i-wallet"/></svg>财务管理</button>
+        <button disabled><svg class="icon"><use href="#i-box"/></svg>材料管理</button>
+        <button disabled><svg class="icon"><use href="#i-cart"/></svg>采购管理</button>
+        <button disabled><svg class="icon"><use href="#i-record"/></svg>病历管理</button>
+        <button disabled><svg class="icon"><use href="#i-users"/></svg>用户管理</button>
+        <span class="nav-label second-label">偏好与管理</span>
+        <button class="active" aria-current="page"><svg class="icon"><use href="#i-settings"/></svg>系统设置<span class="nav-dot"></span></button>
+      </nav>
+      <div class="profile"><span class="avatar">东</span><div><strong>admin</strong><small>管理员</small></div><svg class="icon"><use href="#i-shield"/></svg></div>
+      <div class="version">DENTAL CLINIC <span>v1.0.0</span></div>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar"><div class="breadcrumb">系统设置<svg class="icon"><use href="#i-chevron"/></svg><strong id="breadcrumb-current">数据源配置</strong></div><div class="top-meta"><span class="prototype-label">HTML 交互稿</span><span class="date"><svg class="icon"><use href="#i-calendar"/></svg>2026 年 10 月 19 日 · 周一</span></div></header>
+      <main>
+        <div class="page-heading"><div><div class="eyebrow">DATA & STORAGE</div><h1>数据与备份</h1><p>管理诊所的数据连接与本地备份。</p></div><div class="heading-symbol"><svg><use href="#i-db"/></svg></div></div>
+        <div class="tabs" role="tablist" aria-label="数据设置"><button id="source-tab" class="tab active" role="tab" aria-selected="true" aria-controls="source-page" tabindex="0" data-page="source"><svg class="icon"><use href="#i-db"/></svg>数据源配置</button><button id="backup-tab" class="tab" role="tab" aria-selected="false" aria-controls="backup-page" tabindex="-1" data-page="backup"><svg class="icon"><use href="#i-backup"/></svg>备份与恢复</button></div>
+
+        <section id="source-page" class="page-panel" role="tabpanel" aria-labelledby="source-tab">
+          <div class="connection-strip"><span class="status-icon"><svg class="icon"><use href="#i-check"/></svg></span><div><strong>当前连接 <span class="badge success">已连接</span></strong><p><span id="effective-source">MySQL 主库</span><span class="separator">/</span><span id="effective-address" class="mono"></span></p></div><span class="strip-note">当前生效配置</span></div>
+          <div class="source-layout">
+            <form id="source-form" class="card connection-card">
+              <div class="card-heading"><div><h2>连接配置</h2><p>所有业务模块共用此数据源。</p></div><span id="edit-badge" class="badge neutral">已保存</span></div>
+              <fieldset class="mode-picker"><legend class="field-label">业务数据源</legend><label class="choice selected"><input type="radio" name="source" value="mysql" checked><span class="choice-icon"><svg class="icon"><use href="#i-db"/></svg></span><span><strong>MySQL 主库</strong><small>主库连接 · 支持离线副本</small></span><span class="radio-mark"></span></label><label class="choice"><input type="radio" name="source" value="sqlite"><span class="choice-icon"><svg class="icon"><use href="#i-file"/></svg></span><span><strong>独立 SQLite</strong><small>本地文件 · 独立使用</small></span><span class="radio-mark"></span></label></fieldset>
+              <div id="mysql-fields">
+                <div class="form-grid host-row"><label>主机地址<input id="host" name="host" autocomplete="off" required></label><label>端口<input id="port" name="port" type="number" min="1" max="65535" required></label></div>
+                <div class="form-grid"><label>数据库名<input id="database" name="database" autocomplete="off" required></label><label>MySQL 连接账号<input id="db-user" name="db-user" autocomplete="off" required></label></div>
+                <label class="password-label">MySQL 连接密码<span class="input-with-action"><input id="db-password" type="password" autocomplete="off" placeholder="输入连接密码（演示）"><button id="toggle-password" class="icon-button" type="button" aria-label="显示密码" aria-pressed="false"><svg class="icon"><use href="#i-eye"/></svg></button></span></label>
+                <div class="login-row"><label>应用登录用户名<input id="app-user" name="app-user" autocomplete="off" required></label><p><svg class="icon"><use href="#i-info"/></svg><span>诊所软件账号，与数据库连接账号分开设置。</span></p></div>
+                <div class="test-row"><span id="connection-feedback" role="status">保存前可先测试连接</span><button id="test-connection" type="button" class="button outline"><svg class="icon"><use href="#i-link"/></svg>测试连接</button></div>
+              </div>
+              <div id="sqlite-fields" hidden><label>独立 SQLite 文件<div class="path-picker"><input id="sqlite-path" placeholder="选择已有数据库文件" readonly><button type="button" class="button outline" id="select-sqlite"><svg class="icon"><use href="#i-folder"/></svg>选择文件</button></div></label><input type="file" id="sqlite-file" accept=".db,.sqlite,.sqlite3" hidden><div class="quiet-note"><svg class="icon"><use href="#i-info"/></svg><p>此文件独立使用，不参与 MySQL 同步。请选择已有独立库。</p></div></div>
+              <div class="form-footer"><span><svg class="icon"><use href="#i-info"/></svg>连接变更在完整重启后生效</span><div><button id="cancel-edit" type="button" class="button plain">取消修改</button><button id="save-config" type="submit" class="button primary">保存配置</button></div></div>
+            </form>
+            <div class="source-aside">
+              <section id="reconnect-card" class="card small-card"><div class="small-card-heading"><span class="tile"><svg class="icon"><use href="#i-refresh"/></svg></span><h2>断线重连</h2></div><p>离线后，自动检测主库是否恢复。</p><fieldset class="segments"><legend class="sr-only">重连周期</legend><label><input type="radio" name="reconnect" value="15"><span>15 秒</span></label><label><input type="radio" name="reconnect" value="30" checked><span>30 秒</span></label><label><input type="radio" name="reconnect" value="60"><span>1 分钟</span></label></fieldset><div class="mini-footer"><small id="reconnect-current">当前 30 秒 · 默认</small><button id="save-reconnect" class="text-button" type="button">单独保存<svg class="icon"><use href="#i-arrow"/></svg></button></div></section>
+              <section id="replica-card" class="card small-card"><div class="small-card-heading"><span class="tile"><svg class="icon"><use href="#i-shield"/></svg></span><h2>本机专属副本</h2><span class="badge neutral">系统管理</span></div><div class="file-summary"><svg class="icon"><use href="#i-file"/></svg><div><strong>cache_v1.sqlite</strong><small>主库的本地离线副本</small></div></div><p>断网时读取副本，必要录入在联网后自动回传。</p><details><summary>查看文件位置</summary><code class="path-detail" id="replica-location"></code></details></section>
+              <section class="backup-shortcut"><span class="tile"><svg class="icon"><use href="#i-backup"/></svg></span><div><h3>备份与恢复</h3><p id="backup-summary">当前对象：MySQL 专属副本</p></div><button class="icon-button" type="button" data-go="backup" aria-label="前往备份与恢复"><svg class="icon"><use href="#i-arrow"/></svg></button></section>
+            </div>
+          </div>
+        </section>
+
+        <section id="backup-page" class="page-panel" role="tabpanel" aria-labelledby="backup-tab" hidden>
+          <section class="card target-card"><div class="card-heading"><div><h2>备份对象</h2><p>单独选择，不影响日常业务数据源。</p></div><span class="badge neutral">当前业务：MySQL 主库</span></div><fieldset class="backup-targets"><legend class="sr-only">选择备份对象</legend><label class="choice"><input type="radio" name="target" value="primary"><span class="choice-icon"><svg class="icon"><use href="#i-db"/></svg></span><span><strong>MySQL 主库</strong><small>备份服务端数据</small></span><span class="radio-mark"></span></label><label class="choice selected"><input type="radio" name="target" value="replica" checked><span class="choice-icon"><svg class="icon"><use href="#i-shield"/></svg></span><span><strong>MySQL 专属副本</strong><small>包含本机未回传数据</small></span><span class="radio-mark"></span></label><label class="choice"><input type="radio" name="target" value="standalone"><span class="choice-icon"><svg class="icon"><use href="#i-file"/></svg></span><span><strong>独立 SQLite</strong><small>备份指定本地文件</small></span><span class="radio-mark"></span></label></fieldset><div class="target-summary"><span><svg class="icon"><use href="#i-file"/></svg><strong id="target-file">cache_v1.sqlite</strong><span id="target-format" class="badge neutral">SQLite + manifest</span></span><button type="button" class="text-button" id="target-details">查看详情<svg class="icon"><use href="#i-chevron"/></svg></button></div></section>
+          <div class="backup-layout">
+            <div class="backup-left">
+              <section class="card destination-card"><div class="card-heading"><div><h2>备份保存位置</h2><p>同一份快照，可同时保存到两个目录。</p></div><svg class="section-icon"><use href="#i-folder"/></svg></div><div class="directory-row"><span class="directory-icon"><svg class="icon"><use href="#i-folder"/></svg></span><div><div class="directory-label">目录 1 <span class="badge neutral">主要位置</span></div><code id="directory-1"></code></div><button class="button outline small" type="button" data-directory="1">更改</button></div><div class="directory-row"><span class="directory-icon"><svg class="icon"><use href="#i-folder"/></svg></span><div><div class="directory-label">目录 2 <span class="badge neutral">额外副本</span></div><code id="directory-2"></code></div><button class="button outline small" type="button" data-directory="2">更改</button></div><div class="backup-action-row"><div><small>此对象最近成功备份</small><strong id="last-backup">暂无记录</strong></div><button id="backup-now" type="button" class="button primary"><svg class="icon"><use href="#i-backup"/></svg>立即备份</button></div><div class="backup-progress" hidden><span></span></div><p id="backup-feedback" class="inline-feedback" role="status" hidden></p></section>
+              <section class="card auto-card"><div class="auto-heading"><span class="tile"><svg class="icon"><use href="#i-clock"/></svg></span><div><h2>自动备份</h2><p id="auto-description">按设定周期，自动备份当前对象。</p></div><button id="auto-toggle" class="switch" type="button" role="switch" aria-checked="false" aria-label="自动备份"><span></span></button></div><div class="auto-options"><label for="backup-frequency">备份频率</label><select id="backup-frequency" disabled><option value="1">每天</option><option value="3">每 3 天</option><option value="7">每周</option><option value="30">每 30 天</option></select><span id="auto-status" class="badge neutral">已关闭</span></div><div class="auto-note"><svg class="icon"><use href="#i-info"/></svg>仅在应用运行且已登录时执行，错过的任务下次运行补做。</div></section>
+            </div>
+            <div class="backup-right">
+              <section class="card restore-card"><div class="small-card-heading"><span class="tile"><svg class="icon"><use href="#i-refresh"/></svg></span><h2>从备份恢复</h2></div><div class="restore-illustration"><svg><use href="#i-file"/></svg><span><svg class="icon"><use href="#i-refresh"/></svg></span></div><h3 id="restore-title">恢复本机专属副本</h3><p id="restore-description">选取备份后，先检查来源与恢复条件。</p><span id="restore-limit" class="restore-limit"><svg class="icon"><use href="#i-shield"/></svg>仅限同一数据库、同一设备</span><button id="restore-open" class="button outline wide" type="button"><svg class="icon"><use href="#i-folder"/></svg>选择备份文件</button><details id="restore-rules"><summary>恢复前需要了解什么？</summary><p id="restore-rule-text"></p></details></section>
+              <button id="show-logs" type="button" class="card log-shortcut"><span class="tile"><svg class="icon"><use href="#i-clock"/></svg></span><span><strong>备份日志</strong><small>查看备份结果与失败原因</small></span><svg class="icon"><use href="#i-chevron"/></svg></button>
+            </div>
+          </div>
+          <div class="page-footnote"><svg class="icon"><use href="#i-shield"/></svg>恢复前先核对对象与影响范围，确认后才执行。</div>
+        </section>
+        <footer class="prototype-footer"><span class="tiny-dot"></span>本地交互设计稿<span>连接、备份与恢复操作均为演示</span></footer>
+      </main>
+    </div>
+  </div>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <dialog id="detail-dialog"><div class="dialog-heading"><h2 id="dialog-title"></h2><button id="dialog-close" type="button" class="icon-button" aria-label="关闭"><svg class="icon"><use href="#i-close"/></svg></button></div><div id="dialog-content"></div><div class="dialog-footer"><button id="dialog-done" type="button" class="button primary">知道了</button></div></dialog>
+  <script src="prototype.js"></script>
+</body>
+</html>

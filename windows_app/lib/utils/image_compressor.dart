@@ -27,17 +27,17 @@ class ImageCompressor {
   // 头像最大尺寸（像素）
   static const int maxAvatarSize = 200;
 
-  // 材料图片最大尺寸（像素）
-  static const int maxMaterialImageSize = 1024;
+  // 材料图片最大尺寸（像素）：2048 保证病历、处方等小字可辨认
+  static const int maxMaterialImageSize = 2048;
 
   // 缩略图最大尺寸（像素）
-  static const int maxThumbnailSize = 200;
+  static const int maxThumbnailSize = 400;
 
   // 压缩质量（0-100）
   static const int compressionQuality = 85;
 
   // 缩略图压缩质量
-  static const int thumbnailQuality = 80;
+  static const int thumbnailQuality = 85;
 
   /// 压缩图片数据
   ///

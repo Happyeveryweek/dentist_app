@@ -36,7 +36,8 @@ void main() {
     expect(decoded['teethData'][0]['bottomRight'], '48');
   });
 
-  testWidgets('appointment editor renders imported teeth cross count', (
+  testWidgets('appointment editor shows two crosses and preserves hidden data',
+      (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -60,9 +61,10 @@ void main() {
     );
 
     expect(find.text('牙位 1'), findsOneWidget);
-    expect(find.text('牙位 2'), findsNothing);
+    expect(find.text('牙位 2'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
+    List<Map<String, String>>? changed;
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.lightTheme,
@@ -71,14 +73,14 @@ void main() {
             key: const ValueKey('three-crosses'),
             teethData: List.generate(
               3,
-              (_) => {
-                'topLeft': '',
+              (index) => {
+                'topLeft': index == 2 ? '48' : '',
                 'topRight': '',
                 'bottomLeft': '',
                 'bottomRight': '',
               },
             ),
-            onChanged: (_) {},
+            onChanged: (value) => changed = value,
           ),
         ),
       ),
@@ -86,7 +88,12 @@ void main() {
 
     expect(find.text('牙位 1'), findsOneWidget);
     expect(find.text('牙位 2'), findsOneWidget);
-    expect(find.text('牙位 3'), findsOneWidget);
+    expect(find.text('牙位 3'), findsNothing);
+    expect(find.byType(TextField), findsNWidgets(8));
+    await tester.enterText(find.byType(TextField).first, '11');
+    expect(changed, hasLength(3));
+    expect(changed?[0]['topLeft'], '11');
+    expect(changed?[2]['topLeft'], '48');
     expect(tester.takeException(), isNull);
   });
 }

@@ -1,139 +1,83 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:intl/intl.dart';
+
 import '../../../theme/theme_context_extensions.dart';
 import '../../../providers/settings_provider.dart';
 import '../../../widgets/compact_dropdown_form_field.dart';
+import '../../../widgets/success_toast.dart';
+import 'data_settings_widgets.dart';
 
 class AutoBackupSettings extends StatelessWidget {
-  const AutoBackupSettings({Key? key}) : super(key: key);
+  const AutoBackupSettings({super.key, this.enabled = true});
+  final bool enabled;
+  static const _intervals = [1, 3, 5, 7, 14, 30];
+
+  Future<void> _update(
+      BuildContext context, Future<void> Function() save) async {
+    try {
+      await save();
+    } catch (_) {
+      if (context.mounted) {
+        AppToastManager.showError(context, message: '自动备份设置未保存，请重试。');
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final settingsProvider = Provider.of<SettingsProvider>(context);
-    final lastBackupDate = settingsProvider.lastBackupDate;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: context.tokens.primaryAccent.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(Icons.schedule,
-                  color: context.tokens.primaryAccent, size: 20),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    '自动备份',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 15,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    settingsProvider.autoBackup
-                        ? '每${settingsProvider.backupInterval}天自动备份一次'
-                        : '自动备份已关闭',
-                    style: TextStyle(
-                      color: context.colors.onSurfaceVariant,
-                      fontSize: 13,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Switch(
-              mouseCursor: SystemMouseCursors.click,
-              value: settingsProvider.autoBackup,
-              activeThumbColor: context.tokens.primaryAccent,
-              onChanged: (value) async {
-                await settingsProvider.setAutoBackup(value);
-              },
-            ),
-          ],
-        ),
-
-        // 显示上次备份时间（无论是否启用自动备份）
-        if (lastBackupDate != null)
-          Padding(
-            padding: const EdgeInsets.only(left: 36, top: 4, bottom: 8),
-            child: Row(
-              children: [
-                Icon(Icons.history, size: 16, color: context.tokens.textMuted),
-                const SizedBox(width: 8),
-                Text(
-                  '上次备份: ${DateFormat('yyyy-MM-dd HH:mm').format(lastBackupDate)}',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: context.tokens.textMuted,
-                  ),
-                ),
-              ],
-            ),
+    final settings = context.watch<SettingsProvider>();
+    final confirmed = settings.backupTargetV2 != null;
+    return DataSettingsCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        DataSettingsHeading(
+          title: '自动备份',
+          subtitle: '按设定周期，自动备份当前对象。',
+          icon: Icons.schedule,
+          trailing: Switch(
+            mouseCursor: SystemMouseCursors.click,
+            value: settings.autoBackup,
+            onChanged: enabled && (confirmed || settings.autoBackup)
+                ? (value) =>
+                    _update(context, () => settings.setAutoBackup(value))
+                : null,
           ),
-
-        // 仅当自动备份开启时显示备份间隔设置
-        if (settingsProvider.autoBackup)
-          Padding(
-            padding: const EdgeInsets.only(left: 36, top: 8, bottom: 16),
-            child: Row(
-              children: [
-                const Text('备份间隔: '),
-                const SizedBox(width: 8),
-                SizedBox(
-                  width: 100,
+        ),
+        const SizedBox(height: 20),
+        Wrap(
+            spacing: 14,
+            runSpacing: 12,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text('备份频率',
+                  style:
+                      TextStyle(fontSize: 13, color: context.tokens.textMuted)),
+              SizedBox(
+                  width: 140,
                   child: CompactDropdownFormField<int>(
-                    value: settingsProvider.backupInterval,
-                    menuMaxHeight: 220,
-                    decoration: InputDecoration(
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: BorderSide(color: context.tokens.border),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: BorderSide(color: context.tokens.border),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide:
-                            BorderSide(color: context.tokens.primaryAccent),
-                      ),
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 8,
-                      ),
-                    ),
-                    items: [1, 3, 5, 7, 14, 30].map((days) {
-                      return CompactDropdownItem<int>(
-                        value: days,
-                        child: Text('$days 天'),
-                      );
-                    }).toList(),
-                    onChanged: (value) async {
+                    value: settings.backupInterval,
+                    enabled: enabled && confirmed && settings.autoBackup,
+                    decoration: const InputDecoration(
+                        isDense: true,
+                        contentPadding:
+                            EdgeInsets.symmetric(horizontal: 12, vertical: 10)),
+                    items: [
+                      for (final days in _intervals)
+                        CompactDropdownItem(
+                            value: days,
+                            child: Text(days == 1 ? '每天' : '每 $days 天'))
+                    ],
+                    onChanged: (value) {
                       if (value != null) {
-                        await settingsProvider.setBackupInterval(value);
+                        _update(
+                            context, () => settings.setBackupInterval(value));
                       }
                     },
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-        const Divider(),
-      ],
+                  )),
+              DataSettingsBadge(settings.autoBackup ? '已开启' : '已关闭'),
+            ]),
+        const SizedBox(height: 18),
+        const DataSettingsNote('仅在应用运行且已登录时执行，错过的任务下次运行补做。'),
+      ]),
     );
   }
 }

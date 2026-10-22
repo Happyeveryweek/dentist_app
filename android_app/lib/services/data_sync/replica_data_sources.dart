@@ -253,7 +253,7 @@ class ReplicaFinancialDataSource extends SqliteFinancialDataSource {
     );
     if (rows.isEmpty) return false;
     await session.saveAggregate(
-      type: CommandType.financialSave,
+      type: CommandType.financialDeleteItemAndCleanup,
       id: rows.single['financial_record_id'] as int,
       fields: const {},
       children: [
@@ -351,7 +351,7 @@ class ReplicaPurchaseDataSource extends SqlitePurchaseDataSource {
     required int purchaseRecordId,
   }) async {
     await session.saveAggregate(
-      type: CommandType.purchaseSave,
+      type: CommandType.purchaseDeleteItemAndCleanup,
       id: purchaseRecordId,
       fields: const {},
       children: [

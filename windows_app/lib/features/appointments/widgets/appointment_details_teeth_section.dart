@@ -54,6 +54,8 @@ class AppointmentDetailsTeethSection extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 for (final entry in normalizeAppointmentTeethData(teethData)
+                    .take(appointmentDentalChartCount)
+                    .toList()
                     .asMap()
                     .entries) ...[
                   if (entry.key > 0) const SizedBox(width: 16),

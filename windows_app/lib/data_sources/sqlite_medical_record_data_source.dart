@@ -3,6 +3,8 @@ import '../models/patient_medical_record.dart';
 import '../models/medical_record_template.dart';
 import '../utils/log_manager.dart';
 import 'medical_record_data_source.dart';
+import '../models/template_initialization_result.dart';
+import '../features/medical_records/services/medical_record_template_seeder.dart';
 
 /// SQLite 病历数据源实现
 class SqliteMedicalRecordDataSource implements MedicalRecordDataSource {
@@ -150,10 +152,11 @@ class SqliteMedicalRecordDataSource implements MedicalRecordDataSource {
   }
 
   @override
-  Future<List<MedicalRecordTemplate>> getTemplatesByCategory(
-      String category) async {
+  Future<List<MedicalRecordTemplate>> getTemplatesByCategory(String category,
+      {bool includeInactive = false}) async {
     final maps = await _database.query('medical_record_templates',
-        where: 'category = ? AND is_active = 1',
+        where:
+            includeInactive ? 'category = ?' : 'category = ? AND is_active = 1',
         whereArgs: [category],
         orderBy: 'sort_order ASC, name ASC');
     return maps.map((m) => MedicalRecordTemplate.fromMap(m)).toList();
@@ -199,9 +202,8 @@ class SqliteMedicalRecordDataSource implements MedicalRecordDataSource {
   }
 
   @override
-  Future<bool> initializeDefaultTemplates() async {
-    return false;
-  }
+  Future<TemplateInitializationResult> initializeDefaultTemplates() =>
+      MedicalRecordTemplateSeeder.supplement(this);
 
   @override
   Future<bool> hasTemplateData() async {

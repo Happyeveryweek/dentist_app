@@ -278,9 +278,13 @@ class PatientListCard extends StatelessWidget {
       children: [
         Icon(icon, size: 16, color: color),
         const SizedBox(width: 4),
-        Text(
-          text,
-          style: const TextStyle(color: AppTheme.secondaryText, fontSize: 13),
+        Flexible(
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: AppTheme.secondaryText, fontSize: 13),
+          ),
         ),
       ],
     );

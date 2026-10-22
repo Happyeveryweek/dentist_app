@@ -228,12 +228,12 @@ void main() {
     );
   });
 
-  test('五个重连间隔都要到点才触发，并且始终只有一个计时器', () {
+  test('三个重连间隔都要到点才触发，并且始终只有一个计时器', () {
     final clock = DeadlineScheduler();
     final coordinator = DataSourceCoordinator(scheduler: clock);
     coordinator.activateForIsolatedTest(databaseUuid: databaseUuid);
     coordinator.degradeToCache();
-    for (final seconds in [300, 600, 1800, 3600, 21600]) {
+    for (final seconds in [15, 30, 60]) {
       coordinator.setReconnectInterval(seconds, persistedKnown: true);
       expect(clock.activeTimers, 1);
       final fired = clock.fired;

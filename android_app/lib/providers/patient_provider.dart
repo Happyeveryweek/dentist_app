@@ -3,7 +3,6 @@ import '../services/data_sync/replica_provider_mixin.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import '../models/database_models.dart';
-import 'package:sqflite/sqflite.dart';
 import '../utils/database_operation_wrapper.dart';
 import '../data_sources/patient_data_source.dart'
     hide SqlitePatientDataSource, MySqlPatientDataSource;
@@ -14,6 +13,7 @@ import '../features/patients/services/patient_export_service.dart';
 import '../features/patients/helpers/patient_cache_helper.dart';
 import '../features/patients/services/patient_deletion_service.dart';
 import '../utils/app_logger.dart';
+import '../features/patients/services/medical_record_number.dart';
 
 // 患者管理提供者，专门处理患者相关的状态管理和流程编排
 class PatientProvider extends ChangeNotifier with ReplicaProviderMixin {
@@ -214,36 +214,16 @@ class PatientProvider extends ChangeNotifier with ReplicaProviderMixin {
     });
   }
 
-  // 获取最大病历号
+  /// 当前最大病历号：优先读本机缓存库（与 AI 录入共用 medical_record_number.dart）。
+  /// 读不到时抛出异常，调用方必须提示并阻止保存，不能按 0／1 继续。
   Future<int> getMaxMedicalRecordNumber() async {
-    try {
-      AppLogger.info('正在获取最大病历号...');
-      if (_initService.dataSourceType == 'sqlite') {
-        final db = _initService.sqliteDataSource?.database;
-        if (db != null) {
-          final result = await db.rawQuery(
-            'SELECT MAX(medical_record_number) as max_id FROM patients',
-          );
-          final maxId = Sqflite.firstIntValue(result) ?? 0;
-          AppLogger.info('SQLite数据库中的最大病历号: $maxId');
-          return maxId;
-        }
-      } else if (_initService.dataSourceType == 'mysql') {
-        final conn = _initService.mysqlDataSource;
-        if (conn != null) {
-          // 这里需要从 MySQL 数据源获取连接，暂时跳过
-          AppLogger.info('MySQL 数据源暂不支持获取最大病历号');
-          return 0;
-        }
-      }
-
-      // 如果无法获取数据，默认返回0，新病历号为1
-      AppLogger.info('无法获取最大病历号，使用默认值0');
-      return 0;
-    } catch (e) {
-      AppLogger.info('获取最大病历号错误: $e');
-      return 0;
+    final session = protocolSession;
+    if (session != null) return maxMedicalRecordNumber(session.cache);
+    if (_initService.dataSourceType == 'sqlite') {
+      final db = _initService.sqliteDataSource?.database;
+      if (db != null) return maxMedicalRecordNumber(db);
     }
+    throw StateError('无法读取本机病历号，请检查数据连接后重试');
   }
 
   // 分页获取患者（带权限过滤）

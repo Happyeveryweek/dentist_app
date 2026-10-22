@@ -53,71 +53,68 @@ class FinancialQueryService {
     final wrapper = _dbWrapper;
     if (wrapper == null) return 0;
 
-    return await wrapper.wrapOperation(
-      'getFinancialRecordsCount',
-      () async {
-        try {
-          int count = 0;
+    return await wrapper.wrapOperation('getFinancialRecordsCount', () async {
+      try {
+        int count = 0;
 
-          if (_dataSourceType == 'sqlite') {
-            final db = _database;
-            if (db == null) return 0;
+        if (_dataSourceType == 'sqlite') {
+          final db = _database;
+          if (db == null) return 0;
 
-            // 构建查询条件
-            List<String> conditions = ['fr.patient_id IS NOT NULL'];
-            List<dynamic> queryArgs = [];
+          // 构建查询条件
+          List<String> conditions = ['fr.patient_id IS NOT NULL'];
+          List<dynamic> queryArgs = [];
 
-            // 权限过滤：基于医生字段
-            final doctorFilter = _permissionService.getDoctorFilter();
-            if (doctorFilter != null &&
-                _permissionService.shouldFilterByDoctor()) {
-              conditions.add('p.doctor = ?');
-              queryArgs.add(doctorFilter);
-            }
-
-            final result = await db.rawQuery('''
-            SELECT COUNT(*) as count
-            FROM financial_records fr
-            LEFT JOIN patients p ON fr.patient_id = p.id
-            WHERE ${conditions.join(' AND ')}
-          ''', queryArgs);
-            if (result.isNotEmpty) {
-              count = result.first['count'] as int;
-            }
-          } else if (_dataSourceType == 'mysql') {
-            final conn = _currentMysqlConnection;
-            if (conn == null) return 0;
-
-            // 构建查询条件
-            List<String> conditions = ['fr.patient_id IS NOT NULL'];
-            List<dynamic> queryArgs = [];
-
-            // 权限过滤：基于医生字段
-            final doctorFilter = _permissionService.getDoctorFilter();
-            if (doctorFilter != null &&
-                _permissionService.shouldFilterByDoctor()) {
-              conditions.add('p.doctor = ?');
-              queryArgs.add(doctorFilter);
-            }
-
-            final results = await conn.query('''
-            SELECT COUNT(*) as count
-            FROM financial_records fr
-            LEFT JOIN patients p ON fr.patient_id = p.id
-            WHERE ${conditions.join(' AND ')}
-          ''', queryArgs);
-            if (results.isNotEmpty) {
-              count = int.tryParse(results.first['count'].toString()) ?? 0;
-            }
+          // 权限过滤：基于医生字段
+          final doctorFilter = _permissionService.getDoctorFilter();
+          if (doctorFilter != null &&
+              _permissionService.shouldFilterByDoctor()) {
+            conditions.add('p.doctor = ?');
+            queryArgs.add(doctorFilter);
           }
-          return count;
-        } catch (e) {
-          AppLogger.info('获取财务记录总数失败: $e');
-          if (_isConnectionError(e)) rethrow;
-          return 0;
+
+          final result = await db.rawQuery('''
+            SELECT COUNT(*) as count
+            FROM financial_records fr
+            LEFT JOIN patients p ON fr.patient_id = p.id
+            WHERE ${conditions.join(' AND ')}
+          ''', queryArgs);
+          if (result.isNotEmpty) {
+            count = result.first['count'] as int;
+          }
+        } else if (_dataSourceType == 'mysql') {
+          final conn = _currentMysqlConnection;
+          if (conn == null) return 0;
+
+          // 构建查询条件
+          List<String> conditions = ['fr.patient_id IS NOT NULL'];
+          List<dynamic> queryArgs = [];
+
+          // 权限过滤：基于医生字段
+          final doctorFilter = _permissionService.getDoctorFilter();
+          if (doctorFilter != null &&
+              _permissionService.shouldFilterByDoctor()) {
+            conditions.add('p.doctor = ?');
+            queryArgs.add(doctorFilter);
+          }
+
+          final results = await conn.query('''
+            SELECT COUNT(*) as count
+            FROM financial_records fr
+            LEFT JOIN patients p ON fr.patient_id = p.id
+            WHERE ${conditions.join(' AND ')}
+          ''', queryArgs);
+          if (results.isNotEmpty) {
+            count = int.tryParse(results.first['count'].toString()) ?? 0;
+          }
         }
-      },
-    );
+        return count;
+      } catch (e) {
+        AppLogger.info('获取财务记录总数失败: $e');
+        if (_isConnectionError(e)) rethrow;
+        return 0;
+      }
+    });
   }
 
   /// 分页获取财务记录

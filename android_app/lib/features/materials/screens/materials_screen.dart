@@ -1,3 +1,4 @@
+import 'package:dentist_app/utils/refresh_with_sync.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -359,7 +360,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
                 _isLoading
                     ? const Center(child: CircularProgressIndicator())
                     : RefreshIndicator(
-                      onRefresh: _refresh,
+                      onRefresh: () => refreshWithSync(context, _refresh),
                       child: _buildBody(),
                     ),
           ),

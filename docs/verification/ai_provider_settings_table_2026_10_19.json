@@ -1,0 +1,11 @@
+{
+  "database": "dental_clinic",
+  "table": "ai_provider_settings",
+  "created": true,
+  "column_count": 13,
+  "account_device_unique_index_verified": true,
+  "row_count_after": 0,
+  "plaintext_key_column_present": false,
+  "key_data_copied": false,
+  "verified_at_utc": "2026-10-19T13:15:28.816289Z"
+}

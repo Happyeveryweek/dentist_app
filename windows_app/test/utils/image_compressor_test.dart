@@ -17,23 +17,23 @@ void main() {
     }
   });
 
-  test('材料图片在后台压缩后长边不超过 1024，小图不放大', () async {
+  test('材料图片在后台压缩后长边不超过 2048，小图不放大', () async {
     final largeFile = File('${tempDir.path}/large.png');
     await largeFile.writeAsBytes(
-      img.encodePng(img.Image(width: 1200, height: 800)),
+      img.encodePng(img.Image(width: 3000, height: 2000)),
     );
     final largeResult = await ImageCompressor.compressImageFile(largeFile);
     final largeImage = img.decodeJpg(largeResult.compressedBytes);
 
     expect(largeResult.imageType, 'jpg');
     expect(largeImage, isNotNull);
-    expect(largeImage!.width, lessThanOrEqualTo(1024));
-    expect(largeImage.height, lessThanOrEqualTo(1024));
+    expect(largeImage!.width, lessThanOrEqualTo(2048));
+    expect(largeImage.height, lessThanOrEqualTo(2048));
     expect(
       largeImage.width > largeImage.height
           ? largeImage.width
           : largeImage.height,
-      1024,
+      2048,
     );
 
     final smallFile = File('${tempDir.path}/small.jpg');
@@ -48,14 +48,14 @@ void main() {
     expect(smallImage?.height, 80);
   });
 
-  test('缩略图长边不超过 200', () async {
-    final source = img.encodeJpg(img.Image(width: 1024, height: 683));
+  test('缩略图长边不超过 400', () async {
+    final source = img.encodeJpg(img.Image(width: 2048, height: 1365));
     final thumbnail = await ImageCompressor.generateThumbnail(source);
     final decoded = img.decodeJpg(thumbnail);
 
     expect(decoded, isNotNull);
-    expect(decoded!.width, lessThanOrEqualTo(200));
-    expect(decoded.height, lessThanOrEqualTo(200));
+    expect(decoded!.width, lessThanOrEqualTo(400));
+    expect(decoded.height, lessThanOrEqualTo(400));
     expect(
       decoded.width > decoded.height ? decoded.width : decoded.height,
       ImageCompressor.maxThumbnailSize,

@@ -7,7 +7,8 @@ class AppointmentActionButtons extends StatelessWidget {
   final String? patientDoctor;
   final Function(String) onChangeStatus;
 
-  const AppointmentActionButtons({super.key, 
+  const AppointmentActionButtons({
+    super.key,
     required this.status,
     required this.patientDoctor,
     required this.onChangeStatus,

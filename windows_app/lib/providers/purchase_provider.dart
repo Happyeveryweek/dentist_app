@@ -510,7 +510,10 @@ class PurchaseProvider extends ChangeNotifier with ReplicaProviderMixin {
       {Map<String, String>? moduleDataSources,
       String? dataSourceMode,
       UserProvider? userProvider}) async {
-    if (protocolSession != null) { if (userProvider != null) _userProvider = userProvider; return; }
+    if (replicaInitializationPending || protocolSession != null) {
+      if (userProvider != null) _userProvider = userProvider;
+      return;
+    }
     try {
       // 确定要使用的数据源类型
       String dbType = 'sqlite';

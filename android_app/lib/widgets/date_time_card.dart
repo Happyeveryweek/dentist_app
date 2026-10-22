@@ -7,7 +7,8 @@ class DateTimeCard extends StatelessWidget {
   final IconData icon;
   final VoidCallback onTap;
 
-  const DateTimeCard({super.key, 
+  const DateTimeCard({
+    super.key,
     required this.title,
     required this.value,
     required this.icon,
@@ -32,7 +33,10 @@ class DateTimeCard extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               title,
-              style: const TextStyle(fontSize: 12, color: AppTheme.secondaryText),
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppTheme.secondaryText,
+              ),
             ),
             const SizedBox(height: 4),
             Text(

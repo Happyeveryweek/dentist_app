@@ -20,7 +20,7 @@ class SyncProfileV2 {
   SyncProfileV2({
     required this.databaseUuid,
     required this.deviceId,
-    required this.actorUserId,
+    this.actorUserId,
     required this.reconnectSeconds,
     required this.primaryKind,
     required this.dataDirectory,
@@ -32,7 +32,7 @@ class SyncProfileV2 {
 
   final String databaseUuid;
   final String deviceId;
-  final int actorUserId;
+  final int? actorUserId;
   final int reconnectSeconds;
   final String primaryKind;
   final String dataDirectory;
@@ -58,7 +58,7 @@ class SyncProfileV2 {
     final dataDirectory = decoded['data_directory'];
     if (databaseUuid is! String ||
         deviceId is! String ||
-        actorUserId is! int ||
+        (actorUserId != null && actorUserId is! int) ||
         reconnectSeconds is! int ||
         primaryKind is! String ||
         dataDirectory is! String ||
@@ -67,7 +67,7 @@ class SyncProfileV2 {
     }
     validateHexId(databaseUuid, 'database_uuid');
     validateHexId(deviceId, 'device_id');
-    if (actorUserId <= 0) {
+    if (actorUserId is int && actorUserId <= 0) {
       throw SyncProtocolException('validation', 'v2 配置的用户编号无效');
     }
     if (!reconnectIntervalSeconds.contains(reconnectSeconds)) {
@@ -89,7 +89,7 @@ class SyncProfileV2 {
     return SyncProfileV2(
       databaseUuid: databaseUuid,
       deviceId: deviceId,
-      actorUserId: actorUserId,
+      actorUserId: actorUserId as int?,
       reconnectSeconds: reconnectSeconds,
       primaryKind: primaryKind,
       dataDirectory: dataDirectory,
@@ -255,8 +255,9 @@ class SyncSessionFactory {
 
     Database? cache;
     try {
-      if (store is SqlitePrimaryStore) {
-        await store.ensureActor(profile.actorUserId);
+      final configuredActor = profile.actorUserId;
+      if (store is SqlitePrimaryStore && configuredActor != null) {
+        await store.ensureActor(configuredActor);
       }
       cache = await _openCache(cachePath, registry);
       final session = PatientSyncSession(
@@ -264,7 +265,9 @@ class SyncSessionFactory {
         cache: cache,
         databaseUuid: profile.databaseUuid,
         deviceId: profile.deviceId,
-        actorUserId: profile.actorUserId,
+        actorUserId: profile.primaryKind == 'mysql'
+            ? PatientSyncSession.unboundActorUserId
+            : profile.actorUserId ?? PatientSyncSession.unboundActorUserId,
         registry: registry,
         reconnectSeconds: profile.reconnectSeconds,
         offline: connectionError != null,

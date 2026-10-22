@@ -198,7 +198,22 @@ class SqlitePurchaseDataSource implements PurchaseDataSource {
         whereArgs: [itemId, purchaseRecordId],
       );
       if (count == 0) return false;
-      await _updateTotals(txn, purchaseRecordId);
+      final remaining = await txn.query(
+        'purchase_items',
+        columns: ['id'],
+        where: 'purchase_record_id = ?',
+        whereArgs: [purchaseRecordId],
+        limit: 1,
+      );
+      if (remaining.isEmpty) {
+        await txn.delete(
+          'purchase_records',
+          where: 'id = ?',
+          whereArgs: [purchaseRecordId],
+        );
+      } else {
+        await _updateTotals(txn, purchaseRecordId);
+      }
       return true;
     });
   }

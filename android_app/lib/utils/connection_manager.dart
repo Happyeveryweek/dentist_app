@@ -24,7 +24,7 @@ class ConnectionManager {
     _databaseProvider = databaseProvider;
     _isMonitoring = true;
 
-    AppLogger.info('🔧 连接管理器启动，当前数据库类型: ${databaseProvider.dbType}');
+    AppLogger.info('🔧 连接管理器启动，当前数据源: ${databaseProvider.dataSourceLabel}');
 
     // 检查数据库是否还在初始化中
     if (databaseProvider.dbType == 'initializing') {

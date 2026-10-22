@@ -1,5 +1,6 @@
 import '../services/data_sync/sync_runtime.dart';
 import '../services/data_sync/replica_data_sources.dart';
+import '../services/data_sync/reconnecting_primary_store.dart';
 import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:mysql1/mysql1.dart';
@@ -38,6 +39,18 @@ class DatabaseProvider extends ChangeNotifier {
 
   // 获取数据库类型
   String get dbType => _dbType.isEmpty ? 'initializing' : _dbType;
+
+  /// 实际数据源说明（用于日志/展示）。MySQL 主库模式下读写走本地副本 + 同步协议，
+  /// dbType 为兼容旧代码仍是 'sqlite'，这里如实说明。
+  String get dataSourceLabel {
+    final session = boundReplicaSession;
+    if (session == null) return dbType;
+    final mysql = session.store is ReconnectingPrimaryStore;
+    if (!mysql) return 'sqlite（本地主库 + 副本）';
+    return session.offline
+        ? 'mysql 主库（离线，回退本地副本：${session.degradedNotice ?? '主库不可达'}）'
+        : 'mysql 主库（本地副本读写，变更经同步协议回传）';
+  }
 
   // 获取MySQL连接（从连接服务获取）
   MySqlConnection? get mysqlConnection => _mysqlConnectionService.connection;
@@ -156,6 +169,7 @@ class DatabaseProvider extends ChangeNotifier {
       _dbType = 'sqlite';
       _dbPath = session.cache.path;
       _initialized = session.readyForRead;
+      AppLogger.info('数据源：$dataSourceLabel；副本路径：${session.cache.path}');
       notifyListeners();
       return;
     }

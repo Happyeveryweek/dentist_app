@@ -9,21 +9,28 @@ import 'replica_row_codec.dart';
 import 'local_outbox_store.dart';
 import 'mysql_command_executor.dart';
 import 'mysql_primary_store.dart';
+import 'primary_snapshot_reads.dart';
 import 'primary_store.dart';
 import 'reconnecting_primary_store.dart';
 import 'sqlite_primary_store.dart';
 import 'sync_protocol.dart';
 import 'sync_authorization.dart';
+import 'snapshot_budget_settings.dart';
 import 'sync_runtime.dart';
 import 'sync_table_registry.dart';
 import 'local_command_transaction.dart';
 
 part 'aggregate_sync_session.dart';
 part 'sync_maintenance_session.dart';
+part 'sync_conflict_resolution.dart';
+part 'sync_missing_rows.dart';
 
 /// 已绑定缓存上的患者读写会话。
 /// 回执只记录终态，不推进 last_pulled_revision。游标只在增量收敛时更新。
 class PatientSyncSession implements SyncSession {
+  /// 启动只准备数据副本，操作人由应用登录绑定；此值不能用于业务写入。
+  static const unboundActorUserId = 0;
+
   PatientSyncSession({
     required this.store,
     required this.cache,
@@ -82,6 +89,9 @@ class PatientSyncSession implements SyncSession {
   bool snapshotComplete = false;
   bool repairPending = false;
   String? blockedMessage;
+
+  /// 冲突搁置中的本机任务条数（不阻止其他同步和写入）；顶部红色横幅据此提示。
+  int openConflicts = 0;
   String? degradedNotice;
   void Function(int from, int to)? onPatientIdRemapped;
   void Function(int from, int to)? onAppointmentIdRemapped;
@@ -102,7 +112,8 @@ class PatientSyncSession implements SyncSession {
   bool get authenticatedForMaintenance =>
       _authenticated && !_authenticationMismatch;
 
-  Future<void> downloadPrimarySnapshot() => SyncRuntime.instance.enqueue(() async {
+  Future<void> downloadPrimarySnapshot() =>
+      SyncRuntime.instance.enqueue(() async {
         if (!authenticatedForMaintenance) {
           throw SyncProtocolException('permission_denied', '请先登录当前主库账号');
         }
@@ -129,6 +140,28 @@ class PatientSyncSession implements SyncSession {
   Future<void> publishInitialSnapshot({String? repairId}) =>
       _publishSnapshot(repairId: repairId);
 
+  /// 设置页主动核对主库索引和业务 ID，不向主库提交业务写入。
+  Future<void> inspectMissingRows() => _inspectMissingRows();
+
+  /// 主库未建表，或既无配置行也无版本登记时，保留本机密文。
+  Future<Set<String>> _snapshotTablesKeptLocal() async {
+    const name = 'ai_provider_settings';
+    if (!registry.byName.containsKey(name)) return {};
+    try {
+      final keepLocal = await store.readCommitted((tx) async {
+        final rows = await tx.listRows(name);
+        if (rows.isNotEmpty) return false;
+        final states = await tx.listRowStates();
+        return !states.any((state) => state['table_name'] == name);
+      });
+      if (keepLocal) return {name};
+      return {};
+    } catch (error) {
+      if (isMissingTableError(error, name)) return {name};
+      rethrow;
+    }
+  }
+
   Future<void> _publishSnapshot({
     String? repairId,
     bool replaceSettledReplica = false,
@@ -153,6 +186,9 @@ class PatientSyncSession implements SyncSession {
         '本地有待回传或冲突任务，请先同步处理，不能重新下载覆盖',
       );
     }
+    final keptLocal = await _snapshotTablesKeptLocal();
+    final budget = SnapshotBudgetSettings.currentBytes;
+    var originalBytes = 0;
     final bundle = await store.repeatableRead((tx) async {
       final meta = await tx.lockMeta();
       if (meta.databaseUuid != databaseUuid ||
@@ -163,7 +199,15 @@ class PatientSyncSession implements SyncSession {
       final states = await tx.listRowStates();
       final tables = <String, List<Map<String, Object?>>>{};
       for (final table in registry.replicationOrder) {
-        tables[table.name] = await tx.listRows(table.name);
+        if (keptLocal.contains(table.name)) continue;
+        if (table.name == _imageTable) {
+          // 原图不随快照传输，先只取缩略图等字段；原图总量单独统计。
+          tables[table.name] =
+              await tx.listRowsExcluding(table.name, const {'image_data'});
+          originalBytes = await tx.blobBytes(table.name, 'image_data');
+        } else {
+          tables[table.name] = await tx.listRows(table.name);
+        }
       }
       return (
         revision: meta.currentRevision,
@@ -173,6 +217,11 @@ class PatientSyncSession implements SyncSession {
     });
     final revisionOf = <String, int>{};
     final deleted = <Map<String, Object?>>[];
+    final missing = <MissingSyncRow>[];
+    final present = {
+      for (final entry in bundle.tables.entries)
+        for (final row in entry.value) '${entry.key}:${row['id']}'
+    };
     for (final state in bundle.states) {
       final table = state['table_name'];
       final id = state['record_id'];
@@ -181,9 +230,16 @@ class PatientSyncSession implements SyncSession {
         throw SyncProtocolException('schema_mismatch', '行版本字段无效');
       }
       revisionOf['$table:$id'] = revision;
+      registry.require(table);
+      if (state['is_deleted'] == 0 &&
+          !keptLocal.contains(table) &&
+          !present.contains('$table:$id')) {
+        missing.add(MissingSyncRow.fromState(state));
+      }
       if (state['is_deleted'] == 1) deleted.add(state);
     }
     for (final table in registry.replicationOrder) {
+      if (keptLocal.contains(table.name)) continue;
       for (final row in bundle.tables[table.name] ?? const []) {
         final id = row['id'];
         if (id is! int || !revisionOf.containsKey('${table.name}:$id')) {
@@ -195,14 +251,15 @@ class PatientSyncSession implements SyncSession {
     final encodedTables = <String, List<EncodedReplicaRow>>{};
     var collectedBytes = 0;
     for (final table in registry.replicationOrder) {
+      if (keptLocal.contains(table.name)) continue;
       final encodedRows = <EncodedReplicaRow>[];
       for (final row in bundle.tables[table.name] ?? const []) {
         final encoded = codec.encode(tableName: table.name, driverRow: row);
         collectedBytes += encoded.byteLength;
-        if (collectedBytes > maxCollectedReplicaBytes) {
+        if (collectedBytes > budget) {
           throw SyncProtocolException(
             'not_ready',
-            '本次快照超过数据预算，已保留未发布缓存',
+            '本次快照（不含原图）超过数据预算 ${SnapshotBudgetSettings.current.label}，已保留未发布缓存',
           );
         }
         encodedRows.add(encoded);
@@ -211,10 +268,28 @@ class PatientSyncSession implements SyncSession {
     }
     await cache.transaction((txn) async {
       await txn.execute('PRAGMA defer_foreign_keys = ON');
+      final preservedState = <Map<String, Object?>>[];
+      for (final name in keptLocal) {
+        preservedState.addAll(
+          await txn.query(
+            'app_local_row_state',
+            where: 'table_name = ?',
+            whereArgs: [name],
+          ),
+        );
+      }
       for (final table in registry.replicationOrder) {
+        if (keptLocal.contains(table.name)) continue;
         await txn.delete(table.name);
       }
       await txn.delete('app_local_row_state');
+      for (final row in missing) {
+        await txn.insert('app_local_row_state', row.state,
+            conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+      for (final state in preservedState) {
+        await txn.insert('app_local_row_state', state);
+      }
       for (final table in registry.replicationOrder) {
         for (final encoded in encodedTables[table.name] ?? const []) {
           final id = encoded.values['id'] as int;
@@ -228,6 +303,7 @@ class PatientSyncSession implements SyncSession {
         }
       }
       for (final state in deleted) {
+        if (keptLocal.contains(state['table_name'])) continue;
         await txn.insert(
             'app_local_row_state',
             {
@@ -272,9 +348,87 @@ class PatientSyncSession implements SyncSession {
           conflictAlgorithm: ConflictAlgorithm.replace);
     });
     snapshotComplete = true;
+    lastSnapshotIncludedOriginals = originalBytes > 0 &&
+        !keptLocal.contains(_imageTable) &&
+        collectedBytes + originalBytes <= budget;
+    if (lastSnapshotIncludedOriginals) await backfillOriginals();
+  }
+
+  /// 最近一次完整快照是否在预算内（原图已随快照写入缓存）。
+  bool lastSnapshotIncludedOriginals = false;
+
+  static const _imageTable = 'material_images';
+
+  /// 原图按需取回：缓存里原图为 NULL（完整快照超出预算时只下了缩略图）时，
+  /// 在线则从主库读取并写回同一列；离线或主库读取失败返回 null，由界面提示「原图需联网查看」。
+  Future<Uint8List?> fetchOriginalImage(int id) async {
+    final local = await cache.query(_imageTable,
+        columns: ['image_data'], where: 'id = ?', whereArgs: [id]);
+    final cached = local.isEmpty ? null : local.first['image_data'];
+    if (cached is Uint8List && cached.isNotEmpty) return cached;
+    if (cached is List<int> && cached.isNotEmpty) {
+      return Uint8List.fromList(cached);
+    }
+    if (id <= 0 || offline) return null;
+    try {
+      final row =
+          await store.readCommitted((tx) => tx.readRow(_imageTable, id));
+      final data = row?['image_data'];
+      if (data is! List<int> || data.isEmpty) return null;
+      final bytes = data is Uint8List ? data : Uint8List.fromList(data);
+      await cache.update(_imageTable, {'image_data': bytes},
+          where: 'id = ? AND image_data IS NULL', whereArgs: [id]);
+      return bytes;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 把缓存中缺失的原图分批写回（每批一个短事务，内存只占一批），
+  /// 用于完整快照总量在预算内的情况。中途失败不影响快照，剩余原图改为按需取回。
+  Future<int> backfillOriginals({int batchSize = 8}) async {
+    var filled = 0;
+    var after = 0;
+    while (true) {
+      final ids = [
+        for (final row in await cache.rawQuery(
+            'SELECT id FROM $_imageTable WHERE image_data IS NULL AND id > ? '
+            'ORDER BY id LIMIT ?',
+            [after, batchSize]))
+          row['id'] as int,
+      ];
+      if (ids.isEmpty) return filled;
+      after = ids.last;
+      final List<Map<String, Object?>?> rows;
+      try {
+        rows = await store.readCommitted((tx) async => [
+              for (final id in ids) await tx.readRow(_imageTable, id),
+            ]);
+      } catch (_) {
+        return filled;
+      }
+      await cache.transaction((txn) async {
+        for (final row in rows) {
+          final data = row?['image_data'];
+          if (row == null || data is! List<int> || data.isEmpty) continue;
+          filled += await txn.update(
+              _imageTable,
+              {
+                'image_data':
+                    data is Uint8List ? data : Uint8List.fromList(data)
+              },
+              where: 'id = ? AND image_data IS NULL',
+              whereArgs: [row['id']]);
+        }
+      });
+    }
   }
 
   Future<void> restoreLocalState() async {
+    if (blockedMessage == legacyMissingRowMessage) {
+      blockedMessage = null;
+    }
+    openConflicts = await openConflictCount();
     final rows = await cache.query('app_local_sync_state');
     if (rows.isEmpty) {
       snapshotComplete = false;
@@ -864,8 +1018,7 @@ class PatientSyncSession implements SyncSession {
           remote.length == 1 &&
           ((code == 'schema_mismatch' &&
                   remote['message'] == 'avatar 无法按 UTF-8 无损解释') ||
-              (code == 'permission_denied' &&
-                  remote['message'] == '用户角色无效'))) {
+              (code == 'permission_denied' && remote['message'] == '用户角色无效'))) {
         retryable[id] = code;
       }
     }
@@ -905,16 +1058,6 @@ class PatientSyncSession implements SyncSession {
       return SyncRunResult(ok: false, message: blockedMessage!);
     }
     await _resumeActorReadTasks();
-    final blocked = await cache.query(
-      'app_local_outbox',
-      where:
-          "status = 'blocked' OR (status = 'rejected' AND local_applied = 1)",
-      limit: 1,
-    );
-    if (blocked.isNotEmpty) {
-      blockedMessage ??= '同一患者在其他设备已变更，本地输入已保留';
-      return SyncRunResult(ok: false, message: blockedMessage!);
-    }
     try {
       await _checkPrimaryConnection();
     } catch (error) {
@@ -922,28 +1065,24 @@ class PatientSyncSession implements SyncSession {
       markOffline('主库仍不可用，将按所选周期再次尝试');
       return SyncRunResult(ok: false, message: degradedNotice ?? '主库连接不可用');
     }
-    final tasks = await pendingTasks();
-    for (final task in tasks) {
-      try {
-        await _replay(task);
-      } on SyncProtocolException catch (error) {
-        if (isSyncConnectionFailure(error)) rethrow;
-        blockedMessage = '本地任务未被主库接受，输入已保留，请在同步维护中处理：${error.message}';
-        await _keepConflict(task, error);
-        _notifyStateChanged();
-        return SyncRunResult(ok: false, message: blockedMessage!);
-      }
-    }
+    // 冲突任务搁置，同一行的后续任务等待，其他任务照常提交。
+    await _replayParking(await pendingTasks());
     final pulled = await converge();
     offline = false;
     degradedNotice = null;
+    openConflicts = await openConflictCount();
     SyncRuntime.instance.coordinator.stopReconnect();
     _notifyStateChanged();
-    return SyncRunResult(ok: true, message: '患者同步完成', pulled: pulled);
+    return SyncRunResult(
+      ok: true,
+      message: openConflicts > 0 ? '其他修改已同步；有 $openConflicts 条冲突待处理' : '患者同步完成',
+      pulled: pulled,
+    );
   }
 
   Future<int> converge() async {
     final before = await cursor();
+    final knownMissing = await listMissingRows();
     final remote = await store.readCommitted((tx) async {
       final meta = await tx.lockMeta();
       if (meta.databaseUuid != databaseUuid) {
@@ -969,13 +1108,38 @@ class PatientSyncSession implements SyncSession {
         }
         final row = await tx.readRow(table, id);
         if (row == null) {
-          throw SyncProtocolException('schema_mismatch', '版本存在但业务行缺失');
+          rows.add({
+            'table_name': table,
+            'id': id,
+            'record_id': id,
+            'revision': revision,
+            'missing': true
+          });
+          continue;
         }
         rows.add({
           'table_name': table,
           ...row,
           'deleted': false,
           'revision': revision,
+        });
+      }
+      final seen = {
+        for (final row in rows) '${row['table_name']}:${row['id']}'
+      };
+      for (final pending in knownMissing) {
+        if (seen.contains('${pending.table}:${pending.id}')) continue;
+        final restored = await tx.readRow(pending.table, pending.id);
+        if (restored == null) continue;
+        final revision = await tx.readRevision(pending.table, pending.id);
+        if (revision == null) {
+          throw SyncProtocolException('schema_mismatch', '恢复的业务行缺少版本');
+        }
+        rows.add({
+          'table_name': pending.table,
+          ...restored,
+          'deleted': false,
+          'revision': revision
         });
       }
       return (head: meta.currentRevision, rows: rows);
@@ -985,7 +1149,7 @@ class PatientSyncSession implements SyncSession {
     }
     final upserts = [
       for (final row in remote.rows)
-        if (row['deleted'] != true) row,
+        if (row['deleted'] != true && row['missing'] != true) row,
     ];
     final deletions = [
       for (final row in remote.rows)
@@ -999,11 +1163,14 @@ class PatientSyncSession implements SyncSession {
       (a, b) => _orderOf(b['table_name'] as String)
           .compareTo(_orderOf(a['table_name'] as String)),
     );
+    // 有本机未确认修改（冲突或等待中）的行保留本机内容，处理冲突时再统一。
+    final held = await heldRowKeys();
     await cache.transaction((txn) async {
       await txn.execute('PRAGMA defer_foreign_keys = ON');
       for (final row in upserts) {
         final table = row['table_name'] as String;
         final id = row['id'] as int;
+        if (held.contains('$table:$id')) continue;
         final values = Map<String, Object?>.from(row)
           ..remove('table_name')
           ..remove('deleted')
@@ -1018,8 +1185,14 @@ class PatientSyncSession implements SyncSession {
       for (final row in deletions) {
         final table = row['table_name'] as String;
         final id = row['id'] as int;
+        if (held.contains('$table:$id')) continue;
         await txn.delete(table, where: 'id = ?', whereArgs: [id]);
         await _writeLocalState(txn, table, id, row['revision'] as int, true);
+      }
+      for (final row in remote.rows.where((row) => row['missing'] == true)) {
+        await txn.insert(
+            'app_local_row_state', MissingSyncRow.fromState(row).state,
+            conflictAlgorithm: ConflictAlgorithm.replace);
       }
       await txn.update(
         'app_local_sync_state',
@@ -1079,6 +1252,9 @@ class PatientSyncSession implements SyncSession {
 
   Future<void> _probeAndSync() async {
     if (_closed) return;
+    if (blockedMessage == legacyMissingRowMessage) {
+      blockedMessage = null;
+    }
     try {
       await _checkPrimaryConnection();
       if (_closed) return;
@@ -1131,6 +1307,9 @@ class PatientSyncSession implements SyncSession {
 
   void _requireWritable() {
     _requireSnapshot();
+    if (actorUserId == unboundActorUserId) {
+      throw SyncProtocolException('permission_denied', '请先登录应用账号');
+    }
     if (_authenticationMismatch) {
       throw SyncProtocolException('permission_denied', '当前账号不能写入其他账号的离线会话');
     }
@@ -1188,7 +1367,6 @@ class PatientSyncSession implements SyncSession {
       return _patientIdFromReceipt(receipt);
     } on SyncProtocolException catch (error) {
       if (error.code == 'version_conflict') {
-        blockedMessage = '同一患者在其他设备已变更，本地输入已保留';
         await _keepConflict(
           {
             'operation_id': operationId,
@@ -1510,6 +1688,7 @@ class PatientSyncSession implements SyncSession {
       where: 'operation_id = ?',
       whereArgs: [task['operation_id']],
     );
+    openConflicts = await openConflictCount();
     _notifyStateChanged();
   }
 

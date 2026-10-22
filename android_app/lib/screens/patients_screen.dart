@@ -1,3 +1,4 @@
+import 'package:dentist_app/utils/refresh_with_sync.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:dentist_app/theme/app_theme.dart';
@@ -105,7 +106,7 @@ class _PatientsScreenState extends State<PatientsScreen>
 
     try {
       final dbProvider = Provider.of<DatabaseProvider>(context, listen: false);
-      AppLogger.info('加载患者列表，数据库类型: ${dbProvider.dbType}');
+      AppLogger.info('加载患者列表，数据源: ${dbProvider.dataSourceLabel}');
 
       // 确保PatientProvider已初始化
       final patientProvider = Provider.of<PatientProvider>(
@@ -368,7 +369,7 @@ class _PatientsScreenState extends State<PatientsScreen>
         },
         onApplyTimeFilter: _applyTimeFilter,
         onClearTimeFilter: _clearTimeFilter,
-        onRefresh: _refreshPatients,
+        onRefresh: () => refreshWithSync(context, _refreshPatients),
         scrollController: _scrollController,
         onAddPatient: () => _showPatientDialog(context),
         onShowPatientDetail: (patient) => _showPatientDetail(context, patient),
@@ -441,7 +442,9 @@ class _PatientsScreenState extends State<PatientsScreen>
         // 确保UI上下文仍然有效
         if (context.mounted) {
           // 使用 Navigator.push 打开全屏页面
-          AppLogger.info('构建PatientFormSheet，传入初始病历号: $nextMedicalRecordNumber');
+          AppLogger.info(
+            '构建PatientFormSheet，传入初始病历号: $nextMedicalRecordNumber',
+          );
           Navigator.push(
             context,
             MaterialPageRoute(
@@ -485,7 +488,7 @@ class _PatientsScreenState extends State<PatientsScreen>
                     body: SafeArea(
                       child: PatientFormSheet(
                         patient: null,
-                        initialMedicalRecordNumber: 1, // 出错时默认设置为1
+                        initialMedicalRecordNumber: null, // 出错时由表单重新获取，保存前查重
                         onSaved: (isSuccess, message) {
                           if (isSuccess) {
                             AppLogger.info('患者表单保存成功，直接刷新患者列表');
@@ -635,11 +638,7 @@ class _PatientsScreenState extends State<PatientsScreen>
         startDate.month,
         startDate.day,
       );
-      final endDateOnly = DateTime(
-        endDate.year,
-        endDate.month,
-        endDate.day,
-      );
+      final endDateOnly = DateTime(endDate.year, endDate.month, endDate.day);
 
       // 使用 compareTo 进行日期比较，包含开始和结束日期
       return patientDateOnly.compareTo(startDateOnly) >= 0 &&

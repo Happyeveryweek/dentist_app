@@ -15,6 +15,7 @@ import '../../models/patient_material.dart';
 import '../../models/material_image.dart';
 import '../../models/patient_medical_record.dart';
 import '../../models/medical_record_template.dart';
+import '../../models/template_initialization_result.dart';
 import '../../models/user.dart';
 import '../../features/users/services/password_service.dart';
 import '../../utils/datetime_formatter.dart';
@@ -23,6 +24,13 @@ import 'sync_protocol.dart';
 import 'sync_runtime.dart';
 import 'local_outbox_store.dart';
 import 'replica_row_codec.dart';
+
+/// 初始化期间也必须留在新版数据源路径；退出后等待重新登录绑定，不能初始化旧库。
+/// 业务读写仍通过 boundReplicaSession 严格校验会话是否可用。
+bool get replicaInitializationPending =>
+    SyncRuntime.instance.configurationRequiresRestart ||
+    (SyncRuntime.instance.requiresConfiguredSession &&
+        SyncRuntime.instance.session == null);
 
 PatientSyncSession? get boundReplicaSession {
   if (SyncRuntime.instance.configurationRequiresRestart) {
@@ -150,27 +158,13 @@ class ReplicaFinancialDataSource extends SqliteFinancialDataSource {
         .query('financial_items', where: 'id = ?', whereArgs: [actual]);
     if (rows.isEmpty) return false;
     await session.saveAggregate(
-        type: CommandType.financialSave,
+        type: CommandType.financialDeleteItemAndCleanup,
         id: rows.single['financial_record_id'] as int,
         fields: const {},
         children: [
           AggregateChildInput(
               table: 'financial_items',
               id: actual,
-              mutation: MutationKind.delete)
-        ]);
-    return true;
-  }
-
-  Future<bool> deleteItemAndCleanup(int itemId, int recordId) async {
-    await session.saveAggregate(
-        type: CommandType.financialDeleteItemAndCleanup,
-        id: recordId,
-        fields: const {},
-        children: [
-          AggregateChildInput(
-              table: 'financial_items',
-              id: itemId,
               mutation: MutationKind.delete)
         ]);
     return true;
@@ -244,7 +238,7 @@ class ReplicaPurchaseDataSource extends SqlitePurchaseDataSource {
         .query('purchase_items', where: 'id = ?', whereArgs: [actual]);
     if (rows.isEmpty) return false;
     await session.saveAggregate(
-        type: CommandType.purchaseSave,
+        type: CommandType.purchaseDeleteItemAndCleanup,
         id: rows.single['purchase_record_id'] as int,
         fields: const {},
         children: [
@@ -293,6 +287,17 @@ class ReplicaMedicalRecordDataSource extends SqliteMedicalRecordDataSource {
       {super.doctorName, super.isAdmin})
       : super(session.cache);
   final PatientSyncSession session;
+  @override
+  Future<TemplateInitializationResult> initializeDefaultTemplates() async {
+    // 先收敛已有任务与远端模板；模板配置沿用协议的仅联网写入要求。
+    final result = await session.synchronize();
+    if (!result.ok || session.offline) {
+      throw SyncProtocolException(
+          'online_required', '补充疾病预设需要联网且同步未受阻，请处理连接或同步任务后重试');
+    }
+    return super.initializeDefaultTemplates();
+  }
+
   @override
   Future<List<PatientMedicalRecord>> getPatientMedicalRecords(
           int patientId) async =>
@@ -503,8 +508,15 @@ class ReplicaPatientDataSource extends SqlitePatientDataSource {
       super.getMaterialImageMetadata(
           await session.resolveRowId('patient_materials', materialId));
   @override
-  Future<MaterialImage?> getMaterialImage(int imageId) async => super
-      .getMaterialImage(await session.resolveRowId('material_images', imageId));
+  Future<MaterialImage?> getMaterialImage(int imageId) async {
+    final id = await session.resolveRowId('material_images', imageId);
+    final image = await super.getMaterialImage(id);
+    if (image == null || image.imageData.isNotEmpty) return image;
+    // 缓存只有缩略图：在线时按需取回原图并写回缓存同一列。
+    final original = await session.fetchOriginalImage(id);
+    return original == null ? image : await super.getMaterialImage(id);
+  }
+
   @override
   Future<PatientMaterial> addPatientMaterial(PatientMaterial material) async {
     final id = await session.saveAggregate(

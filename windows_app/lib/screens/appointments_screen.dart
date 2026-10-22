@@ -16,7 +16,9 @@ import '../utils/permission_utils.dart';
 import '../features/appointments/widgets/appointment_filter_bar.dart';
 import '../features/appointments/widgets/appointment_list.dart';
 import '../features/appointments/services/appointment_state_service.dart';
+import '../features/appointments/widgets/appointment_view_controls.dart';
 import '../widgets/pagination_control.dart';
+import 'package:dentist_app_windows/utils/refresh_with_sync.dart';
 
 // 牙位映射表 - 从医生视角看患者牙齿
 final Map<String, String> positionMap = {
@@ -48,6 +50,7 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
     }
     return service;
   }
+
   AppointmentProvider? _appointmentProvider;
   AppointmentProvider get _requireAppointmentProvider {
     final provider = _appointmentProvider;
@@ -56,6 +59,7 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
     }
     return provider;
   }
+
   bool _appointmentProviderListenerAttached = false;
   final TextEditingController _patientSearchController =
       TextEditingController();
@@ -87,7 +91,8 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
       return;
     }
 
-    _requireStateService.setAppointments(_requireAppointmentProvider.cachedAppointments);
+    _requireStateService
+        .setAppointments(_requireAppointmentProvider.cachedAppointments);
   }
 
   @override
@@ -319,7 +324,8 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
               borderRadius: BorderRadius.circular(12),
             ),
             child: IconButton(
-              icon: Icon(Icons.add_rounded, color: context.tokens.cardBackground),
+              icon:
+                  Icon(Icons.add_rounded, color: context.tokens.cardBackground),
               onPressed: () => _showAddEditAppointmentDialog(),
               tooltip: '添加预约',
             ),
@@ -327,18 +333,20 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
           Container(
             margin: const EdgeInsets.only(right: 16),
             decoration: BoxDecoration(
-                color: context.tokens.infoContainer,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: context.tokens.info.withValues(alpha: 0.3),
-                ),
+              color: context.tokens.infoContainer,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: context.tokens.info.withValues(alpha: 0.3),
               ),
-              child: IconButton(
-                icon: Icon(
-                  Icons.refresh_rounded,
-                  color: context.tokens.info,
-                ),
-                onPressed: () async {
+            ),
+            child: IconButton(
+              icon: Icon(
+                Icons.refresh_rounded,
+                color: context.tokens.info,
+              ),
+              onPressed: () async {
+                await syncBeforeRefresh(context);
+                if (!context.mounted) return;
                 await _requireStateService.loadAppointments(forceRefresh: true);
                 if (!context.mounted) return;
                 AppToastManager.showSuccess(context, message: '刷新数据成功');
@@ -364,7 +372,8 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
                   selectedDate: _requireStateService.selectedDate,
                   endDate: _requireStateService.endDate,
                   isFiltering: _requireStateService.isFiltering,
-                  isDateRangeFiltering: _requireStateService.isDateRangeFiltering,
+                  isDateRangeFiltering:
+                      _requireStateService.isDateRangeFiltering,
                   searchQuery: _requireStateService.searchQuery,
                   onSearchChanged: (v) {
                     _requireStateService.setSearchQuery(v);
@@ -382,7 +391,8 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
                       title: '选择日期范围',
                     );
                     if (result != null) {
-                      _requireStateService.selectDateRange(result.start, result.end);
+                      _requireStateService.selectDateRange(
+                          result.start, result.end);
                     }
                   },
                   onToggleFiltering: () {
@@ -391,6 +401,11 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
                 );
               },
             ),
+          ),
+          AnimatedBuilder(
+            animation: _requireStateService,
+            builder: (context, _) =>
+                AppointmentViewControls(state: _requireStateService),
           ),
           // 预约列表（已拆分为组件）
           Expanded(
@@ -401,62 +416,65 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
                   children: [
                     Expanded(
                       child: AppointmentList(
-                        appointments: _requireStateService.paginatedAppointments,
+                        appointments:
+                            _requireStateService.paginatedAppointments,
                         isLoading: _requireStateService.isLoading,
-                        onRefresh: () => _requireStateService
-                            .loadAppointments(forceRefresh: true),
+                        onRefresh: () => _requireStateService.loadAppointments(
+                            forceRefresh: true),
                         onView: (ap) {
-                    final appointmentId = ap.id;
-                    if (appointmentId != null) {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => AppointmentDetailsScreen(
-                            appointmentId: appointmentId,
-                          ),
-                        ),
-                      );
-                    }
-                  },
-                  onEdit: (ap) {
-                    if (PermissionUtils.canEditDoctor(
-                        context, ap.patient?.doctor)) {
-                      _showAddEditAppointmentDialog(ap);
-                    } else {
-                      AppToastManager.showError(context,
-                          message: '您只能编辑自己医生患者的预约');
-                    }
-                  },
-                  onDelete: (ap) {
-                    if (PermissionUtils.canDeleteDoctor(
-                        context, ap.patient?.doctor)) {
-                      _confirmDeleteAppointment(ap);
-                    } else {
-                      AppToastManager.showError(context,
-                          message: '您只能删除自己医生患者的预约');
-                    }
-                  },
-                  onStatusChanged: _changeAppointmentStatus,
-                ),
-              ),
-              PaginationControl(
-                currentPage: _requireStateService.currentPage,
-                pageSize: _requireStateService.pageSize,
-                totalRecords: _requireStateService.filteredAppointments.length,
-                onPageChanged: _requireStateService.setPage,
-              ),
-            ],
-          );
-        },
-      ),
-    ),
+                          final appointmentId = ap.id;
+                          if (appointmentId != null) {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (context) => AppointmentDetailsScreen(
+                                  appointmentId: appointmentId,
+                                ),
+                              ),
+                            );
+                          }
+                        },
+                        onEdit: (ap) {
+                          if (PermissionUtils.canEditDoctor(
+                              context, ap.patient?.doctor)) {
+                            _showAddEditAppointmentDialog(ap);
+                          } else {
+                            AppToastManager.showError(context,
+                                message: '您只能编辑自己医生患者的预约');
+                          }
+                        },
+                        onDelete: (ap) {
+                          if (PermissionUtils.canDeleteDoctor(
+                              context, ap.patient?.doctor)) {
+                            _confirmDeleteAppointment(ap);
+                          } else {
+                            AppToastManager.showError(context,
+                                message: '您只能删除自己医生患者的预约');
+                          }
+                        },
+                        onStatusChanged: _changeAppointmentStatus,
+                      ),
+                    ),
+                    PaginationControl(
+                      currentPage: _requireStateService.currentPage,
+                      pageSize: _requireStateService.pageSize,
+                      totalRecords:
+                          _requireStateService.filteredAppointments.length,
+                      onPageChanged: _requireStateService.setPage,
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
         ],
       ),
       floatingActionButton: FloatingActionButton(
         onPressed: () => _showAddEditAppointmentDialog(),
         tooltip: '添加预约',
         backgroundColor: context.tokens.primaryAccent,
-        child: Icon(DentalIcons.calendarPlus, color: context.tokens.cardBackground),
+        child: Icon(DentalIcons.calendarPlus,
+            color: context.tokens.cardBackground),
       ),
     );
   }

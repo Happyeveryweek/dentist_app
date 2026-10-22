@@ -9,8 +9,8 @@ const protocolVersion = 1;
 const schemaVersion = 1;
 const migrationId = 'mysql_primary_sync_v1';
 const maxCollectedReplicaBytes = 64 * 1024 * 1024;
-const defaultReconnectIntervalSeconds = 300;
-const reconnectIntervalSeconds = <int>{300, 600, 1800, 3600, 21600};
+const defaultReconnectIntervalSeconds = 30;
+const reconnectIntervalSeconds = <int>{15, 30, 60};
 const onlinePullInterval = Duration(seconds: 60);
 const connectionProbeTimeout = Duration(seconds: 5);
 
@@ -63,6 +63,11 @@ enum CommandType {
   ),
   purchaseSave('purchase.save', 'purchase', false),
   purchaseDelete('purchase.delete', 'purchase', false),
+  purchaseDeleteItemAndCleanup(
+    'purchase.delete_item_and_cleanup',
+    'purchase',
+    false,
+  ),
   materialSave('material.save', 'materials', false),
   materialDelete('material.delete', 'materials', false),
   patientMaterialSave('patient_material.save', 'patients', false),
@@ -89,7 +94,9 @@ enum CommandType {
   userAuthUpgrade('user.auth_upgrade', 'users', true),
   initialDataImport('initial_data.import', 'settings', true),
   patientsRefreshPinyin('patients.refresh_pinyin', 'patients', true),
-  invalidRecordsCleanup('invalid_records.cleanup', 'financial', true);
+  invalidRecordsCleanup('invalid_records.cleanup', 'financial', true),
+  syncDeleteMissingIndexes('sync.delete_missing_indexes', 'settings', true),
+  aiProviderSettingsSave('ai_provider_settings.save', 'dashboard', false);
 
   const CommandType(this.wireName, this.moduleId, this.onlineOnly);
 
@@ -118,6 +125,7 @@ enum CommandType {
         return 'financial_records';
       case purchaseSave:
       case purchaseDelete:
+      case purchaseDeleteItemAndCleanup:
         return 'purchase_records';
       case materialSave:
       case materialDelete:
@@ -145,11 +153,24 @@ enum CommandType {
       case initialDataImport:
         return 'clinical_text_templates';
       case patientsRefreshPinyin:
+      case syncDeleteMissingIndexes:
         return 'patients';
       case invalidRecordsCleanup:
         return 'financial_records';
+      case aiProviderSettingsSave:
+        return 'ai_provider_settings';
     }
   }
+}
+
+/// 主库还没有这张表时，快照不能在同一事务里继续查它。
+bool isMissingTableError(Object error, String table) {
+  final text = error.toString().toLowerCase();
+  if (!text.contains(table.toLowerCase())) return false;
+  return text.contains('no such table') ||
+      text.contains("doesn't exist") ||
+      text.contains('does not exist') ||
+      text.contains('1146');
 }
 
 class SyncProtocolException implements Exception {
@@ -760,7 +781,7 @@ List<String> _stringList(Object? raw) {
   return [for (final item in raw) item as String];
 }
 
-/// 重连间隔持久值不在允许集合时，调用方只能显示异常并临时使用 300 秒。
+/// 重连间隔持久值不在允许集合时，调用方只能显示异常并临时使用默认秒数。
 int normalizeReconnectInterval(int? stored) {
   if (stored != null && reconnectIntervalSeconds.contains(stored)) {
     return stored;

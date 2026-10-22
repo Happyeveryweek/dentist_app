@@ -19,6 +19,7 @@ import '../features/materials/services/material_initialization_service.dart';
 import '../features/materials/services/material_filter_pagination_service.dart';
 import '../utils/log_manager.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
+import 'package:dentist_app_windows/utils/refresh_with_sync.dart';
 
 class MaterialsScreen extends StatefulWidget {
   const MaterialsScreen({Key? key}) : super(key: key);
@@ -179,7 +180,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
       _filterMaterials(resetPage: false);
 
       // 打印调试信息
-      LogManager.e('MaterialsScreen',
+      LogManager.d('MaterialsScreen',
           '材料数据加载成功，错误状态已重置: _hasError=$_hasError, _errorMessage=');
 
       // 额外确保错误状态被重置
@@ -401,6 +402,8 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
             child: IconButton(
               icon: Icon(Icons.refresh_rounded, color: tokens.cardBackground),
               onPressed: () async {
+                await syncBeforeRefresh(context);
+                if (!context.mounted) return;
                 await _loadData(showLoading: false, forceRefresh: true);
                 if (!context.mounted) return;
                 // 使用公用成功提示组件

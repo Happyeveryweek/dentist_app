@@ -15,7 +15,8 @@ class AppointmentCalendarView extends StatelessWidget {
   final Widget Function(Appointment) buildAppointmentCard;
   final Function(DateTime) onAddAppointment;
 
-  const AppointmentCalendarView({super.key, 
+  const AppointmentCalendarView({
+    super.key,
     required this.focusedDay,
     required this.selectedDay,
     required this.calendarFormat,

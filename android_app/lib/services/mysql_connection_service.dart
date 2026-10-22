@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:mysql1/mysql1.dart';
 import '../models/database_config.dart';
 import '../utils/app_logger.dart';
+import 'data_sync/sync_credentials.dart';
 
 /// MySQL 连接管理服务
 /// 职责：MySQL 连接创建、关闭、参数配置、localhost 转换、字符编码设置
@@ -32,23 +33,11 @@ class MySQLConnectionService {
       try {
         AppLogger.info('配置MySQL连接参数... 尝试第 $attempt/$maxRetries 次');
 
-        // 检查并转换localhost为10.0.2.2（如果在Android平台）
-        if (Platform.isAndroid &&
-            (config.mysql.host == 'localhost' ||
-                config.mysql.host == '127.0.0.1')) {
-          AppLogger.info('Android平台检测到localhost配置，自动转换为10.0.2.2');
-          config.mysql.host = '10.0.2.2';
-
-          // 保存更新后的配置
-          await config.saveConfig();
-          AppLogger.info('已自动更新配置文件中的MySQL主机为10.0.2.2');
-        }
-
         final host = config.mysql.host;
         final port = config.mysql.port;
         final database = config.mysql.database;
         final username = config.mysql.username;
-        final password = config.mysql.password;
+        final password = await resolveLegacyMysqlPassword(config.mysql);
 
         AppLogger.info('MySQL连接参数: $host:$port/$database, 用户: $username');
 
@@ -170,17 +159,11 @@ class MySQLConnectionService {
   Future<bool> testConnection(DatabaseConfig config) async {
     try {
       AppLogger.info('正在测试MySQL连接...');
-      String host = config.mysql.host;
+      final host = config.mysql.host;
       final port = int.parse(config.mysql.port);
       final database = config.mysql.database;
       final username = config.mysql.username;
-      final password = config.mysql.password;
-
-      // 在Android模拟器上自动转换localhost为10.0.2.2
-      if (Platform.isAndroid && (host == 'localhost' || host == '127.0.0.1')) {
-        host = '10.0.2.2';
-        AppLogger.info('Android模拟器检测到localhost，自动转换为10.0.2.2');
-      }
+      final password = await resolveLegacyMysqlPassword(config.mysql);
 
       // 先快速测试Socket连接（1秒超时）- 快速失败
       try {

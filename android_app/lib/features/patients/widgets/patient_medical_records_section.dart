@@ -1,3 +1,4 @@
+import 'package:dentist_app/utils/refresh_with_sync.dart';
 import 'patient_medical_record_form.dart';
 import '../../../utils/permission_utils.dart';
 import 'package:flutter/material.dart';
@@ -103,19 +104,20 @@ class _PatientMedicalRecordsSectionState
                   color: AppTheme.primaryColor,
                   size: 20,
                 ),
-                onPressed: () {
-                  final patientId = widget.patient.id;
-                  if (patientId != null) {
-                    Provider.of<MedicalRecordProvider>(
-                      context,
-                      listen: false,
-                    ).refreshPatientMedicalRecords(patientId);
-                  }
-                  setState(() {
-                    _cachedMedicalRecords = null;
-                    _medicalRecordsLoaded = false;
-                  });
-                },
+                onPressed:
+                    () => refreshWithSync(context, () async {
+                      final patientId = widget.patient.id;
+                      if (patientId != null) {
+                        Provider.of<MedicalRecordProvider>(
+                          context,
+                          listen: false,
+                        ).refreshPatientMedicalRecords(patientId);
+                      }
+                      setState(() {
+                        _cachedMedicalRecords = null;
+                        _medicalRecordsLoaded = false;
+                      });
+                    }),
                 tooltip: '刷新病历记录',
               ),
             ],

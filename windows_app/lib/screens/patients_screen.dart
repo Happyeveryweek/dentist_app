@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/patient_provider.dart';
+import '../services/data_sync/sync_runtime.dart';
 import '../models/patient.dart';
 import './patient_detail_screen.dart';
 import '../features/patients/widgets/patient_form_dialog.dart';
@@ -34,6 +35,10 @@ class _PatientsScreenState extends State<PatientsScreen> {
   int _currentPage = 1;
   final int _patientsPerPage = 10;
   int _totalPatients = 0;
+  PatientProvider? _patientProvider;
+  bool _refreshing = false;
+  bool _reloadScheduled = false;
+  int _loadGeneration = 0;
 
   // 排序相关变量
   String _sortField = 'updated_at'; // 默认按就诊时间排序
@@ -78,6 +83,11 @@ class _PatientsScreenState extends State<PatientsScreen> {
       context,
       listen: false,
     );
+    if (!identical(_patientProvider, patientProvider)) {
+      _patientProvider?.removeListener(_handlePatientsChanged);
+      _patientProvider = patientProvider;
+      patientProvider.addListener(_handlePatientsChanged);
+    }
     if (patientProvider.patientsNeedRefresh) {
       // 如果患者数据需要刷新，则重新加载
       _loadPatients();
@@ -88,6 +98,7 @@ class _PatientsScreenState extends State<PatientsScreen> {
 
   @override
   void dispose() {
+    _patientProvider?.removeListener(_handlePatientsChanged);
     _searchDebounce?.cancel();
     _searchController.dispose();
     // 释放高级搜索控制器
@@ -98,8 +109,50 @@ class _PatientsScreenState extends State<PatientsScreen> {
     super.dispose();
   }
 
-  Future<void> _loadPatients() async {
-    if (!mounted) return;
+  void _handlePatientsChanged() {
+    if (!mounted || _refreshing || _reloadScheduled) return;
+    _reloadScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _reloadScheduled = false;
+      if (mounted && !_refreshing) _loadPatients();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  Future<void> _refreshPatients() async {
+    if (_refreshing) return;
+    _refreshing = true;
+    try {
+      SyncRunResult? result;
+      String? failure;
+      try {
+        if (SyncRuntime.instance.session != null) {
+          result = await SyncRuntime.instance.synchronize();
+        }
+      } catch (error) {
+        LogManager.e('PatientsScreen', '刷新主库数据失败', error: error);
+        failure = '主库刷新失败，当前显示本地副本，请检查连接或同步状态';
+      }
+      if (!mounted) return;
+      context.read<PatientProvider>().clearCache();
+      final loaded = await _loadPatients();
+      if (!mounted || !loaded) return;
+      if (failure != null) {
+        AppToastManager.showError(context, message: failure);
+      } else if (result != null && !result.ok) {
+        AppToastManager.showInfo(context,
+            message: '当前显示本地副本，主库更新未完成：${result.message}');
+      } else {
+        AppToastManager.showSuccess(context, message: '刷新数据成功');
+      }
+    } finally {
+      _refreshing = false;
+    }
+  }
+
+  Future<bool> _loadPatients() async {
+    if (!mounted) return false;
+    final generation = ++_loadGeneration;
 
     setState(() {
       _isLoading = true;
@@ -113,8 +166,7 @@ class _PatientsScreenState extends State<PatientsScreen> {
 
       // 判断是否正在使用高级搜索
       if (_hasAdvancedSearch) {
-        await _loadPatientsWithAdvancedSearch();
-        return;
+        return _loadPatientsWithAdvancedSearch();
       }
 
       final patientsData = await PatientListQueryService.loadPage(
@@ -129,6 +181,7 @@ class _PatientsScreenState extends State<PatientsScreen> {
         dateFilterType: _dateFilterType,
       );
 
+      if (!mounted || generation != _loadGeneration) return false;
       _applyListState(
         PatientListStateService.fromPageResult(
           result: patientsData,
@@ -136,7 +189,9 @@ class _PatientsScreenState extends State<PatientsScreen> {
           isSearching: _isSearching,
         ),
       );
+      return true;
     } catch (e) {
+      if (!mounted || generation != _loadGeneration) return false;
       LogManager.e('PatientsScreen', '加载患者数据错误', error: e);
 
       // 检查是否是数据库连接问题
@@ -171,6 +226,7 @@ class _PatientsScreenState extends State<PatientsScreen> {
           });
         }
       }
+      return false;
     }
   }
 
@@ -297,11 +353,7 @@ class _PatientsScreenState extends State<PatientsScreen> {
         onExport: () => _showExportDialog(context),
         onAddPatient: _addPatient,
         onShowStatistics: _showStatisticsDialog,
-        onRefresh: () async {
-          await _loadPatients();
-          if (!context.mounted) return;
-          AppToastManager.showSuccess(context, message: '刷新数据成功');
-        },
+        onRefresh: _refreshPatients,
       ),
       body: PatientScreenBody(
         searchController: _searchController,
@@ -606,7 +658,8 @@ class _PatientsScreenState extends State<PatientsScreen> {
   }
 
   // 添加一个方法加载高级搜索的结果，支持分页
-  Future<void> _loadPatientsWithAdvancedSearch() async {
+  Future<bool> _loadPatientsWithAdvancedSearch() async {
+    final generation = ++_loadGeneration;
     setState(() {
       _isLoading = true;
     });
@@ -629,6 +682,7 @@ class _PatientsScreenState extends State<PatientsScreen> {
         dateFilterType: _dateFilterType,
       );
 
+      if (!mounted || generation != _loadGeneration) return false;
       _applyListState(
         PatientListStateService.fromAdvancedSearchResult(
           result: patientsData,
@@ -639,12 +693,15 @@ class _PatientsScreenState extends State<PatientsScreen> {
       if (patientsData.patients.isEmpty && mounted) {
         _showMessage('未找到匹配的患者');
       }
+      return true;
     } catch (e) {
+      if (!mounted || generation != _loadGeneration) return false;
       setState(() {
         _isSearching = false;
         _isLoading = false;
       });
       _showMessage('搜索出错: $e');
+      return false;
     }
   }
 

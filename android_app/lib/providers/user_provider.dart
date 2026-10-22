@@ -22,6 +22,7 @@ import '../features/users/services/user_validation_service.dart';
 import '../features/users/services/user_permission_service.dart';
 import '../features/users/services/user_current_permission_service.dart';
 import '../utils/app_logger.dart';
+import '../features/ai_assistant/services/ai_account_keys.dart';
 
 class UserProvider extends ChangeNotifier with ReplicaProviderMixin {
   @override
@@ -380,11 +381,22 @@ class UserProvider extends ChangeNotifier with ReplicaProviderMixin {
     if (service == null) return null;
     _sessionRevision++;
     _currentUser = null;
+    AiAccountKeys.instance.clear();
     clearPermissionsCache();
     clearCache();
     notifyListeners();
     final user = await service.authenticateUser(username, password);
     if (user != null) {
+      final session = boundReplicaSession;
+      final id = user.id;
+      if (session != null && id != null) {
+        await AiAccountKeys.instance.unlock(
+          session.databaseUuid,
+          id,
+          password,
+          passwordVerifier: user.password,
+        );
+      }
       _currentUser = user;
       notifyListeners();
     }
@@ -440,6 +452,7 @@ class UserProvider extends ChangeNotifier with ReplicaProviderMixin {
 
   // 用户登出
   void logout() {
+    AiAccountKeys.instance.clear();
     final previousUser = _currentUser;
     _sessionRevision++;
     _currentUser = null;

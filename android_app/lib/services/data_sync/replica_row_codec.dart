@@ -113,7 +113,7 @@ class _Encoded {
 
 _Encoded _encodeValue(String table, SyncColumn column, Object? raw) {
   if (raw == null) {
-    if (!column.nullable) {
+    if (!column.replicaNullable) {
       throw SyncProtocolException(
         'schema_mismatch',
         '$table.${column.name} 不允许 NULL',

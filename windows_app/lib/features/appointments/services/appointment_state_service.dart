@@ -1,28 +1,39 @@
 import 'package:flutter/material.dart';
 import '../../../models/appointment.dart';
+import '../../../models/appointment_status.dart';
 import '../../../providers/appointment_provider.dart';
 import '../../../utils/pinyin_util.dart';
 
+enum AppointmentView { pending, history, all }
+
+enum AppointmentDatePreset { all, today, nextSevenDays, custom }
+
 class AppointmentStateService extends ChangeNotifier {
   final AppointmentProvider appointmentProvider;
+  final DateTime Function() _now;
 
-  AppointmentStateService({required this.appointmentProvider});
+  AppointmentStateService(
+      {required this.appointmentProvider, DateTime Function()? now})
+      : _now = now ?? DateTime.now;
 
   DateTime selectedDate = DateTime.now();
   DateTime? endDate;
   List<Appointment> appointments = [];
   List<Appointment> filteredAppointments = [];
   bool isLoading = false;
-  bool showAllAppointments = true;
-  bool isFiltering = true;
+  AppointmentView view = AppointmentView.pending;
+  AppointmentDatePreset datePreset = AppointmentDatePreset.all;
+  AppointmentStatus? statusFilter;
+  bool overdueOnly = false;
+  bool sortAscending = true;
+  bool isFiltering = false;
   bool isDateRangeFiltering = false;
   String searchQuery = '';
   int currentPage = 1;
   final int pageSize = 10;
 
   List<Appointment> get paginatedAppointments {
-    final totalPages =
-        (filteredAppointments.length / pageSize).ceil();
+    final totalPages = (filteredAppointments.length / pageSize).ceil();
     final effectivePage = currentPage.clamp(1, totalPages > 0 ? totalPages : 1);
     final startIndex = (effectivePage - 1) * pageSize;
     final endIndex = startIndex + pageSize;
@@ -36,8 +47,7 @@ class AppointmentStateService extends ChangeNotifier {
   }
 
   void setPage(int page) {
-    final totalPages =
-        (filteredAppointments.length / pageSize).ceil();
+    final totalPages = (filteredAppointments.length / pageSize).ceil();
     final effectiveTotalPages = totalPages > 0 ? totalPages : 1;
     final target = page.clamp(1, effectiveTotalPages);
     if (target != currentPage) {
@@ -52,31 +62,62 @@ class AppointmentStateService extends ChangeNotifier {
     }
   }
 
-  void _sortAppointmentsInPlace() {
-    appointments.sort((a, b) {
-      final now = DateTime.now();
-      final diffA = a.appointmentDate.difference(now).inMinutes.abs();
-      final diffB = b.appointmentDate.difference(now).inMinutes.abs();
+  DateTime get today {
+    final now = _now();
+    return DateTime(now.year, now.month, now.day);
+  }
 
-      if (a.appointmentDate.isAfter(now) && b.appointmentDate.isBefore(now)) {
-        return -1;
-      }
-      if (a.appointmentDate.isBefore(now) && b.appointmentDate.isAfter(now)) {
-        return 1;
-      }
-      return diffA.compareTo(diffB);
-    });
+  int get overdueCount => appointments
+      .where((a) =>
+          a.appointmentDate.isBefore(today) &&
+          AppointmentStatus.tryParse(a.status) == AppointmentStatus.scheduled)
+      .length;
+
+  void selectView(AppointmentView value) {
+    view = value;
+    sortAscending = value == AppointmentView.pending;
+    statusFilter = null;
+    overdueOnly = false;
+    selectDatePreset(AppointmentDatePreset.all);
+  }
+
+  void showOverdue() {
+    view = AppointmentView.history;
+    sortAscending = false;
+    overdueOnly = true;
+    statusFilter = AppointmentStatus.scheduled;
+    selectDatePreset(AppointmentDatePreset.all);
+  }
+
+  void selectStatus(AppointmentStatus? value) {
+    statusFilter = value;
+    overdueOnly = false;
+    _filterAppointmentsByDate();
+  }
+
+  void toggleSort() {
+    sortAscending = !sortAscending;
+    _filterAppointmentsByDate();
+  }
+
+  void selectDatePreset(AppointmentDatePreset value) {
+    datePreset = value;
+    isFiltering = value != AppointmentDatePreset.all;
+    isDateRangeFiltering = value == AppointmentDatePreset.nextSevenDays;
+    selectedDate = today;
+    endDate = isDateRangeFiltering
+        ? DateTime(today.year, today.month, today.day + 6)
+        : null;
+    _filterAppointmentsByDate();
   }
 
   void _syncFilteredAppointments() {
-    _filterAppointmentsByDate();
+    _filterAppointmentsByDate(resetPage: false);
   }
 
   void setAppointments(List<Appointment> loadedAppointments) {
     appointments = List.from(loadedAppointments);
-    _sortAppointmentsInPlace();
     _syncFilteredAppointments();
-    _resetPage();
   }
 
   void replaceAppointment(Appointment updatedAppointment) {
@@ -87,7 +128,6 @@ class AppointmentStateService extends ChangeNotifier {
     } else {
       appointments.add(updatedAppointment);
     }
-    _sortAppointmentsInPlace();
     _syncFilteredAppointments();
   }
 
@@ -97,6 +137,7 @@ class AppointmentStateService extends ChangeNotifier {
   }
 
   Future<void> loadAppointments({bool forceRefresh = false}) async {
+    final previousPage = currentPage;
     isLoading = true;
     notifyListeners();
 
@@ -114,6 +155,8 @@ class AppointmentStateService extends ChangeNotifier {
       }
 
       setAppointments(loaded);
+      final pages = (filteredAppointments.length / pageSize).ceil();
+      currentPage = previousPage.clamp(1, pages > 0 ? pages : 1);
     } catch (e) {
       appointments = [];
       filteredAppointments = [];
@@ -123,7 +166,7 @@ class AppointmentStateService extends ChangeNotifier {
     }
   }
 
-  void _filterAppointmentsByDate() {
+  void _filterAppointmentsByDate({bool resetPage = true}) {
     List<Appointment> base;
     if (!isFiltering) {
       base = List.from(appointments);
@@ -137,9 +180,8 @@ class AppointmentStateService extends ChangeNotifier {
           final startDateTime =
               DateTime(selectedDate.year, selectedDate.month, selectedDate.day);
           final endDateTime =
-              DateTime(rangeEnd.year, rangeEnd.month, rangeEnd.day, 23, 59, 59);
-          return d.isAfter(startDateTime.subtract(const Duration(seconds: 1))) &&
-              d.isBefore(endDateTime.add(const Duration(seconds: 1)));
+              DateTime(rangeEnd.year, rangeEnd.month, rangeEnd.day + 1);
+          return !d.isBefore(startDateTime) && d.isBefore(endDateTime);
         }).toList();
       }
     } else {
@@ -158,12 +200,38 @@ class AppointmentStateService extends ChangeNotifier {
       }).toList();
     }
 
+    final startOfToday = today;
+    base = base.where((a) {
+      final status = AppointmentStatus.tryParse(a.status);
+      if (view == AppointmentView.pending &&
+          (a.appointmentDate.isBefore(startOfToday) ||
+              status != AppointmentStatus.scheduled)) {
+        return false;
+      }
+      if (view == AppointmentView.history &&
+          !a.appointmentDate.isBefore(startOfToday)) {
+        return false;
+      }
+      if (statusFilter != null && status != statusFilter) return false;
+      return true;
+    }).toList();
+    base.sort((a, b) {
+      final time = a.appointmentDate.compareTo(b.appointmentDate);
+      if (time != 0) return sortAscending ? time : -time;
+      return (a.id ?? 0).compareTo(b.id ?? 0);
+    });
     filteredAppointments = base;
-    _resetPage();
+    if (resetPage) {
+      _resetPage();
+    } else {
+      final pages = (filteredAppointments.length / pageSize).ceil();
+      currentPage = currentPage.clamp(1, pages > 0 ? pages : 1);
+    }
     notifyListeners();
   }
 
   void selectDate(DateTime date) {
+    datePreset = AppointmentDatePreset.custom;
     selectedDate = date;
     endDate = null;
     isFiltering = true;
@@ -172,6 +240,7 @@ class AppointmentStateService extends ChangeNotifier {
   }
 
   void selectDateRange(DateTime start, DateTime end) {
+    datePreset = AppointmentDatePreset.custom;
     selectedDate = start;
     endDate = end;
     isFiltering = true;
@@ -184,6 +253,7 @@ class AppointmentStateService extends ChangeNotifier {
     if (!isFiltering) {
       isDateRangeFiltering = false;
       endDate = null;
+      datePreset = AppointmentDatePreset.all;
     }
     _filterAppointmentsByDate();
   }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'original_image_hint.dart';
 import 'package:provider/provider.dart';
 import '../../../models/patient.dart';
 import '../../../models/material_image.dart';
@@ -10,6 +11,7 @@ import 'single_material_editor.dart';
 import 'material_detail_card.dart';
 import 'material_empty_state.dart';
 import '../../../utils/log_manager.dart';
+import 'package:dentist_app_windows/utils/refresh_with_sync.dart';
 
 /// 详情页材料管理器
 /// 在患者详情页的材料标签页中使用
@@ -96,8 +98,8 @@ class _MaterialDetailManagerState extends State<MaterialDetailManager> {
           Provider.of<PatientProvider>(context, listen: false);
 
       // 使用缩略图模式加载，提升性能
-      final materials = await patientProvider
-          .getPatientMaterialsWithThumbnails(patientId);
+      final materials =
+          await patientProvider.getPatientMaterialsWithThumbnails(patientId);
 
       if (mounted) {
         setState(() {
@@ -249,8 +251,7 @@ class _MaterialDetailManagerState extends State<MaterialDetailManager> {
         final onMaterialsChanged = widget.onMaterialsChanged;
 
         // 删除材料（会级联删除相关图片）
-        final success =
-            await patientProvider.deletePatientMaterial(materialId);
+        final success = await patientProvider.deletePatientMaterial(materialId);
 
         if (success) {
           // 删除成功后刷新列表
@@ -397,7 +398,8 @@ class _MaterialDetailManagerState extends State<MaterialDetailManager> {
                   ),
                 ),
                 child: IconButton(
-                  onPressed: () => _loadMaterials(showSuccessMessage: true),
+                  onPressed: () => refreshWithSync(
+                      context, () => _loadMaterials(showSuccessMessage: true)),
                   icon: Icon(
                     Icons.refresh,
                     color: context.tokens.info,
@@ -419,7 +421,8 @@ class _MaterialDetailManagerState extends State<MaterialDetailManager> {
                         borderRadius: BorderRadius.circular(12),
                         boxShadow: [
                           BoxShadow(
-                            color: context.tokens.primaryAccent.withValues(alpha: 0.3),
+                            color: context.tokens.primaryAccent
+                                .withValues(alpha: 0.3),
                             blurRadius: 8,
                             offset: const Offset(0, 4),
                           ),
@@ -456,7 +459,8 @@ class _MaterialDetailManagerState extends State<MaterialDetailManager> {
                           context,
                           message: '您只能为自己医生的患者添加材料',
                         ),
-                        icon: Icon(Icons.lock, color: context.tokens.disabledText),
+                        icon: Icon(Icons.lock,
+                            color: context.tokens.disabledText),
                         label: Text(
                           '权限不足',
                           style: TextStyle(
@@ -645,29 +649,32 @@ class _MaterialDetailManagerState extends State<MaterialDetailManager> {
                             );
                           },
                         )
-                      : Container(
-                          width: 400,
-                          height: 300,
-                          color: context.tokens.pageBackground,
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                Icons.image_not_supported,
-                                color: context.tokens.iconMuted,
-                                size: 64,
+                      : (fullImage.thumbnailData?.isNotEmpty ?? false)
+                          ? ThumbnailWithOriginalHint(
+                              thumbnail: fullImage.thumbnailData!)
+                          : Container(
+                              width: 400,
+                              height: 300,
+                              color: context.tokens.pageBackground,
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    Icons.image_not_supported,
+                                    color: context.tokens.iconMuted,
+                                    size: 64,
+                                  ),
+                                  const SizedBox(height: 16),
+                                  Text(
+                                    '图片数据不可用',
+                                    style: TextStyle(
+                                      color: context.tokens.textMuted,
+                                      fontSize: 16,
+                                    ),
+                                  ),
+                                ],
                               ),
-                              const SizedBox(height: 16),
-                              Text(
-                                '图片数据不可用',
-                                style: TextStyle(
-                                  color: context.tokens.textMuted,
-                                  fontSize: 16,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                            ),
                 ),
               ),
 
@@ -707,7 +714,8 @@ class _MaterialDetailManagerState extends State<MaterialDetailManager> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 8, vertical: 4),
                       decoration: BoxDecoration(
-                        color: context.tokens.primaryAccent.withValues(alpha: 0.15),
+                        color: context.tokens.primaryAccent
+                            .withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Text(

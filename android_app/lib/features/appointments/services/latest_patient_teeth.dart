@@ -4,12 +4,36 @@ import 'package:dentist_app/utils/app_logger.dart';
 
 const int patientDentalChartCount = 3;
 
-/// 添加预约尚未选择患者时的空白牙位。
-List<Map<String, String>> blankAppointmentTeethData() {
-  return List.generate(patientDentalChartCount, (_) => _emptyToothChart());
+/// 预约固定显示两个十字（与 Windows 一致）。
+const int appointmentDentalChartCount = 2;
+
+/// 预约补齐两个十字，额外的历史牙位数据保留以免编辑时丢失（与 Windows 一致）。
+List<Map<String, String>> normalizeAppointmentTeethData(
+  Iterable<Map<String, String>>? teethData,
+) {
+  final normalized = <Map<String, String>>[];
+  if (teethData != null) {
+    for (final item in teethData) {
+      normalized.add({
+        'topLeft': item['topLeft'] ?? '',
+        'topRight': item['topRight'] ?? '',
+        'bottomLeft': item['bottomLeft'] ?? '',
+        'bottomRight': item['bottomRight'] ?? '',
+      });
+    }
+  }
+  while (normalized.length < appointmentDentalChartCount) {
+    normalized.add(_emptyToothChart());
+  }
+  return normalized;
 }
 
-/// 查看预约时固定补齐为三个十字，空位保留，已有牙位数字不改。
+/// 添加预约尚未选择患者时的空白牙位。
+List<Map<String, String>> blankAppointmentTeethData() {
+  return normalizeAppointmentTeethData(null);
+}
+
+/// 查看预约时至少补齐两个十字，空位保留，已有牙位数字不改。
 List<Map<String, String>> appointmentTeethForDisplay(
   String? treatmentTypeJson,
 ) {
@@ -30,13 +54,10 @@ List<Map<String, String>> appointmentTeethForDisplay(
         }
       }
     } catch (_) {
-      // 旧数据可能是纯文本治疗项目，查看时仍补三个空十字。
+      // 旧数据可能是纯文本治疗项目，查看时仍补两个空十字。
     }
   }
-  while (teeth.length < patientDentalChartCount) {
-    teeth.add(_emptyToothChart());
-  }
-  return teeth;
+  return normalizeAppointmentTeethData(teeth);
 }
 
 /// 最新牙齿状况日期往后一周的早上 9 点。没有可解析记录时返回 null。

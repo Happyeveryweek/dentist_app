@@ -1,3 +1,4 @@
+import 'package:dentist_app/utils/refresh_with_sync.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
@@ -58,12 +59,16 @@ class _UsersScreenState extends State<UsersScreen> {
                 _isLoading
                     ? const Center(child: CircularProgressIndicator())
                     : RefreshIndicator(
-                      onRefresh: () async {
-                        await _loadData();
-                        if (context.mounted) {
-                          SuccessToastManager.show(context, message: '刷新成功');
-                        }
-                      },
+                      onRefresh:
+                          () => refreshWithSync(context, () async {
+                            await _loadData();
+                            if (context.mounted) {
+                              SuccessToastManager.show(
+                                context,
+                                message: '刷新成功',
+                              );
+                            }
+                          }),
                       child: _buildUsersList(),
                     ),
           ),

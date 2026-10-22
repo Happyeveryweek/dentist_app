@@ -1,7 +1,6 @@
 import '../../../services/data_sync/replica_data_sources.dart';
 import '../../../models/patient_medical_record.dart';
 import '../../../data_sources/medical_record_data_source.dart';
-import 'medical_record_sync_service.dart';
 import 'medical_record_permission_service.dart';
 import '../helpers/medical_record_cache_helper.dart';
 import '../../../utils/log_manager.dart';
@@ -14,7 +13,6 @@ class MedicalRecordService {
   final void Function() clearError;
   final void Function(String) setError;
   final void Function() notifyListeners;
-  final MedicalRecordSyncService syncService;
   final MedicalRecordPermissionService permissionService;
   final MedicalRecordCacheHelper cacheHelper;
 
@@ -24,7 +22,6 @@ class MedicalRecordService {
     required this.clearError,
     required this.setError,
     required this.notifyListeners,
-    required this.syncService,
     required this.permissionService,
     required this.cacheHelper,
   });
@@ -49,47 +46,6 @@ class MedicalRecordService {
     }
 
     return null; // 验证通过
-  }
-
-  /// 按 SQLite 当前病历补写到 MySQL，并删除 MySQL 中已经不存在的记录。
-  Future<bool> syncPatientRecordsToMySQL(int patientId) async {
-    if (!syncService.needsSync) return true;
-    final dataSource = getCurrentDataSource();
-    if (dataSource == null) return false;
-    try {
-      final records = await dataSource.getPatientMedicalRecords(patientId);
-      for (final record in records) {
-        final recordId = record.id;
-        if (recordId == null) continue;
-        final synced =
-            await syncService.upsertMedicalRecord(record.toMap(), recordId);
-        if (!synced) return false;
-      }
-      // 本地缺失不再删除远端病历。
-      return true;
-    } catch (e) {
-      LogManager.e('MedicalRecordService', '手动同步患者病历失败', error: e);
-      return false;
-    }
-  }
-
-  /// 对比该患者病历是否已经和 MySQL 一致。病历数据源不是 SQLite 时视为无需同步。
-  Future<bool?> comparePatientRecordsSyncStatus(int patientId) async {
-    if (!syncService.needsSync) return true;
-    final dataSource = getCurrentDataSource();
-    if (dataSource == null) return null;
-    try {
-      final records = await dataSource.getPatientMedicalRecords(patientId);
-      return syncService.compareStoredRecords(
-        patientId: patientId,
-        localRecords: [
-          for (final record in records) record.toMap(),
-        ],
-      );
-    } catch (e) {
-      LogManager.e('MedicalRecordService', '对比患者病历同步状态失败', error: e);
-      return null;
-    }
   }
 
   /// 获取患者的所有病历记录
@@ -199,12 +155,6 @@ class MedicalRecordService {
         // 清除相关缓存
         cacheHelper.invalidateMedicalRecords(recordWithCreator.patientId);
 
-        // 如果当前使用的是SQLite数据源，需要同步到MySQL
-        if (syncService.needsSync) {
-          await syncService.upsertMedicalRecord(
-              recordWithCreator.copyWith(id: id).toMap(), id);
-        }
-
         clearError();
         notifyListeners();
       } else {
@@ -271,11 +221,6 @@ class MedicalRecordService {
         // 清除相关缓存
         cacheHelper.invalidateMedicalRecords(record.patientId);
 
-        // 如果当前使用的是SQLite数据源，需要同步到MySQL
-        if (syncService.needsSync) {
-          await syncService.upsertMedicalRecord(record.toMap(), recordId);
-        }
-
         clearError();
         notifyListeners();
       } else {
@@ -334,10 +279,6 @@ class MedicalRecordService {
         // 清除相关缓存
         if (recordToDelete != null) {
           cacheHelper.invalidateMedicalRecords(recordToDelete.patientId);
-        }
-
-        if (syncService.needsSync) {
-          await syncService.deleteMedicalRecordFromMySQL(id);
         }
 
         clearError();

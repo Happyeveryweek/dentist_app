@@ -123,8 +123,8 @@ void main() {
       expect(appointmentDateTimeFromLatestDentalRecord('{}'), isNull);
     });
 
-    test('添加和查看预约都至少显示三个十字', () {
-      expect(blankAppointmentTeethData(), hasLength(3));
+    test('新预约默认两个十字，缺失牙位补齐两个', () {
+      expect(blankAppointmentTeethData(), hasLength(2));
       expect(
         normalizeAppointmentTeethData(const []),
         blankAppointmentTeethData(),
@@ -139,11 +139,21 @@ void main() {
         },
       ]);
 
-      expect(padded, hasLength(3));
+      expect(padded, hasLength(2));
       expect(padded[0]['topLeft'], '5');
       expect(padded[0]['topRight'], '6');
       expect(padded[1].values.every((value) => value.isEmpty), isTrue);
-      expect(padded[2].values.every((value) => value.isEmpty), isTrue);
+    });
+
+    test('规范化旧预约时保留第三组牙位数据', () {
+      final original = [
+        {'topLeft': '11'},
+        {'topRight': '21'},
+        {'bottomRight': '48'},
+      ];
+      final normalized = normalizeAppointmentTeethData(original);
+      expect(normalized, hasLength(3));
+      expect(normalized[2]['bottomRight'], '48');
     });
   });
 }

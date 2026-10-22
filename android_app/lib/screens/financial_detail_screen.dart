@@ -1,3 +1,4 @@
+import 'package:dentist_app/utils/refresh_with_sync.dart';
 import '../services/data_sync/replica_data_sources.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -103,7 +104,7 @@ class _FinancialDetailScreenState extends State<FinancialDetailScreen> {
           ],
         ),
         body: RefreshIndicator(
-          onRefresh: _loadData,
+          onRefresh: () => refreshWithSync(context, _loadData),
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.all(16),
@@ -394,7 +395,7 @@ class _FinancialDetailScreenState extends State<FinancialDetailScreen> {
     // 使用公共的删除确认框组件
     final confirmed = await ModernDeleteDialogManager.showFinancialDelete(
       context,
-      financialInfo: financialInfo,
+      financialInfo: '$financialInfo\n若为最后一条明细，将同时删除对应收费记录。',
     );
 
     if (confirmed == true) {
@@ -413,11 +414,17 @@ class _FinancialDetailScreenState extends State<FinancialDetailScreen> {
     }
     try {
       final provider = Provider.of<FinancialProvider>(context, listen: false);
-      await provider.deleteFinancialItem(itemId);
-
-      // 更新财务记录的收费项数量和更新时间
-      await _updateFinancialRecordAfterItemChange();
+      final deleted = await provider.deleteFinancialItem(itemId);
+      if (deleted == 0) throw StateError('收费项目不存在或未删除');
+      final remaining = await provider.getFinancialItemsByRecordId(_recordId);
       _dataChanged = true;
+      if (!mounted) return;
+      if (remaining.isEmpty) {
+        DeleteSuccessToastManager.show(context, message: '最后一条收费明细及收费记录已删除');
+        Navigator.of(context).pop(true);
+        return;
+      }
+      await _updateFinancialRecordAfterItemChange();
 
       if (mounted) {
         // 使用公共组件的删除成功提示

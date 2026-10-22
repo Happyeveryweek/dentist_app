@@ -143,7 +143,10 @@ class DataSourceCoordinator {
     if (!persistedKnown) {
       reconnectSeconds = defaultReconnectIntervalSeconds;
       _armReconnect();
-      throw SyncProtocolException('validation', '重连间隔配置异常，已临时使用 300 秒');
+      throw SyncProtocolException(
+        'validation',
+        '重连间隔配置异常，已临时使用 $defaultReconnectIntervalSeconds 秒',
+      );
     }
     if (!reconnectIntervalSeconds.contains(seconds)) {
       throw SyncProtocolException('validation', '重连间隔不在允许集合');

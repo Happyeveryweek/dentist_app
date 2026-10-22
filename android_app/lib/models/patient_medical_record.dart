@@ -70,8 +70,9 @@ class PatientMedicalRecord {
       notes: _safeStringFromField(map['notes']),
       doctorName: _safeStringFromField(map['doctor_name']),
       createdByDoctor: toNullableString(map['created_by_doctor']),
-      selectedDentalConditionDate:
-          toNullableString(map['selected_dental_condition_date']),
+      selectedDentalConditionDate: toNullableString(
+        map['selected_dental_condition_date'],
+      ),
       createdAt: p.dateTime('created_at'),
       updatedAt: p.dateTime('updated_at'),
     );

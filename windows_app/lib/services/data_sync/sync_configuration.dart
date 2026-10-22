@@ -55,7 +55,7 @@ class SyncConfigurationService {
   final CredentialWriter writeCredential;
   static const credentialReference = 'mysql_primary_v2';
 
-  Future<String> testMysqlConnection(SyncMysqlTarget target, String username) async {
+  Future<String> testMysqlConnection(SyncMysqlTarget target) async {
     final connection = await SyncSessionFactory.connectExplicitMysql(target)
         .timeout(connectionProbeTimeout);
     try {
@@ -67,9 +67,7 @@ class SyncConfigurationService {
       final uuid = meta.single['database_uuid'];
       if (uuid is! String) throw SyncProtocolException('identity_mismatch', '主库身份无效');
       validateHexId(uuid, 'database_uuid');
-      final users = await connection.query('SELECT id FROM users WHERE username=?', [username]);
-      if (users.length != 1) throw SyncProtocolException('permission_denied', '主库没有该应用登录账号');
-      return '连接、主库身份和应用账号检查通过。尚未保存或切换数据源。';
+      return '连接和主库身份检查通过。尚未保存或切换数据源。';
     } finally { await connection.close(); }
   }
 
@@ -115,8 +113,6 @@ class SyncConfigurationService {
 
   Future<void> selectMysql(
           {required SyncMysqlTarget target,
-          int? actorUserId,
-          String? loginUsername,
           required String dataDirectory,
           required String standalonePath}) =>
       SyncRuntime.instance.enqueue(() async {
@@ -136,15 +132,6 @@ class SyncConfigurationService {
           }
           uuid = rows.single['database_uuid'] as String;
           validateHexId(uuid, 'database_uuid');
-          final users = actorUserId != null
-              ? await connection
-                  .query('SELECT id FROM users WHERE id = ?', [actorUserId])
-              : await connection.query(
-                  'SELECT id FROM users WHERE username = ?', [loginUsername]);
-          if (users.length != 1) {
-            throw SyncProtocolException('permission_denied', '目标主库不存在指定登录账号');
-          }
-          actorUserId = users.single['id'] as int;
         } finally {
           await connection.close();
         }
@@ -170,7 +157,6 @@ class SyncConfigurationService {
         final profile = SyncProfileV2(
             databaseUuid: uuid,
             deviceId: device,
-            actorUserId: actorUserId as int,
             reconnectSeconds: seconds,
             primaryKind: 'mysql',
             dataDirectory: dataDirectory,
@@ -180,7 +166,6 @@ class SyncConfigurationService {
           'selected_source': 'mysql_primary',
           'mysql_database_uuid': uuid,
           'device_id': device,
-          'actor_user_id': actorUserId,
           'mysql_reconnect_interval_seconds': seconds,
           'primary_kind': 'mysql',
           'data_directory': dataDirectory,

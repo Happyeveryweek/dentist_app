@@ -470,6 +470,8 @@ class Patient {
           rawGender == '女' ||
           rawGender == '0') {
         genderValue = '女';
+      } else if (rawGender == '未填') {
+        genderValue = '未填';
       } else if (map.containsKey('phone') && map['phone'] != null) {
         // 如果gender不是有效的性别值，检查phone字段是否包含性别信息
         var phoneValue = map['phone'].toString().toLowerCase();

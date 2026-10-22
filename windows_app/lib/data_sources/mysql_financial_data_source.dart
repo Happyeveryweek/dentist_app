@@ -154,11 +154,36 @@ class MySqlFinancialDataSource extends BaseMySqlDataSource
 
   @override
   Future<bool> deleteFinancialItem(int id) async {
-    final result = await executeQuery(
-      'DELETE FROM financial_items WHERE id = ?',
-      [id],
-    );
-    return (result.affectedRows ?? 0) > 0;
+    final conn = await connection;
+    final result = await conn.transaction<bool>((txn) async {
+      final rows = await txn.query(
+          'SELECT financial_record_id FROM financial_items WHERE id = ?', [id]);
+      if (rows.isEmpty) return false;
+      final recordId = rows.single['financial_record_id'];
+      if (recordId is! int) throw StateError('明细所属主记录无效');
+      final parent = await txn.query(
+          'SELECT id FROM financial_records WHERE id = ? FOR UPDATE',
+          [recordId]);
+      if (parent.isEmpty) throw StateError('明细所属主记录不存在');
+      final deleted = await txn.query(
+          'DELETE FROM financial_items WHERE id = ? AND financial_record_id = ?',
+          [id, recordId]);
+      if ((deleted.affectedRows ?? 0) == 0) return false;
+      final remaining = await txn.query(
+          'SELECT id FROM financial_items WHERE financial_record_id = ? LIMIT 1 FOR UPDATE',
+          [recordId]);
+      if (remaining.isEmpty) {
+        await txn
+            .query('DELETE FROM financial_records WHERE id = ?', [recordId]);
+      } else {
+        await txn.query(
+            'UPDATE financial_records SET total_quantity = (SELECT COALESCE(SUM(quantity), 0) FROM financial_items WHERE financial_record_id = ?) WHERE id = ?',
+            [recordId, recordId]);
+      }
+      return true;
+    });
+    if (result == null) throw StateError('删除明细事务已回滚');
+    return result;
   }
 
   @override

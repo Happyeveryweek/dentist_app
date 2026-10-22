@@ -72,7 +72,7 @@ class MedicalTemplateInitializeConfirmDialog extends StatelessWidget {
                   const SizedBox(width: 16),
                   Expanded(
                     child: Text(
-                      '初始化病历模板数据',
+                      '补充预设模板',
                       style: TextStyle(
                         color: context.tokens.cardBackground,
                         fontSize: 20,
@@ -106,13 +106,12 @@ class MedicalTemplateInitializeConfirmDialog extends StatelessWidget {
                         const SizedBox(width: 16),
                         Expanded(
                           child: Text(
-                            '此操作将初始化病历模板数据，包括：\n\n'
+                            '补充缺失的预设疾病分类，包括：\n\n'
                             '• 牙科疾病类型（龋齿、牙周病、根尖周病等）\n'
                             '• 全身疾病类型（高血压、糖尿病、心脏病等）\n'
                             '• 过敏类型（药物过敏、食物过敏等）\n\n'
-                            '⚠️ 重要提醒：此操作将清空现有模板数据并重新初始化！\n\n'
-                            '✅ 安全提示：此操作不会影响现有的患者病历数据。\n\n'
-                            '如果您需要重置病历模板数据，请执行此操作。',
+                            '只添加缺失项，已有同类别、同父级、同名称的模板将跳过，包括停用项。\n\n'
+                            '不会清空或覆盖自定义内容，不影响患者病历。MySQL 模式需要联网；中断后可重试补充剩余内容。',
                             style: TextStyle(
                               fontSize: 16,
                               color: tokens.warning,
@@ -175,7 +174,7 @@ class MedicalTemplateInitializeConfirmDialog extends StatelessWidget {
                       elevation: 2,
                     ),
                     child: const Text(
-                      '开始初始化',
+                      '开始补充',
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w600,

@@ -13,7 +13,7 @@ import 'package:dentist_app/features/patients/widgets/patient_selection_dialog.d
 import 'package:dentist_app/features/appointments/widgets/time_picker_dialog.dart'
     as custom;
 import 'package:dentist_app/features/appointments/services/latest_patient_teeth.dart';
-import 'package:dentist_app/features/appointments/widgets/teeth_condition_input.dart';
+import 'package:dentist_app/features/appointments/widgets/appointment_teeth_crosses.dart';
 import 'package:dentist_app/features/appointments/widgets/treatment_items_input.dart';
 import 'package:dentist_app/utils/toast_util.dart';
 import 'package:dentist_app/widgets/date_time_card.dart';
@@ -217,8 +217,10 @@ class _AppointmentFormSheetState extends State<AppointmentFormSheet>
       // 提取牙齿情况数据
       if (data.containsKey('teethData')) {
         var teethJsonData = data['teethData'];
-        _teethData = List<Map<String, String>>.from(
-          teethJsonData.map((item) => Map<String, String>.from(item)),
+        _teethData = normalizeAppointmentTeethData(
+          List<Map<String, String>>.from(
+            teethJsonData.map((item) => Map<String, String>.from(item)),
+          ),
         );
       }
 
@@ -455,7 +457,7 @@ class _AppointmentFormSheetState extends State<AppointmentFormSheet>
               _buildModernSection(
                 title: '牙位情况',
                 icon: Icons.medical_services_outlined,
-                child: TeethConditionInput(
+                child: AppointmentTeethCrosses(
                   key: ValueKey('appointment-teeth-$_teethDataVersion'),
                   teethData: _teethData,
                   onChanged: (newData) {
@@ -876,7 +878,7 @@ class _AppointmentFormSheetState extends State<AppointmentFormSheet>
   void _applyLatestPatientDentalRecord(Patient patient) {
     final dentalCondition = patient.dentalCondition;
     final loaded = latestPatientTeethForAppointment(dentalCondition);
-    _teethData = loaded ?? blankAppointmentTeethData();
+    _teethData = normalizeAppointmentTeethData(loaded);
     _teethDataVersion++;
 
     final appointmentDateTime = appointmentDateTimeFromLatestDentalRecord(

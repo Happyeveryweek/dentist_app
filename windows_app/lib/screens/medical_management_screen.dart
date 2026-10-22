@@ -14,6 +14,7 @@ import '../widgets/mysql_connection_warning.dart';
 import 'medical_template_management_screen.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
 import '../utils/log_manager.dart';
+import 'package:dentist_app_windows/utils/refresh_with_sync.dart';
 
 /// 病历管理界面
 /// 包含三个标签页：牙科疾病、全身疾病、过敏类型
@@ -221,7 +222,7 @@ class _MedicalManagementScreenState extends State<MedicalManagementScreen>
             ),
             child: IconButton(
               icon: Icon(Icons.refresh_rounded, color: tokens.cardBackground),
-              onPressed: _refreshData,
+              onPressed: () => refreshWithSync(context, _refreshData),
               tooltip: '刷新数据',
             ),
           ),
@@ -240,8 +241,8 @@ class _MedicalManagementScreenState extends State<MedicalManagementScreen>
               borderRadius: BorderRadius.circular(12),
             ),
             child: IconButton(
-              icon:
-                  Icon(Icons.library_books_rounded, color: tokens.cardBackground),
+              icon: Icon(Icons.library_books_rounded,
+                  color: tokens.cardBackground),
               onPressed: _openTemplateManagement,
               tooltip: '模板管理',
             ),
@@ -264,7 +265,7 @@ class _MedicalManagementScreenState extends State<MedicalManagementScreen>
               icon: Icon(Icons.settings_backup_restore_rounded,
                   color: tokens.cardBackground),
               onPressed: _showInitializeDialog,
-              tooltip: '初始化',
+              tooltip: '补充预设模板',
             ),
           ),
         ],
@@ -291,8 +292,7 @@ class _MedicalManagementScreenState extends State<MedicalManagementScreen>
               indicator: BoxDecoration(
                 color: context.tokens.selectedBackground,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                    color: context.tokens.focusRing),
+                border: Border.all(color: context.tokens.focusRing),
               ),
               labelColor: context.tokens.primaryAccent,
               unselectedLabelColor: context.colors.onSurfaceVariant,
@@ -396,8 +396,9 @@ class _MedicalManagementScreenState extends State<MedicalManagementScreen>
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.error, size: 48, color: context.tokens.error.withValues(alpha: 0.7)),
-                
+                Icon(Icons.error,
+                    size: 48,
+                    color: context.tokens.error.withValues(alpha: 0.7)),
                 const SizedBox(height: 16),
                 Text('加载失败: ${snapshot.error}'),
                 const SizedBox(height: 16),
@@ -571,8 +572,9 @@ class _MedicalManagementScreenState extends State<MedicalManagementScreen>
     try {
       // 使用 Service 执行初始化
       final result = await _initializationService.executeInitialization();
+      if (!mounted) return;
 
-      if (result['success'] == true) {
+      if (result.success) {
         // 重新加载数据
         if (mounted) {
           await _initializeData();
@@ -592,12 +594,13 @@ class _MedicalManagementScreenState extends State<MedicalManagementScreen>
           // 显示成功提示
           AppToastManager.showSuccess(
             context,
-            message: '病历模板数据初始化完成！',
+            message: '预设模板补充完成：${result.summary}',
             duration: const Duration(seconds: 3),
           );
         }
       } else {
-        throw Exception(result['error']);
+        await _initializeData();
+        throw Exception('${result.summary}。${result.error ?? '请重试'}');
       }
     } catch (e) {
       LogManager.e('MedicalManagementScreen', '病历模板数据初始化过程中出现异常', error: e);

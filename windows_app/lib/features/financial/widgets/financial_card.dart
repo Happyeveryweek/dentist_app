@@ -116,8 +116,8 @@ class FinancialCard extends StatelessWidget {
                       flex: 2,
                       child: FinancialCompactTag(
                         icon: Icons.calendar_today,
-                        label: DateFormat('yy-MM-dd')
-                            .format(patient.firstVisitDate),
+                        label:
+                            '初诊：${DateFormat('yy-MM-dd').format(patient.firstVisitDate)}',
                         color: tokens.secondaryAccent,
                       ),
                     ),
@@ -129,7 +129,8 @@ class FinancialCard extends StatelessWidget {
                         flex: 2,
                         child: FinancialCompactTag(
                           icon: Icons.update,
-                          label: DateFormat('yy-MM-dd').format(updateDate),
+                          label:
+                              '更新：${DateFormat('yy-MM-dd').format(updateDate)}',
                           color: tokens.warning,
                         ),
                       ),

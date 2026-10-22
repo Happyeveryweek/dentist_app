@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/settings_provider.dart';
-import '../providers/user_provider.dart';
 import '../providers/database_provider.dart';
 import '../services/data_sync/sync_configuration.dart';
 import '../services/data_sync/sync_configuration_page.dart';
@@ -21,7 +20,6 @@ class _DataSourceScreenState extends State<DataSourceScreen> {
   late final Future<Widget> _page = _create();
   Future<Widget> _create() async {
     final settings = context.read<SettingsProvider>();
-    final users = context.read<UserProvider>();
     final database = context.read<DatabaseProvider>();
     final wasV2 = SyncRuntime.instance.session != null;
     final service = SyncConfigurationService(
@@ -40,7 +38,6 @@ class _DataSourceScreenState extends State<DataSourceScreen> {
         service: service,
         dataDirectory: AppPaths.dataDirectory,
         standalonePath: settings.sqliteDbPath,
-        loginUsername: users.currentUser?.username ?? '',
         initialMysql: SyncMysqlTarget(
             host: settings.mysqlHost,
             port: int.tryParse(settings.mysqlPort) ?? 3306,

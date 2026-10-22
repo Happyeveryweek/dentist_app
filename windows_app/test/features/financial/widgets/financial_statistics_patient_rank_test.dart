@@ -7,6 +7,7 @@ import 'package:dentist_app_windows/models/patient.dart';
 import 'package:dentist_app_windows/models/user.dart';
 import 'package:dentist_app_windows/models/user_role.dart';
 import 'package:dentist_app_windows/providers/financial_provider.dart';
+import 'package:dentist_app_windows/providers/patient_provider.dart';
 import 'package:dentist_app_windows/providers/user_provider.dart';
 import 'package:dentist_app_windows/theme/app_theme.dart';
 import 'package:flutter/material.dart';
@@ -85,6 +86,9 @@ void main() {
     await tester.pumpWidget(
       MultiProvider(
         providers: [
+          ChangeNotifierProvider<PatientProvider>(
+            create: (_) => PatientProvider(),
+          ),
           ChangeNotifierProvider<FinancialProvider>(
             create: (_) => _RankFinancialProvider(records, items),
           ),

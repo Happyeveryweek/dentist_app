@@ -278,7 +278,7 @@ class _AppointmentCardState extends State<AppointmentCard> {
                           ),
                           const SizedBox(width: 2),
                           Text(
-                            '$appointmentDateStr $appointmentTimeStr',
+                            '预约：$appointmentDateStr $appointmentTimeStr',
                             style: TextStyle(
                               color: context.tokens.info,
                               fontSize: 10,

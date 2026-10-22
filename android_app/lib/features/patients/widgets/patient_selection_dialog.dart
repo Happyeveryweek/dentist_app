@@ -12,7 +12,8 @@ class PatientSelectionDialog extends StatefulWidget {
   final Future<List<Patient>> Function()? onLoadPatients;
   final Future<List<Patient>> Function(String query)? onSearchPatients;
 
-  const PatientSelectionDialog({super.key, 
+  const PatientSelectionDialog({
+    super.key,
     required this.patients,
     this.onPatientAdded,
     this.onLoadPatients,
@@ -228,7 +229,11 @@ class PatientSelectionDialogState extends State<PatientSelectionDialog> {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Row(
                 children: [
-                  const Icon(Icons.people, color: AppTheme.primaryColor, size: 18),
+                  const Icon(
+                    Icons.people,
+                    color: AppTheme.primaryColor,
+                    size: 18,
+                  ),
                   const SizedBox(width: 8),
                   Text(
                     '患者列表 (${_filteredPatients.length})',

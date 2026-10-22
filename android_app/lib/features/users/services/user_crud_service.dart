@@ -11,6 +11,12 @@ import 'user_cache_service.dart';
 import '../../../utils/app_logger.dart';
 import 'password_service.dart';
 import 'user_permission_service.dart';
+import '../../ai_assistant/services/ai_account_keys.dart';
+import '../../ai_assistant/services/ai_key_cipher.dart';
+import '../../ai_assistant/services/ai_settings_repository.dart';
+import '../../ai_assistant/services/secure_device_key_store.dart';
+import '../../../services/data_sync/sync_protocol.dart';
+import '../../../services/data_sync/patient_sync_session.dart';
 
 /// 用户增删改查服务
 class UserCrudService {
@@ -235,11 +241,50 @@ class UserCrudService {
 
     return await dbWrapper.wrapOperation('updateUser', () async {
       try {
-        if (boundReplicaSession != null) {
-          final success = await _currentDataSource().updateUser(user);
+        final session = boundReplicaSession;
+        if (session != null) {
+          final ownPassword =
+              user.password.isNotEmpty && user.id == session.actorUserId;
+          final nextKey =
+              ownPassword
+                  ? await AiAccountKeys.derive(
+                    session.databaseUuid,
+                    session.actorUserId,
+                    user.password,
+                  )
+                  : null;
+          final children =
+              nextKey == null
+                  ? <AggregateChildInput>[]
+                  : await AiSettingsRepository(
+                    AiKeyCipher(const SecureDeviceKeyStore()),
+                  ).reencryptForPassword(
+                    session,
+                    AiKeyCipher(MemoryDeviceKeyStore()..value = nextKey),
+                  );
+          final fields = replicaFields(session, 'users', user.toMap());
+          if (user.password.isEmpty) {
+            fields.remove('password');
+          } else {
+            fields['password'] = _passwordService.hashPassword(user.password);
+          }
+          await session.saveAggregate(
+            type: CommandType.userSave,
+            id: user.id,
+            fields: fields,
+            children: children,
+          );
+          if (nextKey != null) {
+            AiAccountKeys.instance.bind(
+              session.databaseUuid,
+              session.actorUserId,
+              nextKey,
+              passwordVerifier: fields['password'] as String,
+            );
+          }
           _clearCache();
           _markUsersNeedRefresh();
-          return success;
+          return true;
         }
         bool success = false;
 

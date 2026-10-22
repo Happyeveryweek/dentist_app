@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:mysql1/mysql1.dart';
 
+import 'primary_snapshot_reads.dart';
 import 'primary_store.dart';
 import 'replica_row_codec.dart';
 import 'sync_protocol.dart';
@@ -62,7 +63,7 @@ class MysqlPrimaryStore implements PrimaryStore {
   }
 }
 
-class _MysqlTransaction implements PrimaryTransaction {
+class _MysqlTransaction implements PrimaryTransaction, PrimarySnapshotReads {
   _MysqlTransaction(this.connection, this.registry, this.databaseUuid);
 
   final MySqlConnection connection;
@@ -182,6 +183,38 @@ class _MysqlTransaction implements PrimaryTransaction {
   }
 
   @override
+  Future<List<Map<String, Object?>>> listRowsWithout(
+    String table,
+    Set<String> excluded,
+  ) async {
+    final defined = registry.require(table);
+    final columns = [
+      for (final column in defined.columns)
+        excluded.contains(column.name)
+            ? 'NULL AS `${column.name}`'
+            : _selectColumns(SyncTable(
+                name: defined.name,
+                replicationOrder: defined.replicationOrder,
+                columns: [column],
+                foreignKeys: const [],
+                indexes: const [])),
+    ].join(', ');
+    final rows = await connection.query('SELECT $columns FROM $table');
+    return [for (final row in rows) _normalize(defined, row)];
+  }
+
+  @override
+  Future<int> sumBlobBytes(String table, String column) async {
+    final defined = registry.require(table);
+    if (defined[column] == null) throw ArgumentError(column);
+    final rows = await connection.query(
+      'SELECT COALESCE(SUM(LENGTH(`$column`)), 0) AS n FROM $table',
+    );
+    final value = rows.first['n'];
+    return value is num ? value.toInt() : int.parse('$value');
+  }
+
+  @override
   Future<List<Map<String, Object?>>> listRows(String table) async {
     final defined = registry.require(table);
     final columns = _selectColumns(defined);
@@ -197,10 +230,10 @@ class _MysqlTransaction implements PrimaryTransaction {
           const {'text', 'json'}.contains(column.logicalType)
               ? 'CAST(`${column.name}` AS CHAR CHARACTER SET utf8mb4) AS `${column.name}`'
               : (column.isDecimal ||
-                  const {'date', 'time', 'datetime'}
-                      .contains(column.logicalType))
-              ? 'CAST(`${column.name}` AS CHAR) AS `${column.name}`'
-              : '`${column.name}`')
+                      const {'date', 'time', 'datetime'}
+                          .contains(column.logicalType))
+                  ? 'CAST(`${column.name}` AS CHAR) AS `${column.name}`'
+                  : '`${column.name}`')
       .join(', ');
 
   @override
@@ -274,6 +307,17 @@ class _MysqlTransaction implements PrimaryTransaction {
         '(table_name, record_id, revision, is_deleted) VALUES (?, ?, ?, ?)',
         [table, id, revision, deleted ? 1 : 0],
       );
+    }
+  }
+
+  @override
+  Future<void> deleteRowState(String table, int id) async {
+    final result = await connection.query(
+      'DELETE FROM app_sync_row_state WHERE table_name = ? AND record_id = ?',
+      [table, id],
+    );
+    if ((result.affectedRows ?? 0) != 1) {
+      throw SyncProtocolException('version_conflict', '待删除的版本索引已变化。');
     }
   }
 

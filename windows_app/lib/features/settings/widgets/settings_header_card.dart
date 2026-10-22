@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../theme/theme_context_extensions.dart';
+import 'data_settings_widgets.dart';
 
 class SettingsHeaderCard extends StatelessWidget {
   const SettingsHeaderCard({Key? key}) : super(key: key);
@@ -9,7 +10,7 @@ class SettingsHeaderCard extends StatelessWidget {
     final tokens = context.tokens;
     final colors = context.colors;
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(DataSettingsMetrics.padding),
       decoration: BoxDecoration(
         gradient: tokens.primaryHeaderGradient,
         borderRadius: BorderRadius.circular(16),

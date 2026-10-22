@@ -236,6 +236,26 @@ class _PurchaseFormDialogState extends State<PurchaseFormDialog>
   Future<void> _onSave() => runReplicaEdit(_persistReplicaForm);
 
   Future<void> _persistReplicaForm() async {
+    if (_purchaseItems.isEmpty) {
+      final recordId = widget.record?.id;
+      if (recordId == null) {
+        AppToastManager.showError(context, message: '请添加至少一个有效的采购项目');
+        return;
+      }
+      final confirmed = await DeleteConfirmDialogManager.show(context,
+          title: '删除空采购单？',
+          message: '已移除所有采购明细，保存将同时删除这张采购单。',
+          confirmText: '删除采购单');
+      if (!confirmed || !mounted) return;
+      final deleted =
+          await context.read<PurchaseProvider>().deletePurchaseRecord(recordId);
+      if (!deleted) throw StateError('采购单不存在或未删除');
+      if (!mounted) return;
+      AppToastManager.showDelete(context, message: '采购明细及采购单已删除');
+      Navigator.of(context).pop(true);
+      widget.onSaved?.call();
+      return;
+    }
     // 验证基本信息
     if (_dateController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -411,12 +431,6 @@ class _PurchaseFormDialogState extends State<PurchaseFormDialog>
 
         itemsToDelete.addAll(oldItems);
 
-        for (final itemToDelete in itemsToDelete) {
-          final itemId = itemToDelete.id;
-          if (itemId == null) continue;
-          await purchaseProvider.deletePurchaseItem(itemId);
-        }
-
         for (final itemToUpdate in itemsToUpdate) {
           await purchaseProvider.updatePurchaseItem(itemToUpdate);
         }
@@ -434,6 +448,12 @@ class _PurchaseFormDialogState extends State<PurchaseFormDialog>
             updatedAt: DateTime.now(),
           );
           await purchaseProvider.addPurchaseItem(purchaseItem);
+        }
+
+        for (final itemToDelete in itemsToDelete) {
+          final itemId = itemToDelete.id;
+          if (itemId == null) continue;
+          await purchaseProvider.deletePurchaseItem(itemId);
         }
 
         if (!mounted) return;

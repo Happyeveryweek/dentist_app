@@ -1,5 +1,6 @@
 import 'package:sqflite/sqflite.dart';
 
+import 'primary_snapshot_reads.dart';
 import 'primary_store.dart';
 import 'replica_database_factory.dart';
 import 'sync_protocol.dart';
@@ -129,7 +130,7 @@ CREATE TABLE IF NOT EXISTS app_sync_row_state (
   }
 }
 
-class _SqlitePrimaryTx implements PrimaryTransaction {
+class _SqlitePrimaryTx implements PrimaryTransaction, PrimarySnapshotReads {
   _SqlitePrimaryTx(this.txn, this.store);
 
   final Transaction txn;
@@ -210,6 +211,30 @@ class _SqlitePrimaryTx implements PrimaryTransaction {
   }
 
   @override
+  Future<List<Map<String, Object?>>> listRowsWithout(
+    String table,
+    Set<String> excluded,
+  ) async {
+    final defined = store.registry.require(table);
+    final columns = [
+      for (final column in defined.columns)
+        excluded.contains(column.name) ? 'NULL AS ${column.name}' : column.name,
+    ];
+    final rows = await txn.rawQuery('SELECT ${columns.join(', ')} FROM $table');
+    return [for (final row in rows) _replicaRow(table, row)];
+  }
+
+  @override
+  Future<int> sumBlobBytes(String table, String column) async {
+    final defined = store.registry.require(table);
+    if (defined[column] == null) throw ArgumentError(column);
+    final rows = await txn.rawQuery(
+      'SELECT COALESCE(SUM(LENGTH($column)), 0) AS n FROM $table',
+    );
+    return (rows.first['n'] as num).toInt();
+  }
+
+  @override
   Future<List<Map<String, Object?>>> listRows(String table) async {
     store.registry.require(table);
     final rows = await txn.query(table);
@@ -285,6 +310,18 @@ class _SqlitePrimaryTx implements PrimaryTransaction {
       'revision': revision,
       'is_deleted': deleted ? 1 : 0,
     }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  @override
+  Future<void> deleteRowState(String table, int id) async {
+    final deleted = await txn.delete(
+      'app_sync_row_state',
+      where: 'table_name = ? AND record_id = ?',
+      whereArgs: [table, id],
+    );
+    if (deleted != 1) {
+      throw SyncProtocolException('version_conflict', '待删除的版本索引已变化。');
+    }
   }
 
   @override

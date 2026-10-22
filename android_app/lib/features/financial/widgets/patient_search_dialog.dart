@@ -151,7 +151,11 @@ class _PatientSearchDialogState extends State<PatientSearchDialog> {
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.person_search, color: Colors.white, size: 20),
+                  const Icon(
+                    Icons.person_search,
+                    color: Colors.white,
+                    size: 20,
+                  ),
                   const SizedBox(width: 8),
                   const Expanded(
                     child: Text(
@@ -378,7 +382,9 @@ class _PatientSearchDialogState extends State<PatientSearchDialog> {
                                 decoration: BoxDecoration(
                                   color: Colors.white,
                                   borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(color: Colors.grey.shade200),
+                                  border: Border.all(
+                                    color: Colors.grey.shade200,
+                                  ),
                                 ),
                                 child: Row(
                                   children: [
@@ -408,9 +414,9 @@ class _PatientSearchDialogState extends State<PatientSearchDialog> {
                                     Expanded(
                                       flex: 1,
                                       child: Text(
-                                        DateFormat('yyyy-MM-dd').format(
-                                          patient.updatedAt,
-                                        ),
+                                        DateFormat(
+                                          'yyyy-MM-dd',
+                                        ).format(patient.updatedAt),
                                         style: TextStyle(
                                           color: Colors.grey[600],
                                           fontSize: 12,

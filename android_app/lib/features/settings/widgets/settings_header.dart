@@ -63,7 +63,7 @@ class SettingsHeader extends StatelessWidget {
             unselectedLabelColor: AppTheme.secondaryText,
             tabs: const [
               Tab(icon: Icon(Icons.storage), text: '数据源'),
-              Tab(icon: Icon(Icons.sync), text: '同步配置'),
+              Tab(icon: Icon(Icons.backup_outlined), text: '备份还原'),
               Tab(icon: Icon(Icons.settings), text: '系统设置'),
             ],
           ),

@@ -1,5 +1,6 @@
 import '../../../services/data_sync/patient_sync_session.dart';
 import '../../../services/data_sync/sync_runtime.dart';
+import '../../../services/data_sync/auto_sync_interval_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:dentist_app/theme/app_theme.dart';
@@ -9,6 +10,14 @@ import 'package:dentist_app/utils/message_toast_helper.dart';
 import 'package:dentist_app/utils/sync_manager.dart';
 import 'package:dentist_app/utils/datetime_formatter.dart';
 import 'package:dentist_app/screens/sync_logs_screen.dart';
+
+String _reconnectLabel(int seconds) {
+  if (seconds >= 60 && seconds % 60 == 0) {
+    final minutes = seconds ~/ 60;
+    return minutes == 1 ? '1 分钟' : '$minutes 分钟';
+  }
+  return '$seconds 秒';
+}
 
 /// 同步配置区域组件
 /// 负责显示数据同步配置、同步间隔设置、手动同步等功能
@@ -20,20 +29,6 @@ class SyncConfigSection extends StatefulWidget {
 }
 
 class _SyncConfigSectionState extends State<SyncConfigSection> {
-  bool _protocolBusy = false;
-  String? _protocolMessage;
-  Future<void> _synchronizeProtocol() async {
-    if (_protocolBusy) return;
-    setState(() => _protocolBusy = true);
-    try {
-      final result = await SyncRuntime.instance.synchronize();
-      _protocolMessage = result.message;
-    } catch (error) {
-      _protocolMessage = '同步未完成：$error';
-    }
-    if (mounted) setState(() => _protocolBusy = false);
-  }
-
   @override
   Widget build(BuildContext context) {
     final session = SyncRuntime.instance.session;
@@ -55,15 +50,23 @@ class _SyncConfigSectionState extends State<SyncConfigSection> {
                 : '当前使用 MySQL 主库及本地镜像',
           ),
           if (replica != null)
-            Text('离线重连周期：${replica.reconnectSeconds ~/ 60} 分钟。可在全局数据源中调整五档周期。'),
+            Text(
+              '离线重连周期：${_reconnectLabel(replica.reconnectSeconds)}。可选 15 秒、30 秒或 1 分钟。',
+            ),
           const Text('在线写入后自动更新本地副本；离线任务持久保存，连接恢复并以原账号登录后自动回传。'),
-          if (_protocolMessage != null)
-            SelectableText(_protocolMessage as String),
-          if (_protocolBusy) const LinearProgressIndicator(),
-          FilledButton.icon(
-            onPressed: _protocolBusy ? null : _synchronizeProtocol,
-            icon: const Icon(Icons.sync),
-            label: const Text('立即同步'),
+          if (replica != null) ...[
+            const SizedBox(height: 16),
+            const Text(
+              '在线自动同步',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 8),
+            const AutoSyncIntervalSelector(),
+            const SizedBox(height: 16),
+          ],
+          const Text(
+            '立即同步、冲突处理、重新下载副本和完整快照数据预算请到「数据源 → 同步与本地副本」页面操作。',
+            style: TextStyle(fontSize: 12, color: Colors.black54),
           ),
         ],
       );

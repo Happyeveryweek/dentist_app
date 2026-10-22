@@ -1,9 +1,7 @@
 import 'package:dentist_app_windows/features/settings/widgets/backup_log_dialog.dart';
-import 'package:dentist_app_windows/features/settings/widgets/patient_sync_log_dialog.dart';
 import 'package:dentist_app_windows/features/settings/widgets/structure_log_dialog.dart';
 import 'package:dentist_app_windows/models/backup_log.dart';
 import 'package:dentist_app_windows/models/database_structure_log.dart';
-import 'package:dentist_app_windows/models/patient_sync_log.dart';
 import 'package:dentist_app_windows/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -49,7 +47,7 @@ void main() {
     expect(find.text('数据库结构检测日志'), findsOneWidget);
   });
 
-  testWidgets('备份日志和患者同步日志弹窗提供返回按钮', (tester) async {
+  testWidgets('备份日志弹窗提供返回按钮', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: theme,
@@ -59,24 +57,6 @@ void main() {
               backupDate: DateTime(2026, 8, 5),
               backupPath: 'D:/backup.db',
               success: true,
-            ),
-          ],
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('返回'), findsOneWidget);
-    expect(find.byTooltip('关闭'), findsOneWidget);
-
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: theme,
-        home: PatientSyncLogDialog(
-          logs: [
-            PatientSyncLog(
-              syncTime: DateTime(2026, 8, 5),
-              action: 'update',
-              status: 'success',
             ),
           ],
         ),

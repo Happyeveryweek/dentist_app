@@ -183,8 +183,11 @@ class AppToastManager {
   }
 }
 
-/// 公共删除确认框组件
-/// 现代化设计风格，简洁美观
+/// 确认框样式：删除/危险（默认）、一般确认、下载、警告。
+enum ConfirmDialogVariant { danger, info, download, warning }
+
+/// 公共确认框组件（原删除确认框，默认外观不变）
+/// 现代化设计风格，简洁美观；[variant] 决定默认图标、颜色和底部提示。
 class DeleteConfirmDialog extends StatelessWidget {
   final String title;
   final String message;
@@ -193,6 +196,12 @@ class DeleteConfirmDialog extends StatelessWidget {
   final VoidCallback? onCancel;
   final String confirmText;
   final String cancelText;
+  final ConfirmDialogVariant variant;
+  final IconData? icon;
+  final Color? accentColor;
+
+  /// 底部提示条；为 null 时危险样式显示「此操作不可撤销」，其他样式不显示。
+  final String? note;
 
   const DeleteConfirmDialog({
     super.key,
@@ -203,6 +212,10 @@ class DeleteConfirmDialog extends StatelessWidget {
     this.onCancel,
     this.confirmText = '删除',
     this.cancelText = '取消',
+    this.variant = ConfirmDialogVariant.danger,
+    this.icon,
+    this.accentColor,
+    this.note,
   });
 
   @override
@@ -210,6 +223,17 @@ class DeleteConfirmDialog extends StatelessWidget {
     final tokens = context.tokens;
     final colors = Theme.of(context).colorScheme;
     final itemNameValue = itemName;
+    final danger = variant == ConfirmDialogVariant.danger;
+    final accent = accentColor ??
+        switch (variant) {
+          ConfirmDialogVariant.danger => tokens.dangerAccent,
+          ConfirmDialogVariant.info => colors.primary,
+          ConfirmDialogVariant.download => const Color(0xFF1E88E5),
+          ConfirmDialogVariant.warning => const Color(0xFFF57C00),
+        };
+    final shadow = danger && accentColor == null ? tokens.error : accent;
+    final noteText = note ?? (danger ? '此操作不可撤销' : null);
+    final noteColor = danger && accentColor == null ? tokens.error : accent;
     return Dialog(
       backgroundColor: Colors.transparent,
       elevation: 0,
@@ -225,105 +249,127 @@ class DeleteConfirmDialog extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             // 顶部区域
-            Container(
-              padding: const EdgeInsets.fromLTRB(24, 32, 24, 20),
-              child: Column(
-                children: [
-                  // 图标
-                  Container(
-                    width: 64,
-                    height: 64,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          tokens.dangerAccent.withValues(alpha: 0.85),
-                          tokens.dangerAccent,
-                        ],
-                      ),
-                      borderRadius: BorderRadius.circular(32),
-                      boxShadow: [
-                        BoxShadow(
-                          color: tokens.error.withValues(alpha: 0.3),
-                          blurRadius: 12,
-                          offset: const Offset(0, 6),
+            Flexible(
+              child: SingleChildScrollView(
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(24, 32, 24, 20),
+                  child: Column(
+                    children: [
+                      // 图标
+                      Container(
+                        width: 64,
+                        height: 64,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              accent.withValues(alpha: 0.85),
+                              accent,
+                            ],
+                          ),
+                          borderRadius: BorderRadius.circular(32),
+                          boxShadow: [
+                            BoxShadow(
+                              color: shadow.withValues(alpha: 0.3),
+                              blurRadius: 12,
+                              offset: const Offset(0, 6),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
-                    child: Icon(
-                      Icons.delete_outline_rounded,
-                      color: colors.onPrimary,
-                      size: 28,
-                    ),
-                  ),
-
-                  const SizedBox(height: 20),
-
-                  // 标题
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                      color: colors.onSurface,
-                      letterSpacing: -0.5,
-                    ),
-                  ),
-
-                  const SizedBox(height: 12),
-
-                  // 描述文本
-                  Text(
-                    itemNameValue != null
-                        ? message.replaceAll('{itemName}', itemNameValue)
-                        : message,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 15,
-                      color: tokens.textMuted,
-                      height: 1.4,
-                      fontWeight: FontWeight.w400,
-                    ),
-                  ),
-
-                  const SizedBox(height: 16),
-
-                  // 警告提示
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: tokens.errorContainer,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: tokens.error.withValues(alpha: 0.3),
-                        width: 1,
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.warning_amber_rounded,
-                          color: tokens.error,
-                          size: 16,
+                        child: Icon(
+                          icon ??
+                              switch (variant) {
+                                ConfirmDialogVariant.danger =>
+                                  Icons.delete_outline_rounded,
+                                ConfirmDialogVariant.info =>
+                                  Icons.help_outline_rounded,
+                                ConfirmDialogVariant.download =>
+                                  Icons.cloud_download_outlined,
+                                ConfirmDialogVariant.warning =>
+                                  Icons.warning_amber_rounded,
+                              },
+                          color: colors.onPrimary,
+                          size: 28,
                         ),
-                        const SizedBox(width: 8),
-                        Text(
-                          '此操作不可撤销',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                            color: tokens.error,
+                      ),
+
+                      const SizedBox(height: 20),
+
+                      // 标题
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                          color: colors.onSurface,
+                          letterSpacing: -0.5,
+                        ),
+                      ),
+
+                      const SizedBox(height: 12),
+
+                      // 描述文本
+                      Text(
+                        itemNameValue != null
+                            ? message.replaceAll('{itemName}', itemNameValue)
+                            : message,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 15,
+                          color: tokens.textMuted,
+                          height: 1.4,
+                          fontWeight: FontWeight.w400,
+                        ),
+                      ),
+
+                      if (noteText != null) ...[
+                        const SizedBox(height: 16),
+
+                        // 提示条
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: danger && accentColor == null
+                                ? tokens.errorContainer
+                                : noteColor.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: noteColor.withValues(alpha: 0.3),
+                              width: 1,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                danger
+                                    ? Icons.warning_amber_rounded
+                                    : Icons.info_outline_rounded,
+                                color: noteColor,
+                                size: 16,
+                              ),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  noteText,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w500,
+                                    color: noteColor,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
-                    ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
 
@@ -392,14 +438,14 @@ class DeleteConfirmDialog extends StatelessWidget {
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
                           colors: [
-                            tokens.dangerAccent.withValues(alpha: 0.85),
-                            tokens.dangerAccent,
+                            accent.withValues(alpha: 0.85),
+                            accent,
                           ],
                         ),
                         borderRadius: BorderRadius.circular(12),
                         boxShadow: [
                           BoxShadow(
-                            color: tokens.error.withValues(alpha: 0.4),
+                            color: shadow.withValues(alpha: 0.4),
                             blurRadius: 8,
                             offset: const Offset(0, 3),
                           ),
@@ -448,6 +494,10 @@ class DeleteConfirmDialogManager {
     String? itemName,
     String confirmText = '删除',
     String cancelText = '取消',
+    ConfirmDialogVariant variant = ConfirmDialogVariant.danger,
+    IconData? icon,
+    Color? accentColor,
+    String? note,
   }) async {
     final result = await showDialog<bool>(
       context: context,
@@ -459,6 +509,10 @@ class DeleteConfirmDialogManager {
         itemName: itemName,
         confirmText: confirmText,
         cancelText: cancelText,
+        variant: variant,
+        icon: icon,
+        accentColor: accentColor,
+        note: note,
       ),
     );
     return result ?? false;

@@ -37,7 +37,7 @@ class MedicalTemplateInitializeProgressDialog extends StatelessWidget {
 
             // 标题
             Text(
-              '正在初始化病历模板数据...',
+              '正在补充预设模板...',
               style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
@@ -49,7 +49,7 @@ class MedicalTemplateInitializeProgressDialog extends StatelessWidget {
 
             // 描述
             Text(
-              '请稍候，系统正在创建数据库表并初始化预设的疾病类型数据。\n此过程可能需要几秒钟时间。',
+              '正在补充缺失的疾病预设，已有模板保持不变。\n请稍候，中断后可以重试。',
               style: TextStyle(
                 fontSize: 14,
                 color: colors.onSurfaceVariant,

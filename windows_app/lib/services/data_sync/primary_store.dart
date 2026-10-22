@@ -82,6 +82,8 @@ abstract class PrimaryTransaction {
 
   Future<void> deleteRow(String table, int id);
 
+  Future<void> deleteRowState(String table, int id);
+
   Future<void> writeRowState({
     required String table,
     required int id,

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
 import 'dart:typed_data';
 import '../../../providers/user_provider.dart';
+import '../../../providers/app_state.dart';
 import '../../../providers/database_provider.dart';
 import '../../../providers/patient_provider.dart';
 import '../../../providers/appointment_provider.dart';
@@ -162,9 +163,10 @@ class UserInfoSection extends StatelessWidget {
 
                 if (confirmed) {
                   if (!context.mounted) return;
+                  final navigator = Navigator.of(context);
                   await _clearSession(context);
-                  if (!context.mounted) return;
-                  Navigator.of(context).pushReplacementNamed('/login');
+                  if (!navigator.mounted) return;
+                  navigator.pushReplacementNamed('/login');
                 }
               },
               tooltip: '退出登录',
@@ -184,10 +186,14 @@ class UserInfoSection extends StatelessWidget {
     final financialProvider = context.read<FinancialProvider>();
     final medicalRecordProvider = context.read<MedicalRecordProvider>();
     final materialProvider = context.read<MaterialProvider>();
+    final appState = context.read<AppState>();
 
-    await SyncRuntime.instance.releaseSession();
+    // HomeScreen 看到身份清空后先卸载所有业务页面，再释放这些页面使用的会话。
     await userProvider.clearSession();
     await databaseProvider.clearSession();
+    appState.activePageIndex = 0;
+    await WidgetsBinding.instance.endOfFrame;
+    await SyncRuntime.instance.releaseSession(forLogout: true);
     patientProvider.clearCache();
     appointmentProvider.clearCache();
     purchaseProvider.clearCache();

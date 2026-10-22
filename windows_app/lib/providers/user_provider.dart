@@ -134,7 +134,9 @@ class UserProvider extends ChangeNotifier with ReplicaProviderMixin {
     Map<String, String>? moduleDataSources,
     String? dataSourceMode,
   }) async {
-    if (protocolSession != null) { return; }
+    if (replicaInitializationPending || protocolSession != null) {
+      return;
+    }
     try {
       await _dataSourceInitializerGetter.initializeFromDatabase(
         dbProvider,

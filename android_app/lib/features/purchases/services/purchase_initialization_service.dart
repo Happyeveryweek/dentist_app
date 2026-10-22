@@ -110,9 +110,8 @@ class PurchaseInitializationService {
               mysqlConnectionGetter: currentMySqlConnection,
               dataSourceType: currentDataSourceType,
               getDoctorFilter:
-                  () => userProvider?.buildDoctorFilter(
-                        userProvider.currentUser,
-                      ),
+                  () =>
+                      userProvider?.buildDoctorFilter(userProvider.currentUser),
               shouldFilterByDoctor: () {
                 final currentUser = userProvider?.currentUser;
                 final doctor = currentUser?.doctor;
@@ -155,9 +154,8 @@ class PurchaseInitializationService {
               mysqlConnectionGetter: currentMySqlConnection,
               dataSourceType: currentDataSourceType,
               getDoctorFilter:
-                  () => userProvider?.buildDoctorFilter(
-                        userProvider.currentUser,
-                      ),
+                  () =>
+                      userProvider?.buildDoctorFilter(userProvider.currentUser),
               shouldFilterByDoctor: () {
                 final currentUser = userProvider?.currentUser;
                 final doctor = currentUser?.doctor;
@@ -198,9 +196,8 @@ class PurchaseInitializationService {
               mysqlConnectionGetter: currentMySqlConnection,
               dataSourceType: currentDataSourceType,
               getDoctorFilter:
-                  () => userProvider?.buildDoctorFilter(
-                        userProvider.currentUser,
-                      ),
+                  () =>
+                      userProvider?.buildDoctorFilter(userProvider.currentUser),
               shouldFilterByDoctor: () {
                 final currentUser = userProvider?.currentUser;
                 final doctor = currentUser?.doctor;

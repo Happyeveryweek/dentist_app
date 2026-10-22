@@ -58,6 +58,7 @@ dependencies:
   connectivity_plus: ^7.2.0  # 网络连接状态监控
   pdf: ^3.11.1              # PDF生成库
   file_picker: ^11.0.2      # 文件选择器
+  image_picker: ^1.1.2      # AI 录入助手拍照
   image: ^4.1.7             # 图片处理库
   path: ^1.9.1
 

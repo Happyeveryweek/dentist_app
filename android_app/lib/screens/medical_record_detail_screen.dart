@@ -116,18 +116,14 @@ class _MedicalRecordDetailScreenState extends State<MedicalRecordDetailScreen> {
           Row(
             children: [
               Expanded(child: _buildInfoItem('姓名', widget.patient.name)),
-              Expanded(
-                child: _buildInfoItem('年龄', '${widget.patient.age}岁'),
-              ),
+              Expanded(child: _buildInfoItem('年龄', '${widget.patient.age}岁')),
               Expanded(child: _buildInfoItem('性别', widget.patient.gender)),
             ],
           ),
           const SizedBox(height: 12),
           Row(
             children: [
-              Expanded(
-                child: _buildInfoItem('电话', widget.patient.phone),
-              ),
+              Expanded(child: _buildInfoItem('电话', widget.patient.phone)),
               Expanded(
                 child: _buildInfoItem(
                   '病历号',
@@ -338,7 +334,8 @@ class _MedicalRecordDetailScreenState extends State<MedicalRecordDetailScreen> {
   // 牙齿状况区块
   Widget _buildDentalConditionSection() {
     final dentalCondition = widget.patient.dentalCondition;
-    final selectedDentalConditionDate = widget.record.selectedDentalConditionDate;
+    final selectedDentalConditionDate =
+        widget.record.selectedDentalConditionDate;
     if (dentalCondition == null || dentalCondition.isEmpty) {
       return _buildDetailSection('关联牙齿状况', '无牙齿状况数据');
     }

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'command_applier.dart';
 import 'data_source_coordinator.dart';
 import 'mysql_command_executor.dart';
+import 'patient_sync_session.dart';
 import 'primary_store.dart';
 import 'sync_protocol.dart';
 import 'sync_table_registry.dart';
@@ -47,6 +48,30 @@ class SyncRuntime {
   Future<void> onForeground() {
     session?.probe();
     return _queue;
+  }
+
+  /// 在线时的自动增量同步周期（含删除）。
+  static const autoSyncInterval = Duration(seconds: 60);
+  Timer? _autoSyncTimer;
+  bool get autoSyncRunning => _autoSyncTimer != null;
+
+  /// 由应用入口启动；离线时交给重连探测（尊重用户选的重连周期），
+  /// probe 自带在途保护并走同一条队列，不会与手动同步、业务写入并发。
+  void startAutoSync([Duration interval = autoSyncInterval]) {
+    _autoSyncTimer?.cancel();
+    _autoSyncTimer = Timer.periodic(interval, (_) => autoSyncTick());
+  }
+
+  void stopAutoSync() {
+    _autoSyncTimer?.cancel();
+    _autoSyncTimer = null;
+  }
+
+  void autoSyncTick() {
+    final current = session;
+    if (current == null) return;
+    if (current is PatientSyncSession && current.offline) return;
+    current.probe();
   }
 
   bool get ownsWrites => coordinator.ownsBusinessWrites && session != null;

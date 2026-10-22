@@ -1,7 +1,7 @@
 import '../../../services/data_sync/replica_data_sources.dart';
 import '../../../models/medical_record_template.dart';
+import '../../../models/template_initialization_result.dart';
 import '../../../data_sources/medical_record_data_source.dart';
-import 'medical_record_sync_service.dart';
 import '../../../utils/log_manager.dart';
 
 /// 病历模板管理服务
@@ -13,7 +13,6 @@ class MedicalRecordTemplateService {
   final void Function(String) setError;
   final void Function() notifyListeners;
   final void Function() markTemplatesNeedRefresh;
-  final MedicalRecordSyncService syncService;
 
   MedicalRecordTemplateService({
     required this.getCurrentDataSource,
@@ -22,7 +21,6 @@ class MedicalRecordTemplateService {
     required this.setError,
     required this.notifyListeners,
     required this.markTemplatesNeedRefresh,
-    required this.syncService,
   });
 
   /// 根据类别获取模板列表
@@ -144,12 +142,6 @@ class MedicalRecordTemplateService {
           }
         }
 
-        // 如果当前使用的是SQLite数据源，需要同步到MySQL
-        if (syncService.needsSync) {
-          syncService.syncTemplateToMySQL(
-              template.copyWith(id: id).toMap(), id);
-        }
-
         clearError();
       } else {
         throw Exception('创建模板失败');
@@ -209,12 +201,6 @@ class MedicalRecordTemplateService {
           }
         }
 
-        // 如果当前使用的是SQLite数据源，需要同步到MySQL
-        final templateId = template.id;
-        if (syncService.needsSync && templateId != null) {
-          syncService.syncTemplateToMySQL(template.toMap(), templateId);
-        }
-
         clearError();
       } else {
         throw Exception('更新模板失败');
@@ -259,11 +245,6 @@ class MedicalRecordTemplateService {
         clearTemplateCache?.call();
         markTemplatesNeedRefresh();
 
-        // 如果当前使用的是SQLite数据源，需要同步到MySQL
-        if (syncService.needsSync) {
-          syncService.syncDeleteTemplateToMySQL(id);
-        }
-
         clearError();
         notifyListeners();
       } else {
@@ -281,7 +262,7 @@ class MedicalRecordTemplateService {
   }
 
   /// 初始化默认模板
-  Future<bool> initializeDefaultTemplates({
+  Future<TemplateInitializationResult> initializeDefaultTemplates({
     Function()? clearTemplateCache,
   }) async {
     final dataSource = getCurrentDataSource();
@@ -294,15 +275,12 @@ class MedicalRecordTemplateService {
 
       final success = await dataSource.initializeDefaultTemplates();
 
-      if (success) {
-        // 清除所有模板缓存
-        clearTemplateCache?.call();
-
+      if (success.success) {
         clearError();
-        notifyListeners();
-      } else {
-        throw Exception('初始化默认模板失败');
       }
+      clearTemplateCache?.call();
+      markTemplatesNeedRefresh();
+      notifyListeners();
 
       return success;
     } catch (e) {

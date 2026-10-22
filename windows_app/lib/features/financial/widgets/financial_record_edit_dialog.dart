@@ -1381,7 +1381,7 @@ class _FinancialRecordEditDialogState extends State<FinancialRecordEditDialog>
           '应收费: ¥${item.itemPrice % 1 == 0 ? item.itemPrice.toInt() : item.itemPrice}  '
           '加工费: ¥${item.processingFee % 1 == 0 ? item.processingFee.toInt() : item.processingFee}  '
           '已收费: ¥${item.totalPrice % 1 == 0 ? item.totalPrice.toInt() : item.totalPrice}\n\n'
-          '删除后无法恢复！',
+          '若为最后一条明细，将同时删除对应收费记录。删除后无法恢复！',
       confirmText: '删除',
       cancelText: '取消',
     );
@@ -1399,6 +1399,16 @@ class _FinancialRecordEditDialogState extends State<FinancialRecordEditDialog>
         final success = await financialProvider.deleteFinancialItem(itemId);
 
         if (success) {
+          final recordId = widget.record.id;
+          if (recordId == null) throw StateError('收费记录 ID 为空');
+          final remaining =
+              await financialProvider.getFinancialItemsByRecordId(recordId);
+          if (!mounted) return;
+          if (remaining.isEmpty) {
+            AppToastManager.showDelete(context, message: '最后一条收费明细及收费记录已删除');
+            Navigator.of(context).pop(true);
+            return;
+          }
           // 更新财务记录的收费项数量和更新时间
           await _updateFinancialRecordAfterItemChange();
           await _loadFinancialItems();

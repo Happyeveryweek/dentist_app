@@ -165,7 +165,7 @@ void main() {
     expect(rows.single['name'], '备份患者');
   });
 
-  test('重连间隔只有一个计时器，异常值回退到 300 秒且不改原意以外的状态', () {
+  test('重连间隔只有一个计时器，异常值回退到 30 秒且不改原意以外的状态', () {
     final scheduler = RecordingScheduler();
     final coordinator = DataSourceCoordinator(scheduler: scheduler);
     coordinator.activateForIsolatedTest(
@@ -174,15 +174,15 @@ void main() {
     expect(coordinator.generation, 1);
     expect(coordinator.moduleSources.toSet(), {'mysqlOnline'});
     coordinator.degradeToCache();
-    expect(scheduler.lastDelay, const Duration(seconds: 300));
-    coordinator.setReconnectInterval(1800, persistedKnown: true);
-    expect(coordinator.reconnectSeconds, 1800);
+    expect(scheduler.lastDelay, const Duration(seconds: 30));
+    coordinator.setReconnectInterval(60, persistedKnown: true);
+    expect(coordinator.reconnectSeconds, 60);
     expect(scheduler.scheduled, 2);
     expect(
-      () => coordinator.setReconnectInterval(15, persistedKnown: false),
+      () => coordinator.setReconnectInterval(300, persistedKnown: false),
       throwsA(isA<SyncProtocolException>()),
     );
-    expect(coordinator.reconnectSeconds, 300);
+    expect(coordinator.reconnectSeconds, 30);
   });
 
   test('恢复守卫拒绝旧备份、未确认计划和跨设备缓存', () {

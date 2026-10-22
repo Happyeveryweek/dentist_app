@@ -124,6 +124,15 @@ extension AggregateSyncSession on PatientSyncSession {
         final dependencies = <String>{};
         final blobs = <String>{};
         Future<void> expect(String ref, int? captured) async {
+          final target = RowRef.parse(ref);
+          final missing = await txn.query('app_local_row_state',
+              where: 'table_name = ? AND record_id = ? AND is_deleted = ?',
+              whereArgs: [target.table, target.id, localMissingRowState],
+              limit: 1);
+          if (missing.isNotEmpty) {
+            throw SyncProtocolException('missing_business_row',
+                '该记录在主库缺失，请先到设置处理：${target.table} ID ${target.id}');
+          }
           final previous = await _openDependencies(txn, ref);
           final parsed = RowRef.parse(ref);
           final editKey = edit?.key(parsed.table, parsed.id);
@@ -272,7 +281,8 @@ extension AggregateSyncSession on PatientSyncSession {
         final members = <String>[...?expectedMembers];
         if (expectedMembers == null &&
             (kind == MutationKind.delete ||
-                type == CommandType.financialDeleteItemAndCleanup)) {
+                type == CommandType.financialDeleteItemAndCleanup ||
+                type == CommandType.purchaseDeleteItemAndCleanup)) {
           for (final candidate in registry.tables) {
             for (final column in candidate.columns) {
               if (column.references != '$table.id') continue;
@@ -325,7 +335,6 @@ extension AggregateSyncSession on PatientSyncSession {
       } on SyncProtocolException catch (error) {
         if (error.code == 'version_conflict' ||
             error.code == 'permission_denied') {
-          blockedMessage = '业务数据或权限已变更，输入已保留，已暂停同步';
           final tasks = await cache.query('app_local_outbox',
               where: 'operation_id = ?', whereArgs: [command.operationId]);
           await _keepConflict(tasks.single, error);

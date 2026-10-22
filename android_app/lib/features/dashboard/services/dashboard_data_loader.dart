@@ -52,7 +52,9 @@ class DashboardDataLoader {
     try {
       AppLogger.info('正在获取患者数量...');
       patientCount = await patientProvider.getPatientCount();
-      AppLogger.info('成功获取患者数量: $patientCount，数据库类型: ${dbProvider.dbType}');
+      AppLogger.info(
+        '成功获取患者数量: $patientCount，数据源: ${dbProvider.dataSourceLabel}',
+      );
     } catch (e) {
       AppLogger.info('获取患者数量错误: $e');
     }
@@ -62,7 +64,9 @@ class DashboardDataLoader {
     try {
       AppLogger.info('正在获取预约数量...');
       appointmentCount = await appointmentsProvider.getAppointmentCount();
-      AppLogger.info('成功获取预约数量: $appointmentCount，数据库类型: ${dbProvider.dbType}');
+      AppLogger.info(
+        '成功获取预约数量: $appointmentCount，数据源: ${dbProvider.dataSourceLabel}',
+      );
     } catch (e) {
       AppLogger.info('获取预约数量错误: $e');
     }

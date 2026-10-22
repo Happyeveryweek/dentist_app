@@ -5,14 +5,38 @@ import 'patient_sync_session.dart';
 import 'replica_database_factory.dart';
 import 'sync_protocol.dart';
 import 'sync_runtime.dart';
+import 'backup_file_name.dart';
 
 /// Full SQLite snapshots include queue, contexts, BLOBs, receipts and repairs.
 class ReplicaBackupService {
-  Future<String> backup(PatientSyncSession session, String directory) =>
-      SyncRuntime.instance.enqueue(() => _backup(session, directory));
+  Future<String> backup(
+    PatientSyncSession session,
+    String directory, {
+    DateTime? createdAt,
+    Set<String> reservedNames = const {},
+  }) => SyncRuntime.instance.enqueue(
+    () => _backup(
+      session,
+      directory,
+      createdAt: createdAt,
+      reservedNames: reservedNames,
+    ),
+  );
 
-  Future<String> _backup(PatientSyncSession session, String directory) async {
-    final file = File(path.join(directory, 'replica_${newSyncHexId()}.sqlite'));
+  Future<String> _backup(
+    PatientSyncSession session,
+    String directory, {
+    DateTime? createdAt,
+    Set<String> reservedNames = const {},
+  }) async {
+    final file = File(
+      await nextBackupFilePath(
+        directory,
+        'replica',
+        createdAt ?? DateTime.now(),
+        reservedNames: reservedNames,
+      ),
+    );
     await file.parent.create(recursive: true);
     if (await file.exists()) {
       throw SyncProtocolException('validation', '备份目标已存在');

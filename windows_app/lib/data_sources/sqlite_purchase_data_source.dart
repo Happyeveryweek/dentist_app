@@ -237,12 +237,30 @@ class SqlitePurchaseDataSource implements PurchaseDataSource {
 
   @override
   Future<bool> deletePurchaseItem(int id) async {
-    final count = await _database.delete(
-      'purchase_items',
-      where: 'id = ?',
-      whereArgs: [id],
-    );
-    return count > 0;
+    return _database.transaction((txn) async {
+      final rows = await txn.query('purchase_items',
+          columns: ['purchase_record_id'], where: 'id = ?', whereArgs: [id]);
+      if (rows.isEmpty) return false;
+      final recordId = rows.single['purchase_record_id'];
+      if (recordId is! int) throw StateError('明细所属主记录无效');
+      final count =
+          await txn.delete('purchase_items', where: 'id = ?', whereArgs: [id]);
+      if (count == 0) return false;
+      final remaining = await txn.query('purchase_items',
+          columns: ['id'],
+          where: 'purchase_record_id = ?',
+          whereArgs: [recordId],
+          limit: 1);
+      if (remaining.isEmpty) {
+        await txn
+            .delete('purchase_records', where: 'id = ?', whereArgs: [recordId]);
+      } else {
+        await txn.rawUpdate(
+            'UPDATE purchase_records SET total_quantity = (SELECT COALESCE(SUM(quantity), 0) FROM purchase_items WHERE purchase_record_id = ?), total_amount = (SELECT COALESCE(SUM(total_price), 0) FROM purchase_items WHERE purchase_record_id = ?) WHERE id = ?',
+            [recordId, recordId, recordId]);
+      }
+      return true;
+    });
   }
 
   @override
