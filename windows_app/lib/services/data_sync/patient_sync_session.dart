@@ -243,7 +243,9 @@ class PatientSyncSession implements SyncSession {
       for (final row in bundle.tables[table.name] ?? const []) {
         final id = row['id'];
         if (id is! int || !revisionOf.containsKey('${table.name}:$id')) {
-          throw SyncProtocolException('schema_mismatch', '业务行没有对应版本，已停止快照');
+          throw SyncProtocolException('schema_mismatch',
+              '${table.name} 业务行 ID=$id 存在，但同步版本索引缺失，无法完成快照；请由管理员补齐该记录的版本登记后重试',
+              details: {'table': table.name, 'record_id': id});
         }
       }
     }

@@ -179,7 +179,7 @@ void main() {
     expect(find.text('调整牙位'), findsOneWidget);
     expect(find.text('点象限选中后编辑 · 已选：左上'), findsOneWidget);
     expect(find.text('无裁剪图'), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('tooth-adjust-bottomLeft')));
+    await tester.tap(find.byKey(const ValueKey('select-bottom-left')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('tooth-adjust-move')));
     await tester.pumpAndSettle();

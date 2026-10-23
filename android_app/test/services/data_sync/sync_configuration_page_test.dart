@@ -36,6 +36,8 @@ class _Configuration extends SyncConfigurationService {
   SyncMysqlTarget? testedTarget;
   int? reconnectSaved;
   int tests = 0;
+  bool rejectSave = false;
+  List<String> issues = const [];
   @override
   Future<String> testMysqlConnection(SyncMysqlTarget target) async {
     tests++;
@@ -44,8 +46,8 @@ class _Configuration extends SyncConfigurationService {
   }
 
   @override
-  Future<List<String>> inspectMysqlTarget(SyncMysqlTarget target) async =>
-      const [];
+  Future<List<String>> inspectStandaloneTarget(String sqlitePath) async =>
+      issues;
 
   @override
   Future<void> selectMysql({
@@ -54,6 +56,9 @@ class _Configuration extends SyncConfigurationService {
     required String standalonePath,
     int? reconnectSeconds,
   }) async {
+    if (rejectSave) {
+      throw SyncProtocolException('identity_mismatch', '目标副本身份异常，原副本已保留');
+    }
     savedTarget = target;
   }
 
@@ -156,6 +161,45 @@ void main() {
     await _tap(tester, '测试连接');
     await _tap(tester, '保存并重启生效');
     expect(service.savedTarget?.password, 'stored-secret');
+  });
+
+  testWidgets('保存身份检查失败明确提示并保留编辑，重试成功后退出编辑', (tester) async {
+    final service = _Configuration(_saved)..rejectSave = true;
+    await tester.pumpWidget(_page(service));
+    await tester.pumpAndSettle();
+    await _tap(tester, '编辑');
+    await _tap(tester, '测试连接');
+    _saveButton(tester).onPressed!();
+    await tester.pumpAndSettle();
+    expect(find.text('保存失败：目标副本身份异常，原副本已保留'), findsOneWidget);
+    expect(find.byType(TextField), findsWidgets);
+    service.rejectSave = false;
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    await _tap(tester, '保存并重启生效');
+    expect(find.byType(TextField), findsNothing);
+    expect(find.textContaining('需要完整重启后生效'), findsOneWidget);
+  });
+
+  testWidgets('大量检查问题只显示简要错误，详情限高展开', (tester) async {
+    final service = _Configuration(_saved)
+      ..issues = List.generate(80, (i) => '缺少必需字段 table.field_$i');
+    await tester.pumpWidget(_page(service));
+    await tester.pumpAndSettle();
+    await _tap(tester, '编辑');
+    await _tap(tester, '独立 SQLite');
+    await tester.enterText(
+      find.widgetWithText(TextField, '独立 SQLite 文件路径'),
+      'fixture.sqlite',
+    );
+    await _press(tester, '测试连接');
+    expect(find.text('测试失败：发现 80 项阻断问题，请查看连接检查详情'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('connection-test-details')),
+      findsOneWidget,
+    );
+    expect(_saveButton(tester).onPressed, isNull);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('SQLite 字段只在 SQLite 模式显示', (tester) async {

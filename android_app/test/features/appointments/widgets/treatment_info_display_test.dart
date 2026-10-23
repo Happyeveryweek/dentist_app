@@ -80,7 +80,9 @@ void main() {
     expect(find.text('横线上的治疗项目'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('tooth-6')));
     await tester.pump();
-    await tester.tap(find.text('完成并关闭'));
+    await tester.ensureVisible(find.byKey(const ValueKey('picker-done')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('picker-done')));
     await tester.pumpAndSettle();
     expect(changed, isNotNull);
     expect(changed![0]['bottomRight'], isNotEmpty);

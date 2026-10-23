@@ -1,0 +1,15 @@
+{
+  "source_database": "dental_clinic_test",
+  "server_version": "5.7.44",
+  "restore_database": "dental_backup_restore_check_20261022_165411",
+  "source_unchanged": true,
+  "all_fields_equal": true,
+  "all_table_definitions_equal": true,
+  "tables": 18,
+  "rows": 1189,
+  "archive_sha256": "a4e77fcb96790b5bc0327c160c36f3a6735533d4de08afea23683c26d7741770",
+  "retained_restore_database": true,
+  "production_database_accessed": false,
+  "routine_trigger_view_event_restore_tested": false,
+  "navicat_gui_tested": false
+}

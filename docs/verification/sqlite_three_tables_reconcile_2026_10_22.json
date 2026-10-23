@@ -1,0 +1,289 @@
+{
+  "status": "committed",
+  "database": "dental_clinic",
+  "source_file": "sqlite_backup_2026-10-22 17-49-35.db",
+  "source_sha256": "82916351a832c787ac99ff67f4974d69ee3ba6312e1aca805021218733dd4517",
+  "backup_manifest": "backups/before_sqlite_reconcile_20261022_183606/archives/2026-10-22/dental_clinic_full_20261022_183606_444525.manifest.json",
+  "revision_before": 4,
+  "revision_after": 5,
+  "operation_id": "d9ab609e193f4c899d50b979938d0cc7",
+  "actions": {
+    "patients": {
+      "insert_ids": [
+        195
+      ],
+      "updates": {
+        "490": [
+          "dental_condition",
+          "updated_at"
+        ],
+        "499": [
+          "name",
+          "name_pinyin",
+          "name_initials",
+          "identification_number",
+          "dental_condition",
+          "treatment_items",
+          "updated_at"
+        ],
+        "783": [
+          "name",
+          "name_pinyin",
+          "name_initials",
+          "identification_number",
+          "address",
+          "address_pinyin",
+          "dental_condition",
+          "treatment_items",
+          "updated_at"
+        ],
+        "825": [
+          "name",
+          "name_pinyin",
+          "name_initials",
+          "identification_number",
+          "address",
+          "address_pinyin",
+          "dental_condition",
+          "treatment_items",
+          "updated_at"
+        ],
+        "1719": [
+          "name",
+          "name_pinyin",
+          "name_initials",
+          "dental_condition",
+          "updated_at"
+        ],
+        "1874": [
+          "address",
+          "address_pinyin",
+          "updated_at"
+        ],
+        "1904": [
+          "name",
+          "name_pinyin",
+          "name_initials",
+          "address",
+          "address_pinyin",
+          "updated_at"
+        ],
+        "2019": [
+          "name",
+          "name_pinyin",
+          "name_initials",
+          "dental_condition",
+          "updated_at"
+        ],
+        "2046": [
+          "name",
+          "name_pinyin",
+          "name_initials",
+          "updated_at"
+        ]
+      },
+      "version_only_ids": [
+        2154,
+        2155,
+        2156,
+        2157
+      ],
+      "excluded_source_ids": [],
+      "source_rows": 2142,
+      "mysql_before_rows": 2141,
+      "mysql_only_ids_preserved": []
+    },
+    "patient_materials": {
+      "insert_ids": [
+        38
+      ],
+      "updates": {},
+      "version_only_ids": [],
+      "excluded_source_ids": [],
+      "source_rows": 5,
+      "mysql_before_rows": 4,
+      "mysql_only_ids_preserved": []
+    },
+    "material_images": {
+      "insert_ids": [
+        93
+      ],
+      "updates": {},
+      "version_only_ids": [],
+      "excluded_source_ids": [
+        32
+      ],
+      "source_rows": 40,
+      "mysql_before_rows": 38,
+      "mysql_only_ids_preserved": []
+    }
+  },
+  "changed_versions": [
+    {
+      "table_name": "patients",
+      "record_id": 195,
+      "revision": 5,
+      "is_deleted": 0
+    },
+    {
+      "table_name": "patients",
+      "record_id": 490,
+      "revision": 5,
+      "is_deleted": 0
+    },
+    {
+      "table_name": "patients",
+      "record_id": 499,
+      "revision": 5,
+      "is_deleted": 0
+    },
+    {
+      "table_name": "patients",
+      "record_id": 783,
+      "revision": 5,
+      "is_deleted": 0
+    },
+    {
+      "table_name": "patients",
+      "record_id": 825,
+      "revision": 5,
+      "is_deleted": 0
+    },
+    {
+      "table_name": "patients",
+      "record_id": 1719,
+      "revision": 5,
+      "is_deleted": 0
+    },
+    {
+      "table_name": "patients",
+      "record_id": 1874,
+      "revision": 5,
+      "is_deleted": 0
+    },
+    {
+      "table_name": "patients",
+      "record_id": 1904,
+      "revision": 5,
+      "is_deleted": 0
+    },
+    {
+      "table_name": "patients",
+      "record_id": 2019,
+      "revision": 5,
+      "is_deleted": 0
+    },
+    {
+      "table_name": "patients",
+      "record_id": 2046,
+      "revision": 5,
+      "is_deleted": 0
+    },
+    {
+      "table_name": "patients",
+      "record_id": 2154,
+      "revision": 5,
+      "is_deleted": 0
+    },
+    {
+      "table_name": "patients",
+      "record_id": 2155,
+      "revision": 5,
+      "is_deleted": 0
+    },
+    {
+      "table_name": "patients",
+      "record_id": 2156,
+      "revision": 5,
+      "is_deleted": 0
+    },
+    {
+      "table_name": "patients",
+      "record_id": 2157,
+      "revision": 5,
+      "is_deleted": 0
+    },
+    {
+      "table_name": "patient_materials",
+      "record_id": 38,
+      "revision": 5,
+      "is_deleted": 0
+    },
+    {
+      "table_name": "material_images",
+      "record_id": 93,
+      "revision": 5,
+      "is_deleted": 0
+    }
+  ],
+  "eligible_source_rows_equal": true,
+  "excluded_source_ids": {
+    "material_images": [
+      32
+    ]
+  },
+  "mysql_extra_fields_preserved": true,
+  "unchanged_table_hashes": {
+    "ai_provider_settings": "08f3ad7426398377dc4b49b6caa7d627a4d4d38cc437e96093eb5b03946fd74f",
+    "appointments": "036d50c4cfbe458f455ab9d941245c115138c7c978693917568a7de37520bf40",
+    "app_schema_migrations": "e41a09b43c7c16b0e61455f2bbe522e0bbf6b3ba6bc7476bf05f92cf2edbbf94",
+    "clinical_text_templates": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "database_structure_logs": "e5cb5aac9ff53c3cc67ca9e1e48dd291472a22456227fe064be63f9c05107a07",
+    "financial_items": "a0fa93233637a2444d7a54d74873ce0fcfc0457d443b59a85367b01df03c00e7",
+    "financial_records": "c7968dd9cf3474e87c243fdcfd9271ccc0fa8c7705d72fdc30b7ce06d1e9736e",
+    "materials": "789dd0279f44daa5967c70700bbbbccefcaa755d499775a9281f80214c3c5abe",
+    "medical_record_templates": "98b4feaca5efe4a76eacc5950fd3625a85d41065b6c289e9c42fea5afbc084c0",
+    "patient_medical_records": "0534e8bd2057b888317dee081bccfcdd86fc9088191d5f80431df7b166ab27a9",
+    "purchase_items": "a47b2be9850477e6d6020f5836b5646fcc4ed846b63270d228c5476183ca2534",
+    "purchase_records": "a6fb0254c458ef0b9a104712bfb3d3c84782af55d5c167b3142ec61a652c9565",
+    "sync_status": "ce8cb71f09493ed6bf5c965d0d2592441b5b2f0b7a96957b77772f0a9f1b11a4",
+    "users": "305905876a2acbd8af7be58fc992df467c52028c6d4a9dd86dd3de5c43cbf808"
+  },
+  "expected_after_hashes": {
+    "ai_provider_settings": "08f3ad7426398377dc4b49b6caa7d627a4d4d38cc437e96093eb5b03946fd74f",
+    "appointments": "036d50c4cfbe458f455ab9d941245c115138c7c978693917568a7de37520bf40",
+    "app_schema_migrations": "e41a09b43c7c16b0e61455f2bbe522e0bbf6b3ba6bc7476bf05f92cf2edbbf94",
+    "app_sync_meta": "cef18d498838924625a612d8e322ddb1431897396c3dae9abac059cfda46c8cf",
+    "app_sync_receipts": "5393aa616b98210a2ca298d00a7ee7210f5b258b1963679d3d9320956b46f1a6",
+    "app_sync_row_state": "7bd614f80d80abedf604e48a8c76b2098fe6aeb7e6f7664b61f9db6f01c15bbb",
+    "clinical_text_templates": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "database_structure_logs": "e5cb5aac9ff53c3cc67ca9e1e48dd291472a22456227fe064be63f9c05107a07",
+    "financial_items": "a0fa93233637a2444d7a54d74873ce0fcfc0457d443b59a85367b01df03c00e7",
+    "financial_records": "c7968dd9cf3474e87c243fdcfd9271ccc0fa8c7705d72fdc30b7ce06d1e9736e",
+    "materials": "789dd0279f44daa5967c70700bbbbccefcaa755d499775a9281f80214c3c5abe",
+    "material_images": "0ec9f4b987bc4be4875528a810c060019085a720f52044fb5adff58b28bef16d",
+    "medical_record_templates": "98b4feaca5efe4a76eacc5950fd3625a85d41065b6c289e9c42fea5afbc084c0",
+    "patients": "35f78978aab90a2c69bb620e4f1bd7387bc7c550bfae5596e6723caf750f4ef4",
+    "patient_materials": "767b84a9fbd7d90aca7729d8cd48e810e4b54d4a828b3da127158d0911785479",
+    "patient_medical_records": "0534e8bd2057b888317dee081bccfcdd86fc9088191d5f80431df7b166ab27a9",
+    "purchase_items": "a47b2be9850477e6d6020f5836b5646fcc4ed846b63270d228c5476183ca2534",
+    "purchase_records": "a6fb0254c458ef0b9a104712bfb3d3c84782af55d5c167b3142ec61a652c9565",
+    "sync_status": "ce8cb71f09493ed6bf5c965d0d2592441b5b2f0b7a96957b77772f0a9f1b11a4",
+    "users": "305905876a2acbd8af7be58fc992df467c52028c6d4a9dd86dd3de5c43cbf808"
+  },
+  "schema_unchanged": true,
+  "committed_at_utc": "2026-10-22T10:43:19.099267+00:00",
+  "independent_post_commit_check": {
+    "checked_at_utc": "2026-10-22T10:45:15.443106+00:00",
+    "current_revision": 5,
+    "receipt_committed": true,
+    "tables": {
+      "patients": {
+        "current_rows": 2142,
+        "verified_sqlite_rows": 2142
+      },
+      "patient_materials": {
+        "current_rows": 5,
+        "verified_sqlite_rows": 5
+      },
+      "material_images": {
+        "current_rows": 39,
+        "verified_sqlite_rows": 39
+      }
+    },
+    "unrelated_tables_unchanged": true,
+    "changed_row_versions_verified": 16,
+    "source_file_unchanged": true,
+    "excluded_image_32_absent": true
+  }
+}

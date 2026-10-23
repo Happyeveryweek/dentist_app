@@ -48,6 +48,7 @@ class _SyncConfigurationPageState extends State<SyncConfigurationPage> {
   bool _editingReconnect = false;
   int _savedSeconds = defaultReconnectIntervalSeconds;
   String? _message;
+  String? _saveError;
   @override
   void initState() {
     super.initState();
@@ -123,15 +124,26 @@ class _SyncConfigurationPageState extends State<SyncConfigurationPage> {
     }
   }
 
-  Future<void> _run(Future<void> Function() work) async {
+  Future<void> _run(Future<void> Function() work,
+      {bool connectionSave = false}) async {
     if (_busy) return;
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      if (connectionSave) _saveError = null;
+    });
     try {
       await work();
     } catch (error) {
       _message = error is SyncProtocolException
           ? error.message
           : '操作失败，原配置及缓存保留，请检查目标连接和结构';
+      if (connectionSave) {
+        _saveError = _message;
+        _message = null;
+        if (mounted) {
+          AppToastManager.showError(context, message: '保存失败：$_saveError');
+        }
+      }
     }
     if (mounted) setState(() => _busy = false);
   }
@@ -163,8 +175,8 @@ class _SyncConfigurationPageState extends State<SyncConfigurationPage> {
                   user: _controllers[3].text.trim(),
                   password: _controllers[4].text),
               dataDirectory: widget.dataDirectory,
-              standalonePath: _controllers[5].text);
-          await widget.service.setReconnectInterval(_seconds);
+              standalonePath: _controllers[5].text,
+              reconnectSeconds: _seconds);
         } else {
           await widget.service.selectStandalone(_controllers[5].text);
         }
@@ -172,8 +184,16 @@ class _SyncConfigurationPageState extends State<SyncConfigurationPage> {
         _restart = true;
         _editingConnection = false;
         _dirty = false;
+        _saveError = null;
+        _effectiveSource = _source;
+        _effective = _source == 'mysql_primary'
+            ? '${_controllers[0].text.trim()}:${_controllers[1].text}/${_controllers[2].text.trim()}'
+            : _controllers[5].text;
         _message = '全局配置已保存。请关闭并重新启动应用后登录；原数据库、JSON 和离线任务均保留。';
-      });
+        if (mounted) {
+          AppToastManager.showSuccess(context, message: '配置已保存，请完整重启应用后生效');
+        }
+      }, connectionSave: true);
   @override
   void dispose() {
     for (final controller in _controllers) {
@@ -419,7 +439,12 @@ class _SyncConfigurationPageState extends State<SyncConfigurationPage> {
           LayoutBuilder(builder: (context, constraints) {
             final actions = Wrap(spacing: 8, children: [
               TextButton(
-                  onPressed: _connectionEditable ? () => _run(_load) : null,
+                  onPressed: _connectionEditable
+                      ? () => _run(() async {
+                            await _load();
+                            _saveError = null;
+                          })
+                      : null,
                   child: const Text('取消修改')),
               FilledButton(
                   onPressed: _connectionEditable ? _save : null,
@@ -441,6 +466,11 @@ class _SyncConfigurationPageState extends State<SyncConfigurationPage> {
               actions
             ]);
           }),
+          if (_saveError != null) ...[
+            const SizedBox(height: 12),
+            DataSettingsNote(_saveError ?? '',
+                key: const ValueKey('connection-save-error'), warning: true),
+          ],
         ]),
       );
 

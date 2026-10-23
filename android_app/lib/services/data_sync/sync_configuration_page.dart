@@ -65,6 +65,7 @@ class _SyncConfigurationPageState extends State<SyncConfigurationPage> {
   bool _showPassword = false;
   String? _tested;
   String? _testResult;
+  List<String> _testIssues = const [];
   String? _warning;
   Map<String, String> _savedFields = const {};
 
@@ -198,14 +199,11 @@ class _SyncConfigurationPageState extends State<SyncConfigurationPage> {
 
   Future<void> _test() => _run(failurePrefix: '测试失败：', () async {
     _testResult = null;
+    _testIssues = const [];
     final signature = _signature;
     String result;
     if (_source == 'mysql_primary') {
       result = await widget.service.testMysqlConnection(_target());
-      final issues = await widget.service.inspectMysqlTarget(_target());
-      if (issues.isNotEmpty) {
-        throw SyncProtocolException('schema_mismatch', issues.join('；'));
-      }
     } else {
       if (_sqlite.text.trim().isEmpty) {
         throw SyncProtocolException('validation', '请先选择独立 SQLite 文件');
@@ -214,7 +212,11 @@ class _SyncConfigurationPageState extends State<SyncConfigurationPage> {
         _sqlite.text.trim(),
       );
       if (issues.isNotEmpty) {
-        throw SyncProtocolException('schema_mismatch', issues.join('；'));
+        _testIssues = issues;
+        throw SyncProtocolException(
+          'schema_mismatch',
+          '发现 ${issues.length} 项阻断问题，请查看连接检查详情',
+        );
       }
       result = '独立 SQLite 结构匹配。';
     }
@@ -578,6 +580,23 @@ class _SyncConfigurationPageState extends State<SyncConfigurationPage> {
               ),
             ],
           ],
+          if (_testIssues.isNotEmpty)
+            Material(
+              type: MaterialType.transparency,
+              child: ExpansionTile(
+                key: const ValueKey('connection-test-details'),
+                title: Text('连接检查详情（${_testIssues.length} 项）'),
+                children: [
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 220),
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(12),
+                      child: Text(_testIssues.join('\n')),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           if (_restart) ...[const SizedBox(height: 8), _restartCard()],
           if (_editing && !_restart) ...[
             if (_testedNow && _testResult != null)

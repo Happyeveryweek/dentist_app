@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/dental_chart_data.dart';
 import '../services/treatment_preset_store.dart';
 import 'dental_cross_view.dart';
+import 'dental_quadrant_selector.dart';
 
 /// 点击十字图象限后弹出的选牙底部面板。返回编辑后的图表，取消返回 null。
 class ToothPickerSheet extends StatefulWidget {
@@ -139,210 +140,288 @@ class _ToothPickerSheetState extends State<ToothPickerSheet> {
     final order =
         _quadrant.isLeft ? [8, 7, 6, 5, 4, 3, 2, 1] : [1, 2, 3, 4, 5, 6, 7, 8];
     final selected = _digits[_quadrant]!;
-    final idx = DentalQuadrant.values.indexOf(_quadrant);
-    final isLast = idx == DentalQuadrant.values.length - 1;
+    final colors = Theme.of(context).colorScheme;
+    final media = MediaQuery.of(context);
+    final hasQuadrant = selected.isNotEmpty || _extraController.text.isNotEmpty;
+    final hasContent =
+        hasQuadrant ||
+        _treatment.text.isNotEmpty ||
+        _digits.values.any((v) => v.isNotEmpty) ||
+        _extra.entries.any((e) => e.key != _quadrant && e.value.isNotEmpty);
+    final secondaryStyle = OutlinedButton.styleFrom(
+      foregroundColor: colors.onSurfaceVariant,
+      backgroundColor: colors.surface,
+      side: BorderSide(color: colors.outlineVariant),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+    );
 
     return Padding(
-      padding: EdgeInsets.only(
-        bottom: MediaQuery.of(context).viewInsets.bottom,
-      ),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFDADCE0),
-                  borderRadius: BorderRadius.circular(2),
+      padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight:
+              (media.size.height -
+                  media.viewInsets.bottom -
+                  media.padding.top) *
+              0.86,
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 8, 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '图 ${widget.chartNumber} · 选择牙位',
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      key: const ValueKey('picker-close'),
+                      tooltip: '关闭，不保存本次修改',
+                      onPressed: () => Navigator.pop(context),
+                      style: IconButton.styleFrom(
+                        foregroundColor: colors.onSurfaceVariant,
+                        backgroundColor: colors.surfaceContainerHighest,
+                      ),
+                      icon: const Icon(Icons.close, size: 20),
+                    ),
+                  ],
                 ),
               ),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    '图 ${widget.chartNumber} · 选择牙位',
-                    style: const TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w600,
-                      color: kDentalText,
+              Flexible(
+                child: ScrollConfiguration(
+                  behavior: ScrollConfiguration.of(
+                    context,
+                  ).copyWith(scrollbars: false),
+                  child: SingleChildScrollView(
+                    key: const ValueKey('picker-content'),
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        DentalQuadrantSelector(
+                          compact: true,
+                          teeth: {
+                            for (final q in DentalQuadrant.values)
+                              q: composeToothText(
+                                q,
+                                _digits[q]!,
+                                q == _quadrant
+                                    ? _extraController.text
+                                    : _extra[q] ?? '',
+                              ),
+                          },
+                          selected: _quadrant,
+                          onSelected: _switchQuadrant,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          '点击象限切换 · 正在编辑${_quadrant.label}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        for (final start in [0, 4])
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Row(
+                              children: [
+                                for (final d in order.skip(start).take(4))
+                                  Expanded(
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 3,
+                                      ),
+                                      child: _Pill(
+                                        key: ValueKey('tooth-$d'),
+                                        label: '$d',
+                                        selected: selected.contains(d),
+                                        height: 44,
+                                        onTap:
+                                            () => setState(() {
+                                              selected.contains(d)
+                                                  ? selected.remove(d)
+                                                  : selected.add(d);
+                                            }),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        const SizedBox(height: 6),
+                        Text(
+                          '乳牙 / 其他牙位',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            for (final letter in _letters)
+                              Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsets.only(right: 4),
+                                  child: _Pill(
+                                    label: letter,
+                                    selected: _extraController.text.contains(
+                                      letter,
+                                    ),
+                                    onTap: () => _toggleLetter(letter),
+                                  ),
+                                ),
+                              ),
+                            Expanded(
+                              flex: 3,
+                              child: TextField(
+                                key: const ValueKey('extra-input'),
+                                controller: _extraController,
+                                onChanged: (_) => setState(() {}),
+                                decoration: _inputDecoration('如：残根'),
+                              ),
+                            ),
+                          ],
+                        ),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: OutlinedButton.icon(
+                            key: const ValueKey('clear-quadrant'),
+                            style: secondaryStyle,
+                            onPressed:
+                                !hasQuadrant
+                                    ? null
+                                    : () => setState(() {
+                                      _digits[_quadrant]?.clear();
+                                      _extra[_quadrant] = '';
+                                      _extraController.clear();
+                                    }),
+                            icon: const Icon(
+                              Icons.backspace_outlined,
+                              size: 16,
+                            ),
+                            label: const Text('清空本象限'),
+                          ),
+                        ),
+                        if (widget.showTreatment) ...[
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '治疗项目',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                              OutlinedButton.icon(
+                                key: const ValueKey('edit-presets'),
+                                style: secondaryStyle,
+                                onPressed: _editPresets,
+                                icon: const Icon(Icons.edit_outlined, size: 16),
+                                label: const Text('编辑常用'),
+                              ),
+                            ],
+                          ),
+                          TextField(
+                            key: const ValueKey('treatment-input'),
+                            controller: _treatment,
+                            onChanged: (_) => setState(() {}),
+                            maxLines: 2,
+                            minLines: 1,
+                            decoration: _inputDecoration('例如：种植一期（左下6）'),
+                          ),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 0,
+                            children: [
+                              for (final preset in _presets)
+                                ActionChip(
+                                  label: Text(
+                                    preset,
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                  backgroundColor:
+                                      colors.surfaceContainerHighest,
+                                  side: BorderSide.none,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  onPressed: () => _applyPreset(preset),
+                                ),
+                            ],
+                          ),
+                        ],
+                        const SizedBox(height: 8),
+                      ],
                     ),
                   ),
                 ),
-                TextButton(
-                  onPressed:
-                      () => setState(() {
-                        for (final q in DentalQuadrant.values) {
-                          _digits[q] = {};
-                          _extra[q] = '';
-                        }
-                        _extraController.clear();
-                        _treatment.clear();
-                      }),
-                  child: const Text('清空'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                for (final q in DentalQuadrant.values)
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 3),
-                      child: _Pill(
-                        key: ValueKey('tab-${q.key}'),
-                        label: q.label,
-                        badge:
-                            composeToothText(q, _digits[q]!, '').isEmpty
+              ),
+              const Divider(height: 1),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        key: const ValueKey('clear-chart'),
+                        style: secondaryStyle.copyWith(
+                          minimumSize: const WidgetStatePropertyAll(
+                            Size.fromHeight(48),
+                          ),
+                        ),
+                        onPressed:
+                            !hasContent
                                 ? null
-                                : composeToothText(q, _digits[q]!, ''),
-                        selected: q == _quadrant,
-                        onTap: () => _switchQuadrant(q),
+                                : () => setState(() {
+                                  for (final q in DentalQuadrant.values) {
+                                    _digits[q]?.clear();
+                                    _extra[q] = '';
+                                  }
+                                  _extraController.clear();
+                                  _treatment.clear();
+                                }),
+                        child: const Text('清空整图'),
                       ),
                     ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                for (final d in order)
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 2.5),
-                      child: _Pill(
-                        key: ValueKey('tooth-$d'),
-                        label: '$d',
-                        selected: selected.contains(d),
-                        height: 42,
-                        onTap:
-                            () => setState(() {
-                              selected.contains(d)
-                                  ? selected.remove(d)
-                                  : selected.add(d);
-                            }),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 2,
+                      child: FilledButton(
+                        key: const ValueKey('picker-done'),
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size.fromHeight(48),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        onPressed: () => Navigator.pop(context, _result()),
+                        child: const Text('完成'),
                       ),
                     ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              '乳牙 / 其他（可直接输入，如 E、残根）',
-              style: TextStyle(fontSize: 12, color: kDentalSubText),
-            ),
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                for (final l in _letters)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: SizedBox(
-                      width: 38,
-                      child: _Pill(
-                        label: l,
-                        selected: _extraController.text.contains(l),
-                        onTap: () => _toggleLetter(l),
-                      ),
-                    ),
-                  ),
-                Expanded(
-                  child: TextField(
-                    key: const ValueKey('extra-input'),
-                    controller: _extraController,
-                    onChanged: (_) => setState(() {}),
-                    decoration: _inputDecoration('自由输入'),
-                  ),
+                  ],
                 ),
-              ],
-            ),
-            if (widget.showTreatment) ...[
-              const SizedBox(height: 14),
-              const Text(
-                '横线上的治疗项目',
-                style: TextStyle(fontSize: 12, color: kDentalSubText),
-              ),
-              const SizedBox(height: 6),
-              TextField(
-                key: const ValueKey('treatment-input'),
-                controller: _treatment,
-                maxLines: 2,
-                minLines: 1,
-                decoration: _inputDecoration('例如：种植一期（左下6）'),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  for (final p in _presets)
-                    ActionChip(
-                      label: Text(p, style: const TextStyle(fontSize: 13)),
-                      backgroundColor: const Color(0xFFF1F3F4),
-                      side: BorderSide.none,
-                      onPressed: () => _applyPreset(p),
-                    ),
-                  TextButton.icon(
-                    key: const ValueKey('edit-presets'),
-                    onPressed: _editPresets,
-                    icon: const Icon(Icons.edit_outlined, size: 16),
-                    label: const Text('编辑常用'),
-                  ),
-                ],
               ),
             ],
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed:
-                        idx == 0
-                            ? null
-                            : () =>
-                                _switchQuadrant(DentalQuadrant.values[idx - 1]),
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size.fromHeight(46),
-                    ),
-                    child: const Text('上一象限'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: FilledButton(
-                    key: const ValueKey('picker-next'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: kDentalPrimary,
-                      minimumSize: const Size.fromHeight(46),
-                    ),
-                    onPressed:
-                        isLast
-                            ? () => Navigator.pop(context, _result())
-                            : () =>
-                                _switchQuadrant(DentalQuadrant.values[idx + 1]),
-                    child: Text(isLast ? '完成' : '下一象限'),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            SizedBox(
-              width: double.infinity,
-              child: TextButton(
-                key: const ValueKey('picker-done'),
-                onPressed: () => Navigator.pop(context, _result()),
-                child: const Text('完成并关闭'),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -367,7 +446,6 @@ InputDecoration _inputDecoration(String hint) => InputDecoration(
 
 class _Pill extends StatelessWidget {
   final String label;
-  final String? badge;
   final bool selected;
   final VoidCallback onTap;
   final double height;
@@ -377,14 +455,14 @@ class _Pill extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
-    this.badge,
     this.height = 38,
   });
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return Material(
-      color: selected ? kDentalPrimary : const Color(0xFFF1F3F4),
+      color: selected ? colors.primary : colors.surfaceContainerHighest,
       borderRadius: BorderRadius.circular(10),
       child: InkWell(
         borderRadius: BorderRadius.circular(10),
@@ -393,13 +471,13 @@ class _Pill extends StatelessWidget {
           height: height,
           child: Center(
             child: Text(
-              badge == null ? label : '$label·$badge',
+              label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
-                color: selected ? Colors.white : kDentalText,
+                color: selected ? colors.onPrimary : colors.onSurface,
               ),
             ),
           ),

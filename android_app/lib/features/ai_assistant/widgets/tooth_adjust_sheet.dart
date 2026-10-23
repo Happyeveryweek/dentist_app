@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../widgets/confirm_dialogs.dart';
 import '../../patients/models/dental_chart_data.dart';
+import '../../patients/widgets/dental_quadrant_selector.dart';
 import 'assistant_visual.dart';
 
 /// 调整牙位页里的一个十字（对应纸上一行）。
@@ -347,89 +348,11 @@ class _ToothAdjustSheetState extends State<ToothAdjustSheet> {
     );
   }
 
-  Widget _crossGrid() {
-    Widget cell(DentalQuadrant q) {
-      final text = d.text(q);
-      final selected = d.selected == q;
-      final color = selected ? AssistantVisual.primary : Colors.transparent;
-      return Expanded(
-        child: GestureDetector(
-          key: ValueKey('tooth-adjust-${q.name}'),
-          onTap: () => setState(() => d.selected = q),
-          child: Container(
-            height: 70,
-            margin: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.6),
-              border: Border.all(color: color, width: 1.6),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Stack(
-              children: [
-                Positioned(
-                  left: 6,
-                  top: 4,
-                  child: Text(
-                    q.label,
-                    style: const TextStyle(
-                      fontSize: 9,
-                      color: AssistantVisual.quiet,
-                    ),
-                  ),
-                ),
-                Center(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      text.isEmpty ? (selected ? '点选牙位' : '—') : text,
-                      style: TextStyle(
-                        fontSize: text.isEmpty ? 12 : 24,
-                        fontWeight: FontWeight.w600,
-                        color:
-                            text.isEmpty
-                                ? (selected
-                                    ? AssistantVisual.primary
-                                    : AssistantVisual.quiet)
-                                : AssistantVisual.ink,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-
-    final line = AssistantVisual.primary.withValues(alpha: 0.6);
-    return Container(
-      padding: const EdgeInsets.all(6),
-      decoration: BoxDecoration(
-        color: const Color(0xFFEEF3FD),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              cell(DentalQuadrant.topLeft),
-              Container(width: 1.5, height: 70, color: line),
-              cell(DentalQuadrant.topRight),
-            ],
-          ),
-          Container(height: 1.5, color: line),
-          Row(
-            children: [
-              cell(DentalQuadrant.bottomLeft),
-              Container(width: 1.5, height: 70, color: line),
-              cell(DentalQuadrant.bottomRight),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _crossGrid() => DentalQuadrantSelector(
+    teeth: d.cross.teeth,
+    selected: d.selected,
+    onSelected: (quadrant) => setState(() => d.selected = quadrant),
+  );
 
   Widget _editor() {
     final q = d.selected;

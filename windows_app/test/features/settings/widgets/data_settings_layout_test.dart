@@ -71,7 +71,8 @@ class _Configuration extends SyncConfigurationService {
   Future<void> selectMysql(
       {required SyncMysqlTarget target,
       required String dataDirectory,
-      required String standalonePath}) async {
+      required String standalonePath,
+      int? reconnectSeconds}) async {
     if (rejectSave) throw SyncProtocolException('not_ready', '仍有待处理操作，禁止换库');
     mysqlSaves++;
     savedTarget = target;
@@ -347,6 +348,8 @@ void main() {
     await tester.enterText(field(0), 'edited.test');
     await tapVisible(tester, find.text('保存配置'));
     expect(find.text('仍有待处理操作，禁止换库'), findsOneWidget);
+    expect(find.byKey(const ValueKey('connection-save-error')), findsOneWidget);
+    expect(find.text('保存失败：仍有待处理操作，禁止换库'), findsOneWidget);
     expect(tester.widget<TextField>(field(0)).controller?.text, 'edited.test');
     expect(tester.widget<TextField>(field(0)).enabled, isTrue);
     service.rejectSave = false;
@@ -354,6 +357,9 @@ void main() {
     expect(service.savedTarget?.host, 'edited.test');
     expect(tester.widget<TextField>(field(0)).enabled, isFalse);
     expect(find.text('待重启生效'), findsWidgets);
+    expect(find.byKey(const ValueKey('connection-save-error')), findsNothing);
+    expect(find.text('有未保存修改'), findsNothing);
+    expect(find.textContaining('edited.test:3306/clinic_test'), findsOneWidget);
   });
 
   testWidgets('备份对象独立切换，最近成功时间按对象区分，完整路径按需查看', (tester) async {

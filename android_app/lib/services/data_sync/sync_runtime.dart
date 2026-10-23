@@ -33,6 +33,8 @@ class SyncRuntime {
     }
   }
 
+  void notifyStatusChanged() => _notify();
+
   bool requiresConfiguredSession = false;
   bool configurationRequiresRestart = false;
   String lastMessage = '同步协议尚未绑定数据库会话';
