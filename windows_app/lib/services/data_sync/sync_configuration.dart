@@ -1,5 +1,3 @@
-import 'sync_structure_inspector.dart';
-import 'sync_table_registry.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:path/path.dart' as path;
@@ -141,12 +139,14 @@ class SyncConfigurationService {
         await openDatabase(sqlitePath, readOnly: true, singleInstance: false);
     try {
       if ((await db.rawQuery(
-              "SELECT name FROM sqlite_master WHERE type='table' AND name='app_local_outbox'"))
+              "SELECT name FROM sqlite_master WHERE type='table' AND name GLOB 'app_local_*'"))
           .isNotEmpty) {
         return ['所选文件是 MySQL 副本，不能作为独立库'];
       }
-      return await SyncStructureInspector(SyncTableRegistry.instance)
-          .inspectSqlite(db);
+      final tables = await db.rawQuery(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('users','patients')");
+      if (tables.length != 2) return ['所选文件缺少 users 或 patients，无法识别为独立业务库'];
+      return [];
     } finally {
       await db.close();
     }
@@ -267,22 +267,9 @@ class SyncConfigurationService {
         final current = SyncRuntime.instance.session;
         if (current is PatientSyncSession) await _requireNoTasks(current);
         if (current == null) await _requireStoredReplicaSettled(priorProfile);
-        final db = await openDatabase(sqlitePath,
-            readOnly: true, singleInstance: false);
-        try {
-          final local = await db.rawQuery(
-              "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'app_local_%'");
-          final business = await db.rawQuery(
-              "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('users','patients')");
-          if (business.length != 2) {
-            throw SyncProtocolException(
-                'schema_mismatch', '所选文件缺少 users 或 patients 业务表');
-          }
-          if (local.isNotEmpty) {
-            throw SyncProtocolException('identity_mismatch', '离线副本不能作为独立库');
-          }
-        } finally {
-          await db.close();
+        final issues = await inspectStandaloneTarget(sqlitePath);
+        if (issues.isNotEmpty) {
+          throw SyncProtocolException('validation', issues.join('\n'));
         }
         final old = await store.read();
         await store.write({

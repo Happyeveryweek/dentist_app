@@ -12,6 +12,8 @@ import 'sync_missing_rows_panel.dart';
 import 'sync_runtime.dart';
 import 'sync_protocol.dart';
 import 'sync_structure_inspector.dart';
+import 'structure_report.dart';
+import 'structure_report_panel.dart';
 
 const _success = Color(0xFF2E8B57);
 const _warning = Color(0xFFB36B00);
@@ -74,6 +76,7 @@ class _SyncMaintenancePageState extends State<SyncMaintenancePage> {
   bool _busy = false;
   final _selectedRejected = <String>{};
   String _report = '';
+  StructureReport? _structureReport;
   String _technicalReport = '';
   List<Map<String, Object?>> _conflicts = [];
   int _pending = 0;
@@ -832,13 +835,11 @@ class _SyncMaintenancePageState extends State<SyncMaintenancePage> {
                     _busy || _sessionIssue != null
                         ? null
                         : () => _run(() async {
-                          final issues = await SyncStructureInspector(
+                          final report = await SyncStructureInspector(
                             widget.session.registry,
-                          ).inspectSqlite(widget.session.cache, replica: true);
-                          _report =
-                              issues.isEmpty
-                                  ? '副本只读结构检测通过，未修改任何表或数据'
-                                  : issues.join('\n');
+                          ).diagnoseSqlite(widget.session.cache, replica: true);
+                          _structureReport = report;
+                          _report = report.summary;
                         }, allowStatusError: true),
                 child: const Text('只读检测副本结构'),
               ),
@@ -893,6 +894,8 @@ class _SyncMaintenancePageState extends State<SyncMaintenancePage> {
               ]),
               const SizedBox(height: 16),
               if (_report.isNotEmpty) ...[
+                if (_structureReport case final report?)
+                  StructureReportPanel(report: report),
                 _card('操作结果', Icons.task_alt, [
                   SelectableText(_report, style: const TextStyle(fontSize: 13)),
                 ]),

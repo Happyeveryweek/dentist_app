@@ -9,6 +9,19 @@ import 'sync_table_registry.dart';
 class ReplicaDatabaseFactory {
   ReplicaDatabaseFactory(this.registry);
 
+  static const localTables = [
+    'app_local_sync_state',
+    'app_local_outbox',
+    'app_local_dependencies',
+    'app_local_id_map',
+    'app_local_id_allocators',
+    'app_local_row_state',
+    'app_local_blobs',
+    'app_local_conflicts',
+    'app_local_edit_contexts',
+    'app_local_repairs',
+  ];
+
   final SyncTableRegistry registry;
 
   Future<Database> createEmpty(String path) async {
@@ -23,7 +36,7 @@ class ReplicaDatabaseFactory {
       singleInstance: false,
       onConfigure: _configure,
       onCreate: (db, version) async {
-        await _createSchema(db);
+        await createSchema(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         throw SyncProtocolException(
@@ -68,7 +81,7 @@ class ReplicaDatabaseFactory {
     await db.execute('PRAGMA foreign_keys = ON');
   }
 
-  Future<void> _createSchema(Database db) async {
+  Future<void> createSchema(Database db) async {
     for (final table in registry.replicationOrder) {
       await db.execute(registry.createTableSql(table));
       for (final index in table.indexes) {
@@ -220,19 +233,7 @@ CREATE TABLE app_local_repairs (
         throw SyncProtocolException('schema_mismatch', '缓存缺少表 ${table.name}');
       }
     }
-    const required = [
-      'app_local_sync_state',
-      'app_local_outbox',
-      'app_local_dependencies',
-      'app_local_id_map',
-      'app_local_id_allocators',
-      'app_local_row_state',
-      'app_local_blobs',
-      'app_local_conflicts',
-      'app_local_edit_contexts',
-      'app_local_repairs',
-    ];
-    for (final name in required) {
+    for (final name in localTables) {
       if (!names.contains(name)) {
         throw SyncProtocolException('schema_mismatch', '缓存缺少本地表 $name');
       }

@@ -218,7 +218,7 @@ class _SyncConfigurationPageState extends State<SyncConfigurationPage> {
           '发现 ${issues.length} 项阻断问题，请查看连接检查详情',
         );
       }
-      result = '独立 SQLite 结构匹配。';
+      result = '独立 SQLite 文件与库身份检查通过；未执行完整业务结构检测。';
     }
     _tested = signature;
     _testResult = result;

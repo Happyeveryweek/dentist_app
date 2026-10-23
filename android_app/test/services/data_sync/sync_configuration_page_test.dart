@@ -33,6 +33,7 @@ class _Configuration extends SyncConfigurationService {
         writeCredential: (_, _) async {},
       );
   SyncMysqlTarget? savedTarget;
+  String? savedStandalone;
   SyncMysqlTarget? testedTarget;
   int? reconnectSaved;
   int tests = 0;
@@ -48,6 +49,11 @@ class _Configuration extends SyncConfigurationService {
   @override
   Future<List<String>> inspectStandaloneTarget(String sqlitePath) async =>
       issues;
+
+  @override
+  Future<void> selectStandalone(String sqlitePath) async {
+    savedStandalone = sqlitePath;
+  }
 
   @override
   Future<void> selectMysql({
@@ -179,6 +185,23 @@ void main() {
     await _tap(tester, '保存并重启生效');
     expect(find.byType(TextField), findsNothing);
     expect(find.textContaining('需要完整重启后生效'), findsOneWidget);
+  });
+
+  testWidgets('独立库文件身份验证通过即可保存，不声称完整结构匹配', (tester) async {
+    final service = _Configuration(_saved);
+    await tester.pumpWidget(_page(service));
+    await tester.pumpAndSettle();
+    await _tap(tester, '编辑');
+    await _tap(tester, '独立 SQLite');
+    await tester.enterText(
+      find.widgetWithText(TextField, '独立 SQLite 文件路径'),
+      'fixture.sqlite',
+    );
+    await _press(tester, '测试连接');
+    expect(find.textContaining('文件与库身份检查通过'), findsOneWidget);
+    await _tap(tester, '保存并重启生效');
+    expect(service.savedStandalone, 'fixture.sqlite');
+    expect(find.byType(TextField), findsNothing);
   });
 
   testWidgets('大量检查问题只显示简要错误，详情限高展开', (tester) async {

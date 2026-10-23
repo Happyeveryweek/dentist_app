@@ -190,13 +190,21 @@ class SyncTableRegistry {
     return SyncTableRegistry._(tables);
   }
 
-  String createTableSql(SyncTable table, {bool replica = true}) {
+  String createTableSql(
+    SyncTable table, {
+    bool replica = true,
+    bool includeDefaults = false,
+  }) {
     final lines = <String>[];
     for (final column in table.columns) {
       final nullable = replica ? column.replicaNullable : column.nullable;
       final nullSql = nullable ? '' : ' NOT NULL';
       final pk = column.primaryKey ? ' PRIMARY KEY' : '';
-      lines.add('  ${column.name} ${column.sqliteType}$pk$nullSql');
+      final defaultSql =
+          includeDefaults && column.defaultSql != null
+              ? ' DEFAULT ${column.defaultSql}'
+              : '';
+      lines.add('  ${column.name} ${column.sqliteType}$pk$nullSql$defaultSql');
     }
     for (final foreignKey in table.foreignKeys) {
       lines.add(

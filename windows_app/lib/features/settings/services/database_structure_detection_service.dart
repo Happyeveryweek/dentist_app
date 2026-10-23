@@ -105,24 +105,18 @@ class DatabaseStructureDetectionService {
       {String? targetDataSource}) async {
     final source = targetDataSource ?? 'sqlite';
     final inspector = SyncStructureInspector(SyncTableRegistry.instance);
-    final issues = source.isMySqlDataSource
-        ? await inspector.inspectMysql(_requireMysqlConnection)
-        : await inspector.inspectSqlite(_requireDatabase,
-            replica: SyncRuntime.instance.session != null);
+    final replica = !source.isMySqlDataSource &&
+        (await _requireDatabase.rawQuery(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name GLOB 'app_local_*'",
+        ))
+            .isNotEmpty;
+    final report = source.isMySqlDataSource
+        ? await inspector.diagnoseMysql(_requireMysqlConnection)
+        : await inspector.diagnoseSqlite(_requireDatabase, replica: replica);
     return {
-      'status': issues.isEmpty ? '只读检测通过，未修改数据库' : '发现结构差异，未修改数据库',
+      ...report.resultMap(),
       'dataSourceType': source,
       'detectionTime': DateTimeFormatter.nowDbString(),
-      'requiredTables': SyncTableRegistry.instance.tables.length,
-      'missingTables': issues.where((s) => s.startsWith('缺少表')).length,
-      'structureChanges': 0,
-      'errors': issues,
-      'details': {
-        'readOnly': true,
-        'differences': issues,
-        'tablesCreated': <String>[],
-        'tablesUpdated': <String>[]
-      }
     };
   }
 
