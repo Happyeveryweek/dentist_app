@@ -200,19 +200,48 @@ class _VisitRow extends StatelessWidget {
 
 /// 单个紧凑十字（牙位待确认卡片用），样式与按日期的牙位图一致。
 class CompactToothCross extends StatelessWidget {
-  const CompactToothCross({super.key, required this.cross});
+  const CompactToothCross({
+    super.key,
+    required this.cross,
+    this.showNote = true,
+    this.digitStyle,
+    this.size,
+  });
 
   final DentalCross cross;
 
+  /// 编辑表单里十字下方不需要备注横线。
+  final bool showNote;
+
+  /// 编辑表单用更大字号。
+  final TextStyle? digitStyle;
+
+  /// 强制十字区域高度（不含备注）；为空时按字号推算。
+  final double? size;
+
   @override
-  Widget build(BuildContext context) => _Cross(cross: cross);
+  Widget build(BuildContext context) => _Cross(
+    cross: cross,
+    showNote: showNote,
+    digitStyle: digitStyle,
+    size: size,
+  );
 }
 
 class _Cross extends StatelessWidget {
-  const _Cross({required this.cross, this.highlighted = false});
+  const _Cross({
+    required this.cross,
+    this.highlighted = false,
+    this.showNote = true,
+    this.digitStyle,
+    this.size,
+  });
 
   final DentalCross cross;
   final bool highlighted;
+  final bool showNote;
+  final TextStyle? digitStyle;
+  final double? size;
 
   static const _text = TextStyle(fontSize: 14, height: 1.1);
 
@@ -223,7 +252,7 @@ class _Cross extends StatelessWidget {
       child: Text(
         s,
         textAlign: a.x > 0 ? TextAlign.right : TextAlign.left,
-        style: _text,
+        style: digitStyle ?? _text,
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
       ),
@@ -265,7 +294,9 @@ class _Cross extends StatelessWidget {
   }
 
   Widget _body(BuildContext context) {
-    final height = MediaQuery.textScalerOf(context).scale(14) * 4.4 + 12;
+    final base = (digitStyle?.fontSize ?? 14);
+    final height =
+        size ?? MediaQuery.textScalerOf(context).scale(base) * 4.4 + 12;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -320,19 +351,21 @@ class _Cross extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 4),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-          decoration: const BoxDecoration(
-            border: Border(bottom: BorderSide(color: _line)),
+        if (showNote) ...[
+          const SizedBox(height: 4),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+            decoration: const BoxDecoration(
+              border: Border(bottom: BorderSide(color: _line)),
+            ),
+            child: Text(
+              cross.note,
+              style: AssistantVisual.detailLabel,
+              textAlign: TextAlign.center,
+            ),
           ),
-          child: Text(
-            cross.note,
-            style: AssistantVisual.detailLabel,
-            textAlign: TextAlign.center,
-          ),
-        ),
+        ],
       ],
     );
   }

@@ -9,6 +9,7 @@ import 'package:dentist_app_windows/screens/appointments_screen.dart';
 import 'package:dentist_app_windows/services/data_sync/sync_runtime.dart';
 import 'package:dentist_app_windows/widgets/compact_dropdown_form_field.dart';
 import 'package:dentist_app_windows/theme/app_theme.dart';
+import 'package:dentist_app_windows/widgets/data_list/data_list.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -175,17 +176,19 @@ void main() {
     await tester.pumpWidget(MaterialApp(
         theme: AppTheme.lightTheme,
         home: Scaffold(
-            body: AppointmentList(
-                appointments: items,
-                isLoading: false,
-                onRefresh: () {},
-                onView: (_) {},
-                onEdit: (_) {},
-                onDelete: (_) {},
-                onStatusChanged: (_, __) {}))));
+            body: DataListCard(
+                columns: appointmentListColumns,
+                body: AppointmentList(
+                    appointments: items,
+                    isLoading: false,
+                    onRefresh: () {},
+                    onView: (_) {},
+                    onEdit: (_) {},
+                    onDelete: (_) {},
+                    onStatusChanged: (_, __) {})))));
     await tester.pumpAndSettle();
     expect(find.text('今天'), findsOneWidget);
-    expect(find.text('逾期未处理'), findsOneWidget);
+    expect(find.textContaining('逾期未处理'), findsOneWidget);
     expect(items.every((a) => a.status == 'scheduled'), isTrue);
     expect(tester.takeException(), isNull);
   });

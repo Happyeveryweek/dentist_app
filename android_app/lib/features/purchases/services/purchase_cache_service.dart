@@ -67,6 +67,11 @@ class PurchaseCacheService {
 
   /// 清除缓存
   void clearCache() {
+    if (_cachedRecords == null &&
+        _cachedItemsByRecordId.isEmpty &&
+        _lastCacheTime == null) {
+      return;
+    }
     _cachedRecords = null;
     _cachedItemsByRecordId.clear();
     _lastCacheTime = null;

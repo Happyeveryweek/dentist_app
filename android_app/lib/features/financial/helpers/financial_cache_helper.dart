@@ -131,6 +131,15 @@ class FinancialCacheHelper {
 
   /// 清除缓存
   void clearCache() {
+    final hadCache =
+        _cachedRecords != null ||
+        _cachedItemsMap != null ||
+        _cachedDetailItemsByRecordId.isNotEmpty ||
+        _cachedRecordsByPatientId.isNotEmpty ||
+        _cachedRecordQueries.isNotEmpty ||
+        _cachedRecordCounts.isNotEmpty ||
+        _lastCacheTime != null;
+    if (!hadCache) return;
     _cachedRecords = null;
     _cachedItemsMap = null;
     _cachedDetailItemsByRecordId.clear();

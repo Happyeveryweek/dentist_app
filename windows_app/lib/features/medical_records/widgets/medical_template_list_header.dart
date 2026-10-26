@@ -8,21 +8,22 @@ class MedicalTemplateListHeader extends StatelessWidget {
   final String category;
   final String title;
   final int count;
-  final VoidCallback onAdd;
+  /// 旧版列表内的添加按钮；页面顶部已有主按钮时传 null 隐藏。
+  final VoidCallback? onAdd;
 
   const MedicalTemplateListHeader({
     Key? key,
     required this.category,
     required this.title,
     required this.count,
-    required this.onAdd,
+    this.onAdd,
   }) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -86,7 +87,8 @@ class MedicalTemplateListHeader extends StatelessWidget {
               ],
             ),
           ),
-          // 添加按钮 - 紧凑版
+          // 添加按钮 - 紧凑版（仅在提供 onAdd 时显示）
+          if (onAdd != null)
           Container(
             decoration: BoxDecoration(
               gradient: LinearGradient(

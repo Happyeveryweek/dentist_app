@@ -146,8 +146,11 @@ void main() {
       expect(paperInstructions, contains('topLeft="1"、topRight="1"'));
       expect(paperInstructions, contains('topLeft="ED"、topRight="DE"'));
       expect(paperInstructions, contains('bottomLeft="3"'));
+      expect(paperInstructions, contains('bottomRight="12567"'));
+      expect(paperInstructions, contains('只许数字和字母'));
       expect(paperInstructions, contains('绝不能拆开'));
       expect(paperInstructions, contains('tooth.uncertain=true'));
+      expect(paperInstructions, contains('tooth.uncertain=false'));
       expect(paperInstructions, contains('continuesPrevious=true'));
       expect(paperInstructions, contains('voided=true'));
     });

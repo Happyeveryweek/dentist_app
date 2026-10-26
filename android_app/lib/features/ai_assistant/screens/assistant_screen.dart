@@ -23,6 +23,8 @@ import '../services/image_upload_queue.dart';
 import '../services/ai_settings_repository.dart';
 import '../services/ai_responses.dart';
 import '../services/record_workflow.dart';
+import '../services/patient_draft_edit.dart';
+import '../widgets/patient_edit_sheet.dart';
 import '../widgets/assistant_avatar.dart';
 import '../widgets/assistant_chrome.dart';
 import '../widgets/assistant_visual.dart';
@@ -56,6 +58,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
   final _historySearch = TextEditingController();
   String _historyFilter = '全部';
   bool _preferDraft = true;
+  bool _viewConversation = false;
   AiSessionMode _picked = AiSessionMode.query;
 
   /// 正在填写“补充”的记录（groupKey → 输入框）。
@@ -236,7 +239,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 ),
               if (_showsStrip(pane, document)) _scopeStrip(document!),
               Expanded(child: _body(pane, document)),
-              if (_showsComposer(pane) && document?.entryCompleted != true)
+              if (_showsComposer(pane) &&
+                  document?.entryCompleted != true &&
+                  !_viewConversation)
                 _composer(document),
             ],
           ),
@@ -259,11 +264,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
     if (_history) return _Pane.history;
     if (document == null || controller.showSetup) return _Pane.setup;
     if (document.mode == AiSessionMode.query) return _Pane.query;
-    // 逐条录入：还有未录入的记录时留在草稿页，全部录入完才显示回执页。
-    if (!_preferDraft &&
-        !controller.busy &&
-        document.results.isNotEmpty &&
-        !_hasOpenRecords(document)) {
+    // 逐条录入保持草稿页；全部录入或主动查看结果可查看含失败项的摘要。
+    if (!_preferDraft && !controller.busy && document.results.isNotEmpty) {
       return _Pane.result;
     }
     if (document.draft != null) return _Pane.review;
@@ -834,6 +836,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     setState(() {
       _history = false;
       _preferDraft = true;
+      _viewConversation = item.results.isNotEmpty;
     });
   }
 
@@ -1450,7 +1453,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
           Text(
             purchase
                 ? '日期、供应商不在照片里时，可以补一张单头，或在聊天中说明。'
-                : '“从某人往下”仍只处理所说明的日期；如需其他日期，请同时说明。',
+                : '“从某人往下”仍只处理所说明的日期；要整页可说“录入整页”，其他日期请同时说明。',
             style: const TextStyle(
               fontSize: 10,
               height: 1.9,
@@ -1465,22 +1468,50 @@ class _AssistantScreenState extends State<AssistantScreen> {
   Widget _review(AiSessionDocument document) {
     final draft = document.draft;
     if (draft == null) return const SizedBox.shrink();
-    if (document.entryCompleted) {
+    if (document.entryCompleted || _viewConversation) {
       return ListView(
         controller: _reviewScroll,
         padding: const EdgeInsets.fromLTRB(14, 15, 14, 20),
         children: [
-          const AssistantNotice(
-            '本次录入已结束，此会话仅供查看。如需录入新内容，请新建会话。',
+          AssistantNotice(
+            document.entryCompleted
+                ? '本次录入已结束，此会话仅供查看。如需录入新内容，请新建会话。'
+                : '当前查看完整会话，还有未完成项，可返回继续处理。',
             icon: Icons.lock_outline,
           ),
           const SizedBox(height: 16),
           ..._messages(document),
+          if (document.images.isNotEmpty &&
+              !document.messages.any((line) => line.role == aiImagesRole))
+            ChatImageMessage(
+              images: document.images,
+              load: (image) => controller.store.readImage(document, image),
+            ),
+          const SizedBox(height: 16),
+          Text(
+            document.entryCompleted ? '最终确认内容（只读）' : '当前核对内容（只读）',
+            style: AssistantVisual.detailLabel,
+          ),
+          for (final head in draft.items.where(isRecordHead))
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: DraftDetailView(
+                items: recordItems(draft, head.groupKey ?? head.id),
+                rowOffsets: rowDisplayOffsets(document.rows),
+                showDebug: false,
+              ),
+            ),
           AssistantSecondaryButton(
             label: '查看录入结果',
             expanded: true,
             onPressed: () => setState(() => _preferDraft = false),
           ),
+          if (!document.entryCompleted)
+            AssistantSecondaryButton(
+              label: '继续处理未完成项',
+              expanded: true,
+              onPressed: () => setState(() => _viewConversation = false),
+            ),
           const SizedBox(height: 12),
           AssistantPrimaryButton(label: '新建对话', onPressed: _openSetup),
         ],
@@ -1500,11 +1531,60 @@ class _AssistantScreenState extends State<AssistantScreen> {
         ),
         const SizedBox(height: 17),
         ..._messages(document, draftView: true),
+        if (document.results.isNotEmpty)
+          AssistantSecondaryButton(
+            label: '查看录入结果',
+            expanded: true,
+            onPressed: () => setState(() => _preferDraft = false),
+          ),
+        ..._duplicateNotices(document),
         if (purchase) _purchaseDraft(document, draft) else _patientDraft(draft),
         if (controller.banner != null) AssistantNotice(controller.banner!),
       ],
     );
   }
+
+  List<Widget> _duplicateNotices(AiSessionDocument document) => [
+    for (final item in document.draft?.items ?? <DraftItem>[])
+      if (!item.skipped && hasUnconfirmedDuplicate(item))
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              AssistantNotice(
+                '${item.label} 疑似重复\n${(item.fields['duplicateMatches'] as List).join('\n')}${controller.boundSession?.offline == true ? '\n当前离线，仅核对本地已知记录。' : ''}',
+                tone: AssistantNoticeTone.amber,
+              ),
+              Wrap(
+                spacing: 12,
+                children: [
+                  TextButton(
+                    onPressed:
+                        controller.busy
+                            ? null
+                            : () => controller.chooseDuplicate(
+                              item.label,
+                              keep: false,
+                            ),
+                    child: Text('跳过${item.label}'),
+                  ),
+                  TextButton(
+                    onPressed:
+                        controller.busy
+                            ? null
+                            : () => controller.chooseDuplicate(
+                              item.label,
+                              keep: true,
+                            ),
+                    child: Text('${item.label}仍然录入'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+  ];
 
   Widget _patientDraft(EntryDraft draft) {
     final groups = _grouped(
@@ -1529,7 +1609,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
           )
         else if (controller.document!.submittedRecords.isNotEmpty)
           const AssistantNotice(
-            '这份草稿的记录都已录入。',
+            '可录入项目已处理；如有已移除的患者，可撤销移除后继续处理。',
             tone: AssistantNoticeTone.green,
             icon: Icons.verified_user_outlined,
           ),
@@ -1540,6 +1620,34 @@ class _AssistantScreenState extends State<AssistantScreen> {
   Widget _patientCard(List<DraftItem> group) {
     final head = group.firstWhere((item) => item.kind == 'patient');
     final document = controller.document!;
+    if (head.blockReason == '已从本次草稿移除') {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: ListTile(
+          title: Text('${head.fields['name'] ?? head.label} · 已移除'),
+          subtitle: const Text('本次不录入这位患者及其关联项目'),
+          trailing: TextButton(
+            onPressed:
+                controller.busy
+                    ? null
+                    : () async {
+                      final error = await controller.savePatientEdits(
+                        head.groupKey ?? head.id,
+                        document.draft!.version,
+                        {
+                          for (final ref in sourceRowRefs(head.source))
+                            ref: {'removePatient': false},
+                        },
+                      );
+                      if (mounted && error != null) {
+                        SuccessToastManager.showError(context, message: error);
+                      }
+                    },
+            child: const Text('撤销移除'),
+          ),
+        ),
+      );
+    }
     final recordKey = recordKeyOf(head);
     final submitted = submittedFor(document.submittedRecords, head);
     final isSubmitted = submitted != null || isSubmittedItem(head);
@@ -1600,7 +1708,11 @@ class _AssistantScreenState extends State<AssistantScreen> {
                   Row(
                     children: [
                       Text(
-                        _shown(head.fields['name']),
+                        patientFieldWillWriteShown(
+                          head,
+                          'name',
+                          format: _shown,
+                        ),
                         style: const TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w600,
@@ -1609,7 +1721,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        '${_shown(head.fields['gender'], empty: '未填')} · ${formatAge(head.fields['age'])}',
+                        '${patientFieldWillWriteShown(head, 'gender', format: (v) => _shown(v, empty: '未填'), empty: '未填')} · ${patientDraftAge(head)}',
                         style: const TextStyle(
                           fontSize: 11,
                           color: AssistantVisual.muted,
@@ -1924,25 +2036,37 @@ class _AssistantScreenState extends State<AssistantScreen> {
             ),
           ),
           if (!submitted) ...[
-            TextButton(
-              onPressed:
-                  busy
-                      ? null
-                      : () => setState(() {
-                        if (_corrections.containsKey(groupKey)) {
-                          _corrections.remove(groupKey)?.dispose();
-                        } else {
-                          _corrections[groupKey] = TextEditingController();
-                        }
-                      }),
-              child: Text(
-                _corrections.containsKey(groupKey) ? '取消补充' : '补充',
-                style: const TextStyle(
-                  fontSize: 10,
-                  color: AssistantVisual.primary,
+            if (head.kind == 'patient')
+              TextButton(
+                onPressed: busy ? null : () => _editPatient(head),
+                child: const Text(
+                  '编辑',
+                  style: TextStyle(
+                    fontSize: 10,
+                    color: AssistantVisual.primary,
+                  ),
+                ),
+              )
+            else
+              TextButton(
+                onPressed:
+                    busy
+                        ? null
+                        : () => setState(() {
+                          if (_corrections.containsKey(groupKey)) {
+                            _corrections.remove(groupKey)?.dispose();
+                          } else {
+                            _corrections[groupKey] = TextEditingController();
+                          }
+                        }),
+                child: Text(
+                  _corrections.containsKey(groupKey) ? '取消补充' : '补充',
+                  style: const TextStyle(
+                    fontSize: 10,
+                    color: AssistantVisual.primary,
+                  ),
                 ),
               ),
-            ),
             const SizedBox(width: 2),
             FilledButton(
               onPressed: busy || issues ? null : () => _submitRecord(head),
@@ -1958,6 +2082,117 @@ class _AssistantScreenState extends State<AssistantScreen> {
         ],
       ),
     );
+  }
+
+  /// 在表单中直接修改患者草稿，保存后重新核对。
+  Future<void> _editPatient(DraftItem head) async {
+    final document = controller.document;
+    final draft = document?.draft;
+    if (document == null || draft == null || controller.isRecordLocked(head)) {
+      return;
+    }
+    final orderedRefs = sourceRowRefs(head.source).toList();
+    final refs = orderedRefs.toSet();
+    final rows =
+        applyPatientEdits(
+          document.rows,
+          document.patientEdits,
+          showRemoved: true,
+          includeExtras: false,
+        ).where((row) => refs.contains(patientRowRef(row))).toList();
+    rows.sort(
+      (a, b) => orderedRefs
+          .indexOf(patientRowRef(a))
+          .compareTo(orderedRefs.indexOf(patientRowRef(b))),
+    );
+    if (rows.isEmpty) {
+      SuccessToastManager.showError(context, message: '旧草稿缺少原始识别行，请重新识别后编辑');
+      return;
+    }
+    final imageIds = [for (final image in document.images) image.id];
+    String rowLabel(PaperRow row) {
+      final position = imageIds.indexOf(row.imageId);
+      final prefix =
+          imageIds.length > 1 && position >= 0 ? '图${position + 1} ' : '';
+      return '$prefix第${row.rowIndex}行';
+    }
+
+    final db = head.fields['db'];
+    final existing = head.fields['patientId'] != null && db is Map;
+    if (!existing) await controller.assignDraftMedicalRecordNumbers();
+    if (!mounted) return;
+    final version = draft.version;
+    final previewMrn =
+        existing
+            ? db['medicalRecordNumber']?.toString()
+            : head.fields['medicalRecordNumber']?.toString();
+    final historyCounts =
+        existing && head.fields['patientId'] is int
+            ? await controller.patientHistoryCounts(
+              head.fields['patientId'] as int,
+            )
+            : null;
+    if (!mounted) return;
+    final changed = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      // 有未保存修改时由表单自己确认是否放弃，不允许下拉直接关掉。
+      enableDrag: false,
+      isDismissible: false,
+      builder:
+          (_) => PatientEditSheet(
+            rows: rows,
+            patientLabel: head.label,
+            rowLabel: rowLabel,
+            existingPatient: existing,
+            medicalRecordNumber: previewMrn,
+            dbAge: existing ? db['age'] : null,
+            dbFields: existing ? Map<String, Object?>.from(db) : null,
+            conflicts: [
+              if (head.fields['conflicts'] is List)
+                for (final c in head.fields['conflicts'] as List)
+                  if (c is Map) Map<String, Object?>.from(c),
+            ],
+            fills: [
+              if (head.fields['fills'] is List)
+                for (final f in head.fields['fills'] as List) f.toString(),
+            ],
+            historyCounts: historyCounts,
+            boundPatientId:
+                existing && head.fields['patientId'] is int
+                    ? head.fields['patientId'] as int
+                    : null,
+            edits: document.patientEdits,
+            locks: patientEditLocks(draft, head),
+            scopes: document.scopes,
+            onOpenImage: _openFullImage,
+            onSearchPatients:
+                existing
+                    ? null
+                    // 直查本地 session.cache SQLite（轻量 LIMIT），比 PatientProvider 全表 LOWER/拼音快。
+                    : controller.searchDraftPatients,
+            onBindExistingPatient:
+                existing
+                    ? null
+                    : (patientId) => controller.bindDraftPatient(
+                      head.groupKey ?? head.id,
+                      patientId,
+                    ),
+            onLoadHistoryDetails: controller.patientHistoryDetails,
+            onResolveFields:
+                (picks) => controller.resolveItem(head.id, {'fields': picks}),
+            onSave:
+                (patches) => controller.savePatientEdits(
+                  head.groupKey ?? head.id,
+                  version,
+                  patches,
+                ),
+          ),
+    );
+    if (changed == true && mounted) {
+      SuccessToastManager.show(context, message: '草稿已保存，请核对后录入');
+    }
   }
 
   /// “补充”输入：只把这条记录的问题发给助手，其他记录保持不变。
@@ -2060,6 +2295,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
       return;
     }
     final message = submitToastMessage(outcome);
+    setState(() => _preferDraft = true);
     if (outcome.failed.isEmpty) {
       SuccessToastManager.show(context, message: message);
     } else {
@@ -2086,11 +2322,11 @@ class _AssistantScreenState extends State<AssistantScreen> {
     }
   }
 
-  bool _hasOpenRecords(AiSessionDocument document) {
-    final draft = document.draft;
-    if (draft == null || document.mode == AiSessionMode.query) return false;
-    return draft.items.any((item) => isRecordHead(item) && !item.skipped);
-  }
+  bool _hasOpenRecords(AiSessionDocument document) =>
+      document.draft?.items.any(
+        (item) => isRecordHead(item) && !item.skipped,
+      ) ??
+      false;
 
   Widget _purchaseDraft(AiSessionDocument document, EntryDraft draft) {
     final heads =
@@ -3033,24 +3269,21 @@ class _AssistantScreenState extends State<AssistantScreen> {
 
   Widget _result(AiSessionDocument document) {
     final draft = document.draft;
+    final summary = ReceiptSummary(draft, document.results);
     final purchase = document.mode == AiSessionMode.purchase;
     final receiptGroups =
         purchase
-            ? [document.results]
+            ? [summary.lines]
             : patientReceiptGroups(
-              document.results,
+              summary.lines,
               draft?.items ?? const <DraftItem>[],
             );
-    final patients = writtenCount(draft, document.results, 'patient');
-    final appointments = writtenCount(draft, document.results, 'appointment');
-    final charges = writtenCount(draft, document.results, 'charge');
-    final materials = createdMaterialCount(document.results);
-    final purchases =
-        draft?.items.where((item) => item.kind == 'purchase').length ?? 0;
-    final pending = document.results.any(
-      (line) =>
-          line.contains('待回传') || line.contains('待核实') || line.contains('失败'),
-    );
+    final patients = summary.count('patient');
+    final appointments = summary.count('appointment');
+    final charges = summary.count('charge');
+    final materials = createdMaterialCount(summary.lines);
+    final purchases = summary.purchaseItems;
+    final pending = !summary.allSaved || summary.local > 0;
     return ListView(
       padding: const EdgeInsets.fromLTRB(18, 19, 18, 24),
       children: [
@@ -3059,32 +3292,33 @@ class _AssistantScreenState extends State<AssistantScreen> {
           child: Container(
             width: 62,
             height: 62,
-            decoration: const BoxDecoration(
-              color: AssistantVisual.greenLight,
+            decoration: BoxDecoration(
+              color:
+                  pending ? AssistantVisual.soft : AssistantVisual.greenLight,
               shape: BoxShape.circle,
             ),
-            child: const Icon(
-              Icons.check,
-              color: AssistantVisual.green,
+            child: Icon(
+              pending ? Icons.info_outline : Icons.check,
+              color: pending ? AssistantVisual.amber : AssistantVisual.green,
               size: 32,
             ),
           ),
         ),
         const SizedBox(height: 15),
-        const Text(
-          '本次录入已完成',
+        Text(
+          summary.title,
           textAlign: TextAlign.center,
-          style: TextStyle(
+          style: const TextStyle(
             fontSize: 21,
             fontWeight: FontWeight.w600,
             color: AssistantVisual.ink,
           ),
         ),
         const SizedBox(height: 9),
-        const Text(
-          '已按保存回执核对。成功项不会因为再次确认而重复写入。',
+        Text(
+          summary.description,
           textAlign: TextAlign.center,
-          style: TextStyle(
+          style: const TextStyle(
             fontSize: 11,
             height: 1.9,
             color: AssistantVisual.muted,
@@ -3094,7 +3328,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
         Row(
           children: [
             if (purchase) ...[
-              _stat('1', '采购单'),
+              _stat('${summary.purchases}', '已保存采购单'),
               _stat('$purchases', '采购明细'),
               _stat('$materials', '新增材料'),
             ] else ...[
@@ -3104,6 +3338,11 @@ class _AssistantScreenState extends State<AssistantScreen> {
             ],
           ],
         ),
+        if (!purchase)
+          Text(
+            '患者：新增 ${summary.patientAction('新增患者')}，更新 ${summary.patientAction('更新资料')}，关联 ${summary.associatedPatients}。',
+            style: AssistantVisual.detailLabel,
+          ),
         const SizedBox(height: 19),
         const Text(
           '逐项核对结果',
@@ -3155,7 +3394,11 @@ class _AssistantScreenState extends State<AssistantScreen> {
         AssistantSecondaryButton(
           label: '返回本次对话',
           expanded: true,
-          onPressed: () => setState(() => _preferDraft = true),
+          onPressed:
+              () => setState(() {
+                _preferDraft = true;
+                _viewConversation = true;
+              }),
         ),
         const SizedBox(height: 10),
         AssistantPrimaryButton(label: '新建对话', onPressed: _openSetup),
@@ -3789,6 +4032,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     setState(() {
       _history = false;
       _preferDraft = false;
+      _viewConversation = false;
     });
   }
 
@@ -3803,6 +4047,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     setState(() {
       _history = false;
       _preferDraft = false;
+      _viewConversation = false;
       _picked = AiSessionMode.query;
       _scopes.clear();
     });
@@ -4065,8 +4310,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
       } else if (key != null && fills.contains(key)) {
         note = '库里未填写，将补上';
       }
-      final status = key == null ? 'same' : patientFieldStatus(head, key);
-      if (status == 'nofill') note = '库里未填写，本次不补';
+      final tag =
+          key == null || isNew ? null : patientCardFieldTagStatus(head, key);
+      if (tag == 'nofill') note = '库里未填写，本次不补';
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -4079,10 +4325,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
                   color: AssistantVisual.quiet,
                 ),
               ),
-              if (status != 'same' && !isNew) ...[
+              if (tag != null) ...[
                 const SizedBox(width: 4),
                 FieldChoiceTag(
-                  status,
+                  tag,
                   key: ValueKey('field-tag-${head.id}-$key'),
                   dense: true,
                 ),
@@ -4112,16 +4358,27 @@ class _AssistantScreenState extends State<AssistantScreen> {
       );
     }
 
+    String willWrite(String key, {String empty = '未填写'}) =>
+        patientFieldWillWriteShown(
+          head,
+          key,
+          format: (v) => _shown(v, empty: empty),
+          empty: empty,
+        );
     final short = <Widget>[
-      cell('姓名', _shown(f['name'])),
-      cell('性别', _shown(f['gender']), key: 'gender'),
-      cell('年龄', formatAge(f['age']), key: 'age'),
-      cell('电话', _shown(f['phone']), key: 'phone'),
+      cell('姓名', willWrite('name'), key: 'name'),
+      cell('性别', willWrite('gender'), key: 'gender'),
+      cell('年龄', patientDraftAge(head), key: 'age'),
+      cell('电话', willWrite('phone'), key: 'phone'),
       if (isNew) cell('初诊日期', _shown(f['visitDate'])),
       if (!isNew) cell('本次就诊', _shown(f['visitDate'])),
       if (db != null) ...[
         cell('初诊日期', _shown(db['firstVisitDate'])),
-        cell('病历号', _shown(db['medicalRecordNumber'])),
+        cell(
+          '病历号',
+          _shown(db['medicalRecordNumber']),
+          key: 'medicalRecordNumber',
+        ),
         cell('最近就诊', _shown(db['lastVisitDate'])),
         cell('患者编号', _shown(f['patientId'])),
       ],
@@ -4140,7 +4397,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
               for (final widget in short) SizedBox(width: width, child: widget),
               SizedBox(
                 width: constraints.maxWidth,
-                child: cell('地址', _shown(f['address']), key: 'address'),
+                child: cell('地址', willWrite('address'), key: 'address'),
               ),
               if (patientConflictHint(head) case final hint?)
                 SizedBox(
@@ -4154,7 +4411,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                     ),
                   ),
                 ),
-              if (db != null)
+              if (db != null) ...[
                 SizedBox(
                   width: constraints.maxWidth,
                   child: Align(
@@ -4183,11 +4440,43 @@ class _AssistantScreenState extends State<AssistantScreen> {
                     ),
                   ),
                 ),
+                SizedBox(
+                  width: constraints.maxWidth,
+                  child: Text(
+                    _patientAppendHint(head),
+                    key: ValueKey('patient-append-hint-${head.id}'),
+                    style: const TextStyle(
+                      fontSize: 10,
+                      height: 1.4,
+                      color: Color(0xFF2E7D32),
+                    ),
+                  ),
+                ),
+              ],
             ],
           );
         },
       ),
     );
+  }
+
+  /// 已关联老患者：卡片上一句说明本次牙位／收费／预约是追加，不是新建覆盖。
+  String _patientAppendHint(DraftItem head) {
+    final draft = controller.document?.draft;
+    final tooth =
+        draft?.items
+            .where(
+              (item) =>
+                  item.kind == 'tooth' &&
+                  (item.groupKey ?? item.id) == (head.groupKey ?? head.id),
+            )
+            .firstOrNull;
+    final existing = tooth?.fields['existingJson'];
+    final rows = dentalHistoryRowCount(existing is String ? existing : null);
+    if (rows > 0) {
+      return '库中已有 $rows 行牙位；本次就诊／收费／预约追加到该患者后面，不覆盖旧史。';
+    }
+    return '库中暂无牙位记录；本次就诊／收费／预约将写入该患者，不另建新档。';
   }
 
   /// 按识别出的 dental_condition JSON 画当天的十字图，本次新增的淡蓝底标出。
@@ -4434,6 +4723,39 @@ class _AssistantScreenState extends State<AssistantScreen> {
     );
   }
 
+  /// 无新旧可选时：仍标明确认后库中会留下什么（避免姓名两端相同却看不出保留哪边）。
+  Widget _compareWriteSame({
+    required String name,
+    required String old,
+    required String paper,
+  }) {
+    const green = Color(0xFF2E7D32);
+    const blue = Color(0xFF1565C0);
+    const muted = Color(0xFF8A8F98);
+    final (String text, Color color) = switch (name) {
+      '病历号' || '初诊日期' => ('保留', green),
+      '本次就诊' => ('写入', blue),
+      _ when old == paper || paper == '—' || paper == '不修改' || old == '—' => (
+        '保留',
+        green,
+      ),
+      _ => ('—', muted),
+    };
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Text(
+        text,
+        key: ValueKey('compare-write-same-$name'),
+        style: TextStyle(
+          fontSize: 10,
+          height: 1.2,
+          fontWeight: FontWeight.w700,
+          color: color,
+        ),
+      ),
+    );
+  }
+
   /// 已关联的老患者：逐项并排对比库里和纸上的资料，不同的字段逐项选旧或新。
   Future<void> _comparePatient(DraftItem item) async {
     // 已录入：只能查看，不能再切换新旧选择。
@@ -4452,13 +4774,55 @@ class _AssistantScreenState extends State<AssistantScreen> {
         for (final e in (resolution['fields'] as Map).entries)
           e.key.toString(): e.value.toString(),
     };
+    String paperShown(String key, Object? fieldValue) {
+      final c = conflicts[key];
+      if (c != null) return _shown(c['paper']);
+      return _shown(fieldValue);
+    }
+
+    String dbShown(String key, Object? fieldValue) {
+      final c = conflicts[key];
+      if (c != null) return _shown(c['db']);
+      return _shown(fieldValue);
+    }
+
+    // 姓名也进可选冲突：默认保留库中，可改用纸上；写入列始终标明将写入哪一侧。
     final rows = <(String, String?, String, String)>[
-      ('姓名', null, _shown(db['name']), _shown(f['name'])),
-      ('性别', 'gender', _shown(db['gender']), _shown(f['gender'])),
-      ('年龄', 'age', formatAge(db['age']), formatAge(f['age'])),
-      ('电话', 'phone', _shown(db['phone']), _shown(f['phone'])),
-      ('地址', 'address', _shown(db['address']), _shown(f['address'])),
-      ('病历号', null, _shown(db['medicalRecordNumber']), '—'),
+      (
+        '姓名',
+        'name',
+        dbShown('name', db['name']),
+        paperShown('name', f['name']),
+      ),
+      (
+        '性别',
+        'gender',
+        dbShown('gender', db['gender']),
+        paperShown('gender', f['gender']),
+      ),
+      (
+        '年龄',
+        'age',
+        conflicts.containsKey('age')
+            ? _shown(conflicts['age']?['db'])
+            : formatDraftAge(db['age']),
+        conflicts.containsKey('age')
+            ? _shown(conflicts['age']?['paper'])
+            : formatDraftAge(f['age']),
+      ),
+      (
+        '电话',
+        'phone',
+        dbShown('phone', db['phone']),
+        paperShown('phone', f['phone']),
+      ),
+      (
+        '地址',
+        'address',
+        dbShown('address', db['address']),
+        paperShown('address', f['address']),
+      ),
+      ('病历号', 'medicalRecordNumber', _shown(db['medicalRecordNumber']), '—'),
       ('初诊日期', null, _shown(db['firstVisitDate']), '不修改'),
       ('本次就诊', null, '—', _shown(f['visitDate'])),
     ];
@@ -4476,6 +4840,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
             builder: (context, setSheet) {
               String statusOf(String? key) {
                 if (key == null) return 'same';
+                // 绑定后病历号永远保留库中号码。
+                if (key == 'medicalRecordNumber') return 'keep';
                 final pick = picks[key];
                 if (conflicts.containsKey(key)) {
                   return pick == 'paper' ? 'update' : 'keep';
@@ -4486,6 +4852,20 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 return 'same';
               }
 
+              Future<void> applyPicksLive() async {
+                if (readOnly) return;
+                final payload = <String, String>{
+                  for (final key in [
+                    ...conflicts.keys,
+                    for (final f in fills) f.toString(),
+                  ])
+                    key:
+                        picks[key] ??
+                        (conflicts.containsKey(key) ? 'db' : 'paper'),
+                };
+                await controller.resolveItem(item.id, {'fields': payload});
+              }
+
               Widget side(
                 String? key,
                 String text,
@@ -4494,12 +4874,20 @@ class _AssistantScreenState extends State<AssistantScreen> {
               }) {
                 final choosable =
                     key != null &&
+                    key != 'medicalRecordNumber' &&
                     (conflicts.containsKey(key) || fills.contains(key));
                 final (Color? tint, String? tag) = switch (status) {
                   'keep' when old => (fieldChoiceTint('keep'), 'keep'),
                   'nofill' when old => (fieldChoiceTint('nofill'), 'nofill'),
                   'update' when !old => (fieldChoiceTint('update'), 'update'),
                   'fill' when !old => (fieldChoiceTint('fill'), 'fill'),
+                  // 两端相同也标出「保留库中」，避免姓名改对后再对比看不出写哪边。
+                  'same'
+                      when old &&
+                          key != null &&
+                          text.isNotEmpty &&
+                          text != '未填写' =>
+                    (fieldChoiceTint('keep'), 'keep'),
                   _ => (null, null),
                 };
                 return Expanded(
@@ -4515,9 +4903,12 @@ class _AssistantScreenState extends State<AssistantScreen> {
                         borderRadius: BorderRadius.circular(6),
                         onTap:
                             choosable && !readOnly
-                                ? () => setSheet(
-                                  () => picks[key] = old ? 'db' : 'paper',
-                                )
+                                ? () {
+                                  setSheet(
+                                    () => picks[key] = old ? 'db' : 'paper',
+                                  );
+                                  applyPicksLive();
+                                }
                                 : null,
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
@@ -4564,7 +4955,19 @@ class _AssistantScreenState extends State<AssistantScreen> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    readOnly ? '已录入，仅可查看' : '点右侧按钮切换',
+                    _patientAppendHint(item),
+                    key: const ValueKey('compare-append-hint'),
+                    style: const TextStyle(
+                      fontSize: 10,
+                      height: 1.4,
+                      color: Color(0xFF2E7D32),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    readOnly
+                        ? '已录入，仅可查看；彩色标记为当时写入库中的选择'
+                        : '点左右两侧或右侧按钮选择将写入库中的值（绿=保留库中，蓝=改用纸上，橙=补上）',
                     key: const ValueKey('compare-hint'),
                     style: label,
                   ),
@@ -4572,9 +4975,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
                   const Row(
                     children: [
                       SizedBox(width: 44, child: Text('字段', style: label)),
-                      Expanded(child: Text('库里（旧）', style: label)),
+                      Expanded(child: Text('库中（旧）', style: label)),
                       Expanded(child: Text('纸上（新）', style: label)),
-                      SizedBox(width: 52, child: Text('写入', style: label)),
+                      SizedBox(width: 56, child: Text('将写入', style: label)),
                     ],
                   ),
                   const Divider(height: 10, color: AssistantVisual.line),
@@ -4586,11 +4989,12 @@ class _AssistantScreenState extends State<AssistantScreen> {
                         side(key, old, statusOf(key), old: true),
                         side(key, paper, statusOf(key), old: false),
                         SizedBox(
-                          width: 52,
+                          width: 56,
                           child: Align(
                             alignment: Alignment.centerRight,
                             child:
                                 key != null &&
+                                        key != 'medicalRecordNumber' &&
                                         (conflicts.containsKey(key) ||
                                             fills.contains(key))
                                     ? FieldChoiceSwitch(
@@ -4606,19 +5010,28 @@ class _AssistantScreenState extends State<AssistantScreen> {
                                       onToggle:
                                           readOnly
                                               ? null
-                                              : () => setSheet(() {
-                                                final cur =
-                                                    picks[key] ??
-                                                    (conflicts.containsKey(key)
-                                                        ? 'db'
-                                                        : 'paper');
-                                                picks[key] =
-                                                    cur == 'paper'
-                                                        ? 'db'
-                                                        : 'paper';
-                                              }),
+                                              : () {
+                                                setSheet(() {
+                                                  final cur =
+                                                      picks[key] ??
+                                                      (conflicts.containsKey(
+                                                            key,
+                                                          )
+                                                          ? 'db'
+                                                          : 'paper');
+                                                  picks[key] =
+                                                      cur == 'paper'
+                                                          ? 'db'
+                                                          : 'paper';
+                                                });
+                                                applyPicksLive();
+                                              },
                                     )
-                                    : const SizedBox.shrink(),
+                                    : _compareWriteSame(
+                                      name: name,
+                                      old: old,
+                                      paper: paper,
+                                    ),
                           ),
                         ),
                       ],
@@ -5271,7 +5684,12 @@ class _PatientChoiceSheetState extends State<_PatientChoiceSheet> {
                 _pair('电话', candidate['phone']),
                 _pair('地址', candidate['address']),
                 if (candidate['similar'] == true)
-                  _pair('提示', '名字相近（可能是医生加了编号区分）'),
+                  _pair(
+                    '提示',
+                    candidate['similarKind'] == 'ocr'
+                        ? '姓名不完全一致，疑似识别偏差'
+                        : '名字相近（可能是医生加了编号区分）',
+                  ),
                 _pair('最近就诊', candidate['lastVisitDate']),
               ],
             ),

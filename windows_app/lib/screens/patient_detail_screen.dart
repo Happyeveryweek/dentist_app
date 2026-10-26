@@ -186,6 +186,9 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
           Navigator.of(context).pop(_dataChanged);
         },
         onEditPatient: _isLoading ? null : _editPatient,
+        profileHeader: (_isLoading || _patient == null)
+            ? null
+            : PatientDetailOverviewCard(patient: _patient!),
         tabViews: _isLoading
             ? const []
             : [
@@ -213,34 +216,46 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
     final dentalCondition = patient.dentalCondition;
     final treatmentItems = patient.treatmentItems;
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          PatientDetailOverviewCard(patient: patient),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 900;
+        final personal = PatientPersonalInfoCard(patient: patient);
+        final clinical = PatientClinicalInfoCard(
+          dentalCondition: _buildDentalCondition(patient),
+          treatmentItems: treatmentItems,
+          showDivider: dentalCondition != null &&
+              dentalCondition.isNotEmpty &&
+              treatmentItems != null &&
+              treatmentItems.isNotEmpty,
+          showEmptyState: dentalCondition == null && treatmentItems == null,
+        );
 
-          // 用分区标签分割内容
-          PatientDetailSectionHeader(
-              title: '个人信息', icon: Icons.person, color: context.tokens.success),
-          PatientPersonalInfoCard(patient: patient),
+        if (!wide) {
+          return SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                personal,
+                const SizedBox(height: 12),
+                clinical,
+              ],
+            ),
+          );
+        }
 
-          // 牙齿状况和治疗分区
-          PatientDetailSectionHeader(
-              title: '诊疗信息',
-              icon: Icons.medical_information,
-              color: context.tokens.error),
-          PatientClinicalInfoCard(
-            dentalCondition: _buildDentalCondition(patient),
-            treatmentItems: treatmentItems,
-            showDivider: dentalCondition != null &&
-                dentalCondition.isNotEmpty &&
-                treatmentItems != null &&
-                treatmentItems.isNotEmpty,
-            showEmptyState: dentalCondition == null && treatmentItems == null,
+        return SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(width: 320, child: personal),
+              const SizedBox(width: 14),
+              Expanded(child: clinical),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -744,51 +759,32 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
     }
 
     // 按日期排序，最近的排在前面
-    _appointments
-        .sort((a, b) => b.appointmentDate.compareTo(a.appointmentDate));
+    final sorted = List<Appointment>.from(_appointments)
+      ..sort((a, b) => b.appointmentDate.compareTo(a.appointmentDate));
 
-    return ListView.builder(
-      padding: const EdgeInsets.all(16.0),
-      itemCount: _appointments.length + 1,
-      itemBuilder: (context, index) {
-        if (index == 0) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 16),
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: ElevatedButton.icon(
-                onPressed: _addAppointment,
-                icon: const Icon(Icons.add),
-                label: const Text('添加预约'),
-              ),
-            ),
-          );
-        }
-
-        final appointment = _appointments[index - 1];
-        return PatientAppointmentCard(
-          appointment: appointment,
-          treatmentTypeText:
-              _formatTreatmentTypeForDisplay(appointment.treatmentType),
-          canEdit: PermissionUtils.canEditDoctor(
-              context, appointment.patient?.doctor),
-          canDelete: PermissionUtils.canDeleteDoctor(
-            context,
-            appointment.patient?.doctor,
-          ),
-          onView: () => _viewAppointmentDetails(appointment),
-          onEdit: () => _editAppointment(appointment),
-          onDelete: () => _deleteAppointment(appointment),
-          onEditDenied: () => AppToastManager.showError(
-            context,
-            message: '您只能编辑自己医生患者的预约',
-          ),
-          onDeleteDenied: () => AppToastManager.showError(
-            context,
-            message: '您只能删除自己医生患者的预约',
-          ),
-        );
-      },
+    return PatientAppointmentsListSection(
+      appointments: sorted,
+      treatmentTypeTextOf: _formatTreatmentTypeForDisplay,
+      canEditOf: (appointment) => PermissionUtils.canEditDoctor(
+        context,
+        appointment.patient?.doctor,
+      ),
+      canDeleteOf: (appointment) => PermissionUtils.canDeleteDoctor(
+        context,
+        appointment.patient?.doctor,
+      ),
+      onView: _viewAppointmentDetails,
+      onEdit: _editAppointment,
+      onDelete: _deleteAppointment,
+      onEditDenied: () => AppToastManager.showError(
+        context,
+        message: '您只能编辑自己医生患者的预约',
+      ),
+      onDeleteDenied: () => AppToastManager.showError(
+        context,
+        message: '您只能删除自己医生患者的预约',
+      ),
+      onAdd: _addAppointment,
     );
   }
 
@@ -889,13 +885,9 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
       LogManager.w('PatientDetailScreen', '无法查看无 ID 的预约详情');
       return;
     }
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => AppointmentDetailsScreen(
-          appointmentId: appointmentId,
-        ),
-      ),
+    showAppointmentDetailsDialog(
+      context: context,
+      appointmentId: appointmentId,
     );
   }
 
@@ -1084,6 +1076,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
         context,
         message: '您只能操作自己医生的患者的财务记录。',
       ),
+      onAddFinancialRecord: _addFinancialRecord,
     );
   }
 

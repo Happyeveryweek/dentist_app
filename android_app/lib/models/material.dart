@@ -8,7 +8,7 @@ class DentalMaterial {
   final String? materialCode;
   final String materialType; // 新增：材料类型
   final String? specification; // 新增：规格说明
-  final String unit;
+  final String? unit;
   final double defaultPrice;
   final int stockQuantity; // 新增：库存数量
   final int minStock; // 新增：最小库存
@@ -46,7 +46,7 @@ class DentalMaterial {
       materialCode: p.stringOptional('material_code'),
       materialType: p.string('material_type', defaultValue: '其他'),
       specification: p.stringOptional('specification'),
-      unit: p.string('unit', defaultValue: '个'),
+      unit: p.stringOptional('unit'),
       defaultPrice: p.doubleValue('default_price'),
       stockQuantity: p.integer('stock_quantity'),
       minStock: p.integer('min_stock'),

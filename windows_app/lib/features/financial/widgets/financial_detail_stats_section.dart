@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
-import 'financial_stat_item.dart';
+import '../../../widgets/themed_dialog_shell.dart';
 
-/// 财务详情页统计区域组件
-/// 用于显示患者的财务统计信息（应收费、已收费、欠费金额）
+/// 费用汇总三列（对齐 dialogs_proto/finance_view）。
 class FinancialDetailStatsSection extends StatelessWidget {
   final double totalReceivable;
   final double totalPaid;
@@ -16,44 +15,83 @@ class FinancialDetailStatsSection extends StatelessWidget {
     required this.totalOutstanding,
   });
 
+  String _fmt(double v) =>
+      v % 1 == 0 ? v.toInt().toString() : v.toStringAsFixed(2);
+
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
-      decoration: BoxDecoration(
-        color: context.tokens.cardBackground,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: context.tokens.border),
-      ),
+    final tokens = context.tokens;
+    return ThemedDialogSection(
+      icon: Icons.payments_rounded,
+      iconColor: tokens.success,
+      title: '费用汇总',
       child: Row(
         children: [
           Expanded(
-            child: FinancialStatItem(
-              icon: Icons.square,
+            child: _cell(
+              context,
               label: '应收费',
-              value:
-                  '¥${(totalReceivable % 1 == 0 ? totalReceivable.toInt().toString() : totalReceivable.toStringAsFixed(2))}',
-              color: context.tokens.primaryAccent,
+              value: '¥${_fmt(totalReceivable)}',
+              valueColor: tokens.primaryAccent,
             ),
           ),
+          const SizedBox(width: 10),
           Expanded(
-            child: FinancialStatItem(
-              icon: Icons.check_circle,
+            child: _cell(
+              context,
               label: '已收费',
-              value:
-                  '¥${(totalPaid % 1 == 0 ? totalPaid.toInt().toString() : totalPaid.toStringAsFixed(2))}',
-              color: context.tokens.success,
+              value: '¥${_fmt(totalPaid)}',
+              valueColor: tokens.success,
             ),
           ),
+          const SizedBox(width: 10),
           Expanded(
-            child: FinancialStatItem(
-              icon: Icons.more_horiz,
+            child: _cell(
+              context,
               label: '欠费金额',
-              value:
-                  '¥${(totalOutstanding % 1 == 0 ? totalOutstanding.toInt().toString() : totalOutstanding.toStringAsFixed(2))}',
-              color: totalOutstanding > 0
-                  ? context.tokens.error
-                  : context.colors.onSurfaceVariant,
+              value: '¥${_fmt(totalOutstanding)}',
+              valueColor: totalOutstanding > 0
+                  ? tokens.error
+                  : context.colors.onSurface,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _cell(
+    BuildContext context, {
+    required String label,
+    required String value,
+    required Color valueColor,
+  }) {
+    final tokens = context.tokens;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      decoration: BoxDecoration(
+        color: tokens.mutedBackground,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: tokens.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: tokens.textMuted,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+              color: valueColor,
             ),
           ),
         ],

@@ -152,7 +152,6 @@ class FinancialProvider extends ChangeNotifier with ReplicaProviderMixin {
   // 清除缓存
   void clearCache() {
     _cacheHelper.clearCache();
-    AppLogger.info('财务数据缓存已清除');
     notifyListeners();
   }
 

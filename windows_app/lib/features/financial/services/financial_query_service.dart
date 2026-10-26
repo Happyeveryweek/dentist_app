@@ -25,6 +25,7 @@ class FinancialQueryService {
     List<int>? patientIds,
     DateTime? startDate,
     DateTime? endDate,
+    bool debtOnly = false,
   }) async {
     if (!isInitialized()) return {'total': 0, 'rows': <Map<String, dynamic>>[]};
     try {
@@ -36,6 +37,7 @@ class FinancialQueryService {
         patientIds: patientIds,
         startDate: startDate,
         endDate: endDate,
+        debtOnly: debtOnly,
         doctorFilter: getDoctorFilter(),
       );
     } catch (e) {

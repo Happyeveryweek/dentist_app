@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
 import 'patient_sync_session.dart';
 import 'sync_maintenance_page.dart';
 import 'sync_runtime.dart';
@@ -63,6 +64,7 @@ class _SyncStatusBannerState extends State<SyncStatusBanner> {
     final conflicts = session == null ? 0 : session.openConflicts;
     if (message == null && conflicts == 0) return widget.child;
     final colors = Theme.of(context).colorScheme;
+    final tokens = context.tokens;
     final isOffline = session?.offline == true &&
         visibleBlock == null &&
         session?.repairPending != true &&
@@ -98,8 +100,8 @@ class _SyncStatusBannerState extends State<SyncStatusBanner> {
         );
     final strips = <Widget>[
       if (conflicts > 0)
-        strip('有 $conflicts 条本机修改与主库冲突，其他修改已正常同步', const Color(0xFFFCE8E6),
-            const Color(0xFFB3261E),
+        strip('有 $conflicts 条本机修改与主库冲突，其他修改已正常同步', tokens.errorContainer,
+            tokens.error,
             action: '去处理 ›', onTap: () {
           final navigator =
               widget.navigatorKey?.currentState ?? Navigator.maybeOf(context);
@@ -111,8 +113,8 @@ class _SyncStatusBannerState extends State<SyncStatusBanner> {
       if (message != null)
         strip(
             message,
-            isOffline ? const Color(0xFFFEF7E0) : colors.errorContainer,
-            isOffline ? const Color(0xFF8A5A00) : colors.onErrorContainer),
+            isOffline ? tokens.warningContainer : tokens.errorContainer,
+            isOffline ? tokens.warning : colors.onErrorContainer),
     ];
     return Column(children: [
       SafeArea(

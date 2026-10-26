@@ -81,66 +81,6 @@ class SqliteDatabaseService {
     );
   }
 
-  /// 确保 SQLite 数据库可用（紧急情况使用）
-  Future<void> ensureSQLiteDatabase() async {
-    try {
-      LogManager.w('SqliteDatabaseService', '确保 SQLite 数据库可用...');
-
-      final database = _database;
-      if (database == null) {
-        _database = await initSQLiteDatabase();
-        LogManager.i('SqliteDatabaseService', 'SQLite 数据库初始化成功');
-      } else {
-        // 测试现有数据库连接
-        try {
-          await database.query('SELECT 1');
-          LogManager.w('SqliteDatabaseService', '现有 SQLite 数据库连接正常');
-        } catch (e) {
-          LogManager.e('SqliteDatabaseService', '现有 SQLite 数据库连接异常，重新初始化',
-              error: e);
-          try {
-            await database.close();
-          } catch (_) {}
-          _database = await initSQLiteDatabase();
-          LogManager.i('SqliteDatabaseService', 'SQLite 数据库重新初始化成功');
-        }
-      }
-
-      // 确保基本表结构存在
-      await _ensureBasicTables();
-    } catch (e) {
-      LogManager.e('SqliteDatabaseService', '确保 SQLite 数据库可用失败', error: e);
-      rethrow;
-    }
-  }
-
-  /// 确保基本表结构存在
-  Future<void> _ensureBasicTables() async {
-    final database = _database;
-    if (database == null) return;
-
-    try {
-      // 检查 users 表是否存在
-      final tables = await database.rawQuery(
-          "SELECT name FROM sqlite_master WHERE type='table' AND name='users'");
-
-      if (tables.isEmpty) {
-        LogManager.w('SqliteDatabaseService', 'users 表不存在，创建基本表结构...');
-        await _createDatabase(database, dbVersion);
-      } else {
-        LogManager.w('SqliteDatabaseService', '基本表结构已存在');
-      }
-    } catch (e) {
-      LogManager.e('SqliteDatabaseService', '检查基本表结构时出错', error: e);
-      // 如果检查失败，尝试创建表结构
-      try {
-        await _createDatabase(database, dbVersion);
-      } catch (createError) {
-        LogManager.e('SqliteDatabaseService', '创建基本表结构失败: $createError');
-      }
-    }
-  }
-
   /// 设置自定义 SQLite 数据库路径
   void setCustomSqliteDbPath(String? path) {
     _customSqliteDbPath = path;

@@ -2,13 +2,22 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
 
 import '../../../models/patient.dart';
-import '../../../widgets/hoverable_list_card.dart';
-import 'patient_action_buttons.dart';
-import '../../../utils/log_manager.dart';
 import '../../../theme/medical_semantic_colors.dart';
+import '../../../utils/log_manager.dart';
+import '../../../widgets/data_list/data_list.dart';
+
+/// 患者列表列定义（表头与行共用）。
+const List<DataListColumn> patientListColumns = [
+  DataListColumn('患者', flex: 3),
+  DataListColumn('性别/年龄', flex: 2, minTableWidth: 760),
+  DataListColumn('病历号', flex: 2),
+  DataListColumn('电话', flex: 3),
+  DataListColumn('初诊日期', flex: 2, minTableWidth: 900),
+  DataListColumn('最近更新', flex: 3, minTableWidth: 1000),
+  DataListColumn('地址', flex: 3, minTableWidth: 1100),
+];
 
 class PatientListItem extends StatelessWidget {
   final Patient patient;
@@ -34,244 +43,52 @@ class PatientListItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final patientName = patient.name;
-    final patientGender = patient.gender;
-    final avatarBgColor = patientGender == '女'
-        ? MedicalSemanticColors.femaleGender.withValues(alpha: 0.2)
-        : MedicalSemanticColors.maleGender.withValues(alpha: 0.1);
-    final avatarTextColor = patientGender == '女'
-        ? MedicalSemanticColors.femaleGender
-        : MedicalSemanticColors.maleGender;
-
-    return HoverableListCard(
-      onTap: onView,
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      borderRadius: 12,
-      child: Row(
-        children: [
-          _PatientAvatar(
-            patientName: patientName,
-            avatarBgColor: avatarBgColor,
-            avatarTextColor: avatarTextColor,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _PatientNameRow(
-                  patientName: patientName,
-                  patientGender: patientGender,
-                  age: patient.age,
-                  avatarBgColor: avatarBgColor,
-                  avatarTextColor: avatarTextColor,
-                ),
-                const SizedBox(height: 4),
-                _PatientDetailRow(patient: patient),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          PatientActionButtons(
-            canEdit: canEdit,
-            canDelete: canDelete,
-            onView: onView,
-            onEdit: onEdit,
-            onDelete: onDelete,
-            onEditPermissionDenied: onEditPermissionDenied,
-            onDeletePermissionDenied: onDeletePermissionDenied,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _PatientAvatar extends StatelessWidget {
-  final String patientName;
-  final Color avatarBgColor;
-  final Color avatarTextColor;
-
-  const _PatientAvatar({
-    Key? key,
-    required this.patientName,
-    required this.avatarBgColor,
-    required this.avatarTextColor,
-  }) : super(key: key);
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 36,
-      height: 36,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [avatarBgColor, avatarBgColor.withValues(alpha: 0.8)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: [
-          BoxShadow(
-            color: avatarTextColor.withValues(alpha: 0.3),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Center(
-        child: Text(
-          patientName.isNotEmpty ? patientName[0] : '?',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-            color: avatarTextColor,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PatientNameRow extends StatelessWidget {
-  final String patientName;
-  final String patientGender;
-  final int age;
-  final Color avatarBgColor;
-  final Color avatarTextColor;
-
-  const _PatientNameRow({
-    Key? key,
-    required this.patientName,
-    required this.patientGender,
-    required this.age,
-    required this.avatarBgColor,
-    required this.avatarTextColor,
-  }) : super(key: key);
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Text(
-          patientName,
-          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(width: 8),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-          decoration: BoxDecoration(
-            color: avatarBgColor.withValues(alpha: 0.15),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: avatarTextColor.withValues(alpha: 0.2),
-              width: 1,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                patientGender == '女' ? Icons.female : Icons.male,
-                size: 11,
-                color: avatarTextColor,
-              ),
-              const SizedBox(width: 3),
-              Text(
-                '$age岁',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: avatarTextColor,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _PatientDetailRow extends StatelessWidget {
-  final Patient patient;
-
-  const _PatientDetailRow({Key? key, required this.patient}) : super(key: key);
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
+    final isFemale = patient.gender == '女';
     final address = patient.address;
-    return Row(
-      children: [
-        if (patient.medicalRecordNumber != null) ...[
-          _InfoChip(
-            icon: Icons.badge,
-            value: '${patient.medicalRecordNumber}',
-            color: tokens.primaryAccent,
-          ),
-          const SizedBox(width: 6),
-        ],
-        Flexible(
-          flex: 2,
-          child: _InfoChip(
-            icon: Icons.phone,
-            value: _getDisplayPhone(patient.phone),
-            color: tokens.success,
-            textColor: tokens.success,
-            flexibleValue: true,
+    return DataListRow(
+      onTap: onView,
+      cells: [
+        AvatarNameCell(
+          name: patient.name,
+          color: isFemale
+              ? MedicalSemanticColors.femaleGender
+              : MedicalSemanticColors.maleGender,
+        ),
+        CellText('${patient.gender} · ${patient.age}岁', muted: true),
+        CellText(patient.medicalRecordNumber?.toString() ?? '—', tabular: true),
+        CellText(displayPhone(patient.phone), tabular: true),
+        CellText(
+          DateFormat('yyyy-MM-dd').format(patient.firstVisitDate),
+          muted: true,
+          tabular: true,
+        ),
+        Tooltip(
+          message: DateFormat('yyyy-MM-dd HH:mm:ss').format(patient.updatedAt),
+          child: CellText(
+            DateFormat('yyyy-MM-dd HH:mm').format(patient.updatedAt),
+            muted: true,
+            tabular: true,
           ),
         ),
-        const SizedBox(width: 6),
-        Flexible(
-          flex: 2,
-          child: Tooltip(
-            message:
-                '初诊：${DateFormat('yyyy-MM-dd').format(patient.firstVisitDate)}',
-            child: _InfoChip(
-              icon: Icons.event,
-              value:
-                  '初诊：${DateFormat('yyyy-MM-dd').format(patient.firstVisitDate)}',
-              color: tokens.info,
-              flexibleValue: true,
-            ),
-          ),
+        CellText(
+          address == null || address.isEmpty ? '—' : address,
+          muted: true,
         ),
-        const SizedBox(width: 6),
-        Flexible(
-          flex: 3,
-          child: Tooltip(
-            message:
-                '更新：${DateFormat('yyyy-MM-dd HH:mm:ss').format(patient.updatedAt)}',
-            child: _InfoChip(
-              icon: Icons.update_rounded,
-              value:
-                  '更新：${DateFormat('yyyy-MM-dd HH:mm').format(patient.updatedAt)}',
-              color: tokens.textMuted,
-              flexibleValue: true,
-            ),
-          ),
-        ),
-        if (address != null && address.isNotEmpty) ...[
-          const SizedBox(width: 6),
-          Flexible(
-            flex: 3,
-            child: _InfoChip(
-              icon: Icons.location_on,
-              value: address,
-              color: tokens.warning,
-              textColor: tokens.warning,
-              flexibleValue: true,
-            ),
-          ),
-        ],
       ],
+      actions: DataListActions(
+        onView: onView,
+        onEdit: onEdit,
+        onDelete: onDelete,
+        canEdit: canEdit,
+        canDelete: canDelete,
+        onEditDenied: onEditPermissionDenied,
+        onDeleteDenied: onDeletePermissionDenied,
+      ),
     );
   }
 
-  String _getDisplayPhone(dynamic phone) {
+  /// 电话展示：多个号码时显示第一个并附加数量。
+  static String displayPhone(dynamic phone) {
     if (phone == null || phone.toString().isEmpty) {
       return '未设置';
     }
@@ -295,12 +112,10 @@ class _PatientDetailRow extends StatelessWidget {
         final matches = regex.allMatches(content);
         var parts = <String>[];
 
-        if (matches.isNotEmpty) {
-          for (final match in matches) {
-            final group = match.group(1);
-            if (group != null && group.isNotEmpty) {
-              parts.add(group);
-            }
+        for (final match in matches) {
+          final group = match.group(1);
+          if (group != null && group.isNotEmpty) {
+            parts.add(group);
           }
         }
 
@@ -325,67 +140,20 @@ class _PatientDetailRow extends StatelessWidget {
         return phoneStr;
       }
     } else if (phoneStr.contains(',')) {
-      final parts = phoneStr.split(',');
-      if (parts.isNotEmpty) {
-        final cleanParts =
-            parts.map((p) => p.trim()).where((p) => p.isNotEmpty).toList();
-        if (cleanParts.isEmpty) {
-          return '未设置';
-        }
-
-        if (cleanParts.length > 1) {
-          return '${cleanParts[0]} (+${cleanParts.length - 1})';
-        }
-        return cleanParts[0];
+      final cleanParts = phoneStr
+          .split(',')
+          .map((p) => p.trim())
+          .where((p) => p.isNotEmpty)
+          .toList();
+      if (cleanParts.isEmpty) {
+        return '未设置';
       }
+      if (cleanParts.length > 1) {
+        return '${cleanParts[0]} (+${cleanParts.length - 1})';
+      }
+      return cleanParts[0];
     }
 
     return phoneStr;
-  }
-}
-
-class _InfoChip extends StatelessWidget {
-  final IconData icon;
-  final String value;
-  final Color color;
-  final Color? textColor;
-  final bool flexibleValue;
-
-  const _InfoChip({
-    Key? key,
-    required this.icon,
-    required this.value,
-    required this.color,
-    this.textColor,
-    this.flexibleValue = false,
-  }) : super(key: key);
-
-  @override
-  Widget build(BuildContext context) {
-    final valueText = Text(
-      value,
-      style: TextStyle(
-        fontSize: 11,
-        fontWeight: FontWeight.w500,
-        color: textColor ?? color,
-      ),
-      overflow: TextOverflow.ellipsis,
-    );
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 11, color: color),
-          const SizedBox(width: 3),
-          if (flexibleValue) Flexible(child: valueText) else valueText,
-        ],
-      ),
-    );
   }
 }

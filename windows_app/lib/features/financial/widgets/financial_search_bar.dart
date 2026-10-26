@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
 import '../../../widgets/compact_dropdown_form_field.dart';
+import '../../../widgets/data_list/data_list.dart';
 import '../../../widgets/unified_search_field.dart';
 
 /// 财务管理搜索栏组件（搜索框 + 排序 + 日期范围 + 高级筛选）
@@ -23,6 +24,8 @@ class FinancialSearchBar extends StatelessWidget {
     required this.onDateRangeTap,
     required this.onDateRangeCleared,
     required this.onAdvancedFilterTap,
+    this.debtOnly = false,
+    this.onDebtOnlyChanged,
   });
 
   final String displayMode;
@@ -40,6 +43,10 @@ class FinancialSearchBar extends StatelessWidget {
   final VoidCallback onDateRangeTap;
   final VoidCallback onDateRangeCleared;
   final VoidCallback onAdvancedFilterTap;
+
+  /// 仅看欠费患者（仅按患者显示时可用）。
+  final bool debtOnly;
+  final ValueChanged<bool>? onDebtOnlyChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -75,6 +82,18 @@ class FinancialSearchBar extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 12),
+            if (displayMode == 'patient' && onDebtOnlyChanged != null) ...[
+              SegmentedFilter<bool>(
+                options: const [
+                  SegmentOption(false, '全部', key: ValueKey('debt-filter-all')),
+                  SegmentOption(true, '有欠费',
+                      key: ValueKey('debt-filter-debt')),
+                ],
+                value: debtOnly,
+                onChanged: onDebtOnlyChanged!,
+              ),
+              const SizedBox(width: 12),
+            ],
             // 排序切换
             CompactPopupMenuButton<String>(
               value: sortBy,

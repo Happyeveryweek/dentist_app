@@ -14,7 +14,6 @@ import '../models/user.dart';
 import '../providers/patient_provider.dart';
 import '../providers/user_provider.dart';
 import '../data_sources/appointment_data_source.dart';
-import '../features/appointments/services/appointment_sync_service.dart';
 import '../services/module_mysql_connection_service.dart';
 import '../services/data_sync/patient_sync_session.dart';
 import '../services/data_sync/sync_protocol.dart';
@@ -72,13 +71,6 @@ class AppointmentProvider extends ChangeNotifier with ReplicaProviderMixin {
   MySqlAppointmentDataSource? _mysqlDataSource;
 
   // 同步服务
-  AppointmentSyncService? _syncServiceInstance;
-  AppointmentSyncService get _syncService =>
-      _syncServiceInstance ??= AppointmentSyncService(
-        getSyncMysqlConnection: () =>
-            _mysqlConnectionService.getSyncConnection(),
-        getEffectiveDataSourceType: () => _effectiveDataSourceType,
-      );
   ModuleMysqlConnectionService? _mysqlConnectionServiceInstance;
   ModuleMysqlConnectionService get _mysqlConnectionService =>
       _mysqlConnectionServiceInstance ??= ModuleMysqlConnectionService(
@@ -549,13 +541,18 @@ class AppointmentProvider extends ChangeNotifier with ReplicaProviderMixin {
         if (patientProvider == null) {
           throw SyncProtocolException('not_ready', '预约患者信息尚未初始化');
         }
-        final ids = cached.map((appointment) => appointment.patientId)
-            .whereType<int>().toSet().toList();
+        final ids = cached
+            .map((appointment) => appointment.patientId)
+            .whereType<int>()
+            .toSet()
+            .toList();
         final patients = await patientProvider.getPatientsByIds(
           ids,
           enforceDoctorFilter: false,
         );
-        final patientsById = {for (final patient in patients) patient.id: patient};
+        final patientsById = {
+          for (final patient in patients) patient.id: patient
+        };
         for (final appointment in cached) {
           final id = appointment.patientId;
           if (id != null) {
@@ -621,13 +618,6 @@ class AppointmentProvider extends ChangeNotifier with ReplicaProviderMixin {
       if (id > 0) {
         await getAllAppointments(forceRefresh: true);
         notifyListeners();
-
-        // 如果当前使用的是SQLite数据源，需要同步到MySQL
-        if (_syncService.needsSync) {
-          final appointmentMap = appointment.toMap();
-          appointmentMap['id'] = id; // 确保包含ID
-          _syncService.syncAppointmentToMySQL(appointmentMap, id);
-        }
       }
       return id;
     } catch (e) {
@@ -661,12 +651,6 @@ class AppointmentProvider extends ChangeNotifier with ReplicaProviderMixin {
         await getAllAppointments(forceRefresh: true);
         notifyListeners();
 
-        // 如果当前使用的是SQLite数据源，需要同步到MySQL
-        if (_syncService.needsSync) {
-          final appointmentMap = appointment.toMap();
-          _syncService.syncAppointmentToMySQL(appointmentMap, appointmentId);
-        }
-
         return 1;
       }
       return 0;
@@ -692,11 +676,6 @@ class AppointmentProvider extends ChangeNotifier with ReplicaProviderMixin {
         await getAllAppointments(forceRefresh: true);
         notifyListeners();
         LogManager.i('AppointmentProvider', '预约删除成功');
-
-        // 如果当前使用的是SQLite数据源，需要同步删除到MySQL
-        if (_syncService.needsSync) {
-          _syncService.syncDeleteAppointmentToMySQL(appointmentId);
-        }
       } else {
         throw Exception('删除预约失败：未找到指定预约');
       }

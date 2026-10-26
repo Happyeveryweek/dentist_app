@@ -34,12 +34,7 @@ class LoginInitializationService {
         return false;
       }
 
-      AppLogger.info('✅ 数据库初始化完成 (${dbProvider.dbType})');
-
-      // 如果是自动切换到SQLite，显示提示
-      if (dbProvider.isAutoSwitchedToSQLite) {
-        AppLogger.info('⚠️ MySQL连接失败，已自动切换到SQLite');
-      }
+      AppLogger.info('✅ 数据源已就绪：${dbProvider.dataSourceLabel}');
 
       AppLogger.info('🔄 等待 UserProvider 初始化...');
 

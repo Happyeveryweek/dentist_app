@@ -23,7 +23,81 @@ void main() {
     );
     expect(paperInstructions, contains('空白行和被划掉作废的行也占一个行号'));
     expect(paperInstructions, isNot(contains('bbox')));
+    expect(paperInstructions, contains('系统新建患者时默认年龄为 0（表示未填写）'));
+    expect(paperInstructions, contains('关联已有患者时保留数据库原年龄'));
     expect(paperSchema().toString(), isNot(contains('bbox')));
+    expect(paperInstructions, contains('只许数字和字母'));
+    expect(paperInstructions, contains('不要按图片像素的上下左右'));
+    expect(paperInstructions, contains('字迹清楚、能分清象限时 tooth.uncertain=false'));
+    expect(
+      paperInstructions,
+      contains(
+        'topLeft=""、topRight=""、bottomLeft="21"、bottomRight="12567"、note="胶托排牙"',
+      ),
+    );
+    expect(paperInstructions, contains('绝不能把「补交」读成或改写成「补牙」'));
+    expect(paperInstructions, contains('不能抄邻行的 visitItem／tooth'));
+    expect(
+      paperInstructions,
+      contains(
+        'topLeft=""、topRight="1"、bottomLeft=""、bottomRight=""、note="隐形义齿"',
+      ),
+    );
+    expect(
+      paperInstructions,
+      contains(
+        'topLeft="7"、topRight=""、bottomLeft=""、bottomRight=""、note="纯钛钢冠"',
+      ),
+    );
+    expect(
+      paperInstructions,
+      contains('visitItem=null、tooth.note=""、chargeItem 照抄补交欠费原文'),
+    );
+  });
+
+  test('入库剥掉象限里的逗号和空格，不改数字顺序；note 原样保留', () {
+    expect(compactToothQuadrant('2,5,6,7'), '2567');
+    expect(compactToothQuadrant('1 2 5 6 7'), '12567');
+    expect(compactToothQuadrant('1，2、5'), '125');
+    expect(compactToothQuadrant('ED'), 'ED');
+    expect(compactToothQuadrant(null), '');
+
+    final fromJson = toothCrossFromJson({
+      'topLeft': '1',
+      'topRight': '1,2,5,6,7',
+      'bottomLeft': '2 1',
+      'bottomRight': '',
+      'note': '胶托排牙',
+    });
+    expect(fromJson.topLeft, '1');
+    expect(fromJson.topRight, '12567');
+    expect(fromJson.bottomLeft, '21');
+    expect(fromJson.bottomRight, '');
+    expect(fromJson.note, '胶托排牙');
+
+    final doc = parseRecognition({
+      'rows': [
+        {
+          'imageId': 'img-1',
+          'rowIndex': 2,
+          'tooth': {
+            'topLeft': '2',
+            'topRight': '1',
+            'bottomLeft': '1',
+            'bottomRight': '2,5,6,7',
+            'note': '隐形义齿',
+            'uncertain': true,
+          },
+        },
+      ],
+    });
+    final tooth = doc.rows.single.tooth!;
+    expect(tooth.topLeft, '2');
+    expect(tooth.topRight, '1');
+    expect(tooth.bottomLeft, '1');
+    expect(tooth.bottomRight, '2567');
+    expect(tooth.note, '隐形义齿');
+    expect(tooth.uncertain, isTrue);
   });
 
   test('旧会话里的 bbox 等字段被忽略，年龄“7岁”规整成 7', () {

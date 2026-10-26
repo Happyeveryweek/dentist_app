@@ -77,7 +77,7 @@ class SqlitePurchaseDataSource implements PurchaseDataSource {
   Future<List<PurchaseRecord>> getAllPurchases({String? doctorFilter}) async {
     final parts = _buildPurchaseQueryParts(doctorFilter: doctorFilter);
     final result = await _database.rawQuery(
-      'SELECT * FROM purchase_records${parts.whereClause} ORDER BY updated_at DESC',
+      'SELECT purchase_records.*, (SELECT COUNT(*) FROM purchase_items WHERE purchase_record_id = purchase_records.id) AS item_count FROM purchase_records${parts.whereClause} ORDER BY updated_at DESC',
       parts.whereArgs,
     );
     return result.map((e) => PurchaseRecord.fromMap(e)).toList();
@@ -85,8 +85,9 @@ class SqlitePurchaseDataSource implements PurchaseDataSource {
 
   @override
   Future<PurchaseRecord?> getPurchaseById(int id) async {
-    final result = await _database
-        .rawQuery('SELECT * FROM purchase_records WHERE id = ?', [id]);
+    final result = await _database.rawQuery(
+        'SELECT purchase_records.*, (SELECT COUNT(*) FROM purchase_items WHERE purchase_record_id = purchase_records.id) AS item_count FROM purchase_records WHERE id = ?',
+        [id]);
     if (result.isEmpty) return null;
     return PurchaseRecord.fromMap(result.first);
   }
@@ -134,7 +135,7 @@ class SqlitePurchaseDataSource implements PurchaseDataSource {
       includeSearchFields: true,
     );
     final result = await _database.rawQuery(
-      'SELECT * FROM purchase_records${parts.whereClause} ORDER BY updated_at DESC',
+      'SELECT purchase_records.*, (SELECT COUNT(*) FROM purchase_items WHERE purchase_record_id = purchase_records.id) AS item_count FROM purchase_records${parts.whereClause} ORDER BY updated_at DESC',
       parts.whereArgs,
     );
     return result.map((e) => PurchaseRecord.fromMap(e)).toList();
@@ -161,7 +162,7 @@ class SqlitePurchaseDataSource implements PurchaseDataSource {
       endDate: endDate,
     );
     final result = await _database.rawQuery(
-      'SELECT * FROM purchase_records${parts.whereClause} ORDER BY updated_at DESC',
+      'SELECT purchase_records.*, (SELECT COUNT(*) FROM purchase_items WHERE purchase_record_id = purchase_records.id) AS item_count FROM purchase_records${parts.whereClause} ORDER BY updated_at DESC',
       parts.whereArgs,
     );
     return result.map((e) => PurchaseRecord.fromMap(e)).toList();
@@ -202,7 +203,7 @@ class SqlitePurchaseDataSource implements PurchaseDataSource {
       includeSearchFields: true,
     );
     final result = await _database.rawQuery(
-      'SELECT * FROM purchase_records${parts.whereClause} ORDER BY $sortBy $sortOrder LIMIT ? OFFSET ?',
+      'SELECT purchase_records.*, (SELECT COUNT(*) FROM purchase_items WHERE purchase_record_id = purchase_records.id) AS item_count FROM purchase_records${parts.whereClause} ORDER BY $sortBy $sortOrder LIMIT ? OFFSET ?',
       [...parts.whereArgs, pageSize, offset],
     );
     return result.map((e) => PurchaseRecord.fromMap(e)).toList();

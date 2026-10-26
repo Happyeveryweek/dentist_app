@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
-
-import 'patient_detail_common_widgets.dart';
+import '../../../widgets/themed_dialog_shell.dart';
 
 class PatientClinicalInfoCard extends StatelessWidget {
   final Widget dentalCondition;
@@ -23,53 +22,67 @@ class PatientClinicalInfoCard extends StatelessWidget {
     final hasTreatmentItems = items != null && items.isNotEmpty;
     final tokens = context.tokens;
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 20),
-      decoration: BoxDecoration(
-        color: tokens.cardBackground,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: tokens.border,
-          width: 1,
+    final chips = hasTreatmentItems
+        ? items
+            .split(RegExp(r'[,，;；、\s]+'))
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty)
+            .toList()
+        : <String>[];
+
+    return Column(
+      children: [
+        ThemedDialogSection(
+          icon: Icons.medical_services_outlined,
+          title: '诊疗信息 · 牙齿状况',
+          hint: '十字牙位只读',
+          child: dentalCondition,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: tokens.shadow.withValues(alpha: 0.1),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          children: [
-            dentalCondition,
-            if (showDivider)
-              Container(
-                margin: const EdgeInsets.symmetric(vertical: 16),
-                height: 1,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      Colors.transparent,
-                      tokens.error.withValues(alpha: 0.3),
-                      Colors.transparent,
+        if (hasTreatmentItems || showEmptyState) ...[
+          const SizedBox(height: 12),
+          ThemedDialogSection(
+            icon: Icons.healing_outlined,
+            iconColor: tokens.error,
+            title: '治疗项目',
+            child: showEmptyState && !hasTreatmentItems
+                ? const PatientClinicalInfoEmptyState()
+                : Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final chip in (chips.isEmpty && hasTreatmentItems
+                          ? [items]
+                          : chips))
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: tokens.error.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: tokens.error.withValues(alpha: 0.18),
+                            ),
+                          ),
+                          child: Text(
+                            chip,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: Color.lerp(
+                                tokens.error,
+                                const Color(0xFFC4475C),
+                                0.2,
+                              ),
+                            ),
+                          ),
+                        ),
                     ],
                   ),
-                ),
-              ),
-            if (hasTreatmentItems)
-              PatientDetailItem(
-                label: '治疗项目',
-                value: items,
-                icon: Icons.medical_services,
-                color: tokens.error,
-              ),
-            if (showEmptyState) const PatientClinicalInfoEmptyState(),
-          ],
-        ),
-      ),
+          ),
+        ],
+      ],
     );
   }
 }
@@ -81,28 +94,26 @@ class PatientClinicalInfoEmptyState extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     return Container(
-      padding: const EdgeInsets.all(32.0),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
       decoration: BoxDecoration(
-        color: tokens.errorContainer,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: tokens.error.withValues(alpha: 0.1),
-          width: 1,
-        ),
+        color: tokens.mutedBackground,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: tokens.border, style: BorderStyle.solid),
       ),
       child: Column(
         children: [
           Icon(
             Icons.medical_information_outlined,
-            size: 48,
-            color: tokens.error.withValues(alpha: 0.5),
+            size: 36,
+            color: tokens.textMuted.withValues(alpha: 0.7),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 10),
           Text(
             '暂无诊疗信息',
             style: TextStyle(
-              color: tokens.error.withValues(alpha: 0.7),
-              fontSize: 16,
+              color: tokens.textMuted,
+              fontSize: 14,
               fontWeight: FontWeight.w500,
             ),
           ),

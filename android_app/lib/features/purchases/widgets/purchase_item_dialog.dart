@@ -143,7 +143,7 @@ class _PurchaseItemDialogState extends State<PurchaseItemDialog> {
     if (result != null) {
       setState(() {
         _materialNameController.text = result.materialName;
-        _unitController.text = result.unit;
+        _unitController.text = result.unit ?? '个';
         _unitPriceController.text = PurchaseAmountFormatter.formatInput(
           result.defaultPrice,
         );
@@ -984,7 +984,7 @@ class _MaterialSearchDialogState extends State<_MaterialSearchDialog> {
                                         Row(
                                           children: [
                                             Text(
-                                              '单位: ${material.unit}',
+                                              '单位: ${material.unit ?? '未设置'}',
                                               style: TextStyle(
                                                 color: Colors.grey[600],
                                                 fontSize: 12,

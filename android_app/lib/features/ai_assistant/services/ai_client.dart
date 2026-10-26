@@ -66,7 +66,7 @@ class AiClient {
     );
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw AiCallException(
-        _friendly(response.body) ??
+        _friendly(response.body, statusCode: response.statusCode) ??
             'AI 服务请求失败（HTTP ${response.statusCode}）：'
                 '${_snippet(response.body, key)}。没有写入数据。',
       );
@@ -136,10 +136,13 @@ class AiClient {
         return;
       }
       if (chunk is! Map) return;
-      final failure = miniMaxError(chunk);
+      final failure = miniMaxError(chunk) ?? openAiStyleError(chunk);
       if (failure != null) throw AiCallException(failure);
       if (chunk['error'] != null) {
-        throw AiCallException('AI 服务返回错误：${jsonEncode(chunk['error'])}');
+        throw AiCallException(
+          openAiStyleError(chunk) ??
+              'AI 服务返回错误：${jsonEncode(chunk['error'])}',
+        );
       }
       final choices = chunk['choices'];
       if (choices is! List || choices.isEmpty || choices.first is! Map) return;
@@ -162,8 +165,9 @@ class AiClient {
       final response = await injected(uri, headers, jsonEncode(payload));
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw AiCallException(
-          'AI 服务请求失败（HTTP ${response.statusCode}）：'
-          '${_snippet(response.body, key)}。没有写入数据。',
+          _friendly(response.body, statusCode: response.statusCode) ??
+              'AI 服务请求失败（HTTP ${response.statusCode}）：'
+                  '${_snippet(response.body, key)}。没有写入数据。',
         );
       }
       if (response.body.contains('data:')) {
@@ -187,43 +191,95 @@ class AiClient {
         );
       }
     } else {
-      final client =
-          HttpClient()..connectionTimeout = const Duration(seconds: 20);
-      try {
-        final request = await client.postUrl(uri).timeout(timeout);
-        headers.forEach(request.headers.set);
-        request.add(utf8.encode(jsonEncode(payload)));
-        final response = await request.close().timeout(timeout);
-        if (response.statusCode < 200 || response.statusCode >= 300) {
-          final text = await response
+      Object? lastError;
+      var done = false;
+      for (var attempt = 0; attempt < 2 && !done; attempt++) {
+        final client = HttpClient()
+          ..connectionTimeout = const Duration(seconds: 20)
+          ..idleTimeout = const Duration(seconds: 30);
+        try {
+          final request = await client.postUrl(uri).timeout(timeout);
+          request.followRedirects = false;
+          request.persistentConnection = false;
+          headers.forEach((name, value) {
+            if (name.toLowerCase() == 'content-length') return;
+            request.headers.set(name, value);
+          });
+          final bytes = utf8.encode(jsonEncode(payload));
+          request.contentLength = bytes.length;
+          request.add(bytes);
+          final response = await request.close().timeout(timeout);
+          if (response.statusCode < 200 || response.statusCode >= 300) {
+            final text = await response
+                .transform(utf8.decoder)
+                .join()
+                .timeout(timeout);
+            throw AiCallException(
+              _friendly(text, statusCode: response.statusCode) ??
+                  'AI 服务请求失败（HTTP ${response.statusCode}）：'
+                      '${_snippet(text, key)}。没有写入数据。',
+            );
+          }
+          await for (final line in response
               .transform(utf8.decoder)
-              .join()
-              .timeout(timeout);
+              .transform(const LineSplitter())
+              .timeout(timeout)) {
+            handleLine(line);
+          }
+          done = true;
+        } on TimeoutException {
           throw AiCallException(
-            'AI 服务请求失败（HTTP ${response.statusCode}）：'
-            '${_snippet(text, key)}。没有写入数据。',
+            _timeoutMessage(
+              uri: uri,
+              elapsed: DateTime.now().difference(started),
+              limit: timeout,
+              partial:
+                  reasoning.isNotEmpty || content.isNotEmpty
+                      ? 'reasoning=${reasoning.length}B content=${content.length}B'
+                      : '',
+              apiKey: key,
+            ),
           );
+        } on AiCallException {
+          rethrow;
+        } on HandshakeException catch (error) {
+          lastError = error;
+          if (attempt == 0 && _isTransientDisconnect(error)) {
+            debugPrint('[AI] stream TLS abort, retry once: ${error.message}');
+            continue;
+          }
+          throw AiCallException(_networkFailureMessage(error, uri));
+        } on SocketException catch (error) {
+          lastError = error;
+          if (attempt == 0 && _isTransientDisconnect(error)) {
+            debugPrint('[AI] stream socket abort, retry once: ${error.message}');
+            continue;
+          }
+          throw AiCallException(_networkFailureMessage(error, uri));
+        } on HttpException catch (error) {
+          lastError = error;
+          if (attempt == 0 && _isTransientDisconnect(error)) {
+            debugPrint('[AI] stream http abort, retry once: ${error.message}');
+            continue;
+          }
+          throw AiCallException(_networkFailureMessage(error, uri));
+        } on IOException catch (error) {
+          lastError = error;
+          if (attempt == 0 && _isTransientDisconnect(error)) {
+            debugPrint('[AI] stream io abort, retry once: $error');
+            continue;
+          }
+          throw AiCallException(_networkFailureMessage(error, uri));
+        } on ArgumentError catch (error) {
+          throw AiCallException('AI 服务地址无效（$uri）：${error.message}');
+        } finally {
+          client.close(force: true);
         }
-        await for (final line in response
-            .transform(utf8.decoder)
-            .transform(const LineSplitter())
-            .timeout(timeout)) {
-          handleLine(line);
-        }
-      } on TimeoutException {
-        throw AiCallException('等待 AI 服务响应超时，请重试；已有操作请以同步回执为准。');
-      } on HandshakeException catch (error) {
-        throw AiCallException('与 AI 服务的 TLS 握手失败：${error.message}。没有写入数据。');
-      } on SocketException catch (error) {
-        throw AiCallException('连接 AI 服务失败：${error.message}。没有写入数据。');
-      } on HttpException catch (error) {
-        throw AiCallException('AI 服务连接中断：${error.message}。没有写入数据。');
-      } on IOException catch (error) {
-        throw AiCallException('AI 服务网络错误：$error。没有写入数据。');
-      } on ArgumentError catch (error) {
-        throw AiCallException('AI 服务地址无效（$uri）：${error.message}');
-      } finally {
-        client.close();
+      }
+      if (!done) {
+        throw AiCallException(
+          _networkFailureMessage(lastError ?? 'connection abort', uri),
+        );
       }
     }
     debugPrint(
@@ -236,9 +292,11 @@ class AiClient {
     };
   }
 
-  static String? _friendly(String body) {
+  static String? _friendly(String body, {int? statusCode}) {
     try {
-      return miniMaxError(jsonDecode(body));
+      final decoded = jsonDecode(body);
+      return miniMaxError(decoded) ??
+          openAiStyleError(decoded, httpStatus: statusCode);
     } on FormatException {
       return null;
     }
@@ -250,6 +308,72 @@ class AiClient {
     return text.isEmpty ? '（空响应）' : text;
   }
 
+  static String _timeoutMessage({
+    required Uri uri,
+    required Duration elapsed,
+    required Duration limit,
+    int? statusCode,
+    String partial = '',
+    String apiKey = '',
+  }) {
+    final secs = elapsed.inSeconds;
+    final limitSecs = limit.inSeconds;
+    final host = uri.host;
+    final bits = <String>[
+      '等待 AI 服务响应超时（已等 ${secs}s，上限 ${limitSecs}s，$host）',
+      if (statusCode != null) '已收到 HTTP $statusCode',
+    ];
+    final trimmed = partial.trim();
+    if (trimmed.isNotEmpty) {
+      final friendly = _friendly(trimmed, statusCode: statusCode);
+      if (friendly != null) {
+        return '等待 AI 服务响应超时（已等 ${secs}s，上限 ${limitSecs}s，$host）。$friendly';
+      }
+      bits.add('已收到片段：${_snippet(trimmed, apiKey)}');
+    } else {
+      bits.add('服务未返回正文；可能是思考/视觉过慢，或网络中断。请重试');
+    }
+    bits.add('没有写入数据');
+    return '${bits.join('。')}。';
+  }
+
+  static bool _isTransientDisconnect(Object error) {
+    final text = error.toString().toLowerCase();
+    return text.contains('connection abort') ||
+        text.contains('connection reset') ||
+        text.contains('broken pipe') ||
+        text.contains('connection closed') ||
+        text.contains('software caused') ||
+        text.contains('connection prematurely closed');
+  }
+
+  static String _networkFailureMessage(Object error, Uri uri) {
+    final host = uri.host;
+    final detail = error is HttpException
+        ? error.message
+        : error is SocketException
+            ? (error.message.isNotEmpty ? error.message : error.osError?.message ?? error.toString())
+            : error.toString();
+    final lower = detail.toLowerCase();
+    if (_isTransientDisconnect(error) ||
+        lower.contains('connection abort') ||
+        lower.contains('software caused')) {
+      return '连不上 AI 服务（$host）：连接被中断（$detail）。'
+          '常见原因：方舟网关拒绝了请求体、网络抖动或大图上传中断。'
+          '已自动重试仍失败时请检查 Key / 模型 ID，或稍后再试。没有写入数据。';
+    }
+    if (error is HandshakeException) {
+      return '与 AI 服务的 TLS 握手失败（$host）：$detail。没有写入数据。';
+    }
+    if (error is SocketException) {
+      return '连接 AI 服务失败（$host）：$detail。没有写入数据。';
+    }
+    if (error is HttpException) {
+      return 'AI 服务连接中断（$host）：$detail。没有写入数据。';
+    }
+    return 'AI 服务网络错误（$host）：$error。没有写入数据。';
+  }
+
   Future<AiHttpResponse> _defaultPost(
     Uri uri,
     Map<String, String> headers,
@@ -257,32 +381,85 @@ class AiClient {
     Duration? limit,
   ]) async {
     final timeout = limit ?? this.timeout;
-    final client =
-        HttpClient()..connectionTimeout = const Duration(seconds: 20);
-    try {
-      final request = await client.postUrl(uri).timeout(timeout);
-      headers.forEach(request.headers.set);
-      request.add(utf8.encode(body));
-      final response = await request.close().timeout(timeout);
-      final text = await response
-          .transform(utf8.decoder)
-          .join()
-          .timeout(timeout);
-      return AiHttpResponse(response.statusCode, text);
-    } on TimeoutException {
-      throw AiCallException('等待 AI 服务响应超时，请重试；已有操作请以同步回执为准。');
-    } on HandshakeException catch (error) {
-      throw AiCallException('与 AI 服务的 TLS 握手失败：${error.message}。没有写入数据。');
-    } on SocketException catch (error) {
-      throw AiCallException('连接 AI 服务失败：${error.message}。没有写入数据。');
-    } on HttpException catch (error) {
-      throw AiCallException('AI 服务连接中断：${error.message}。没有写入数据。');
-    } on IOException catch (error) {
-      throw AiCallException('AI 服务网络错误：$error。没有写入数据。');
-    } on ArgumentError catch (error) {
-      throw AiCallException('AI 服务地址无效（$uri）：${error.message}');
-    } finally {
-      client.close();
+    Object? lastError;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 20)
+        ..idleTimeout = const Duration(seconds: 30);
+      // 方舟等网关对 keep-alive / chunked 偶发 RST；每次新建短连接并带 Content-Length。
+      client.autoUncompress = true;
+      final started = DateTime.now();
+      var partial = '';
+      int? statusCode;
+      try {
+        final request = await client.postUrl(uri).timeout(timeout);
+        request.followRedirects = false;
+        request.persistentConnection = false;
+        headers.forEach((name, value) {
+          if (name.toLowerCase() == 'content-length') return;
+          request.headers.set(name, value);
+        });
+        final bytes = utf8.encode(body);
+        request.contentLength = bytes.length;
+        request.add(bytes);
+        final response = await request.close().timeout(timeout);
+        statusCode = response.statusCode;
+        final buffer = StringBuffer();
+        await for (final chunk
+            in response.transform(utf8.decoder).timeout(timeout)) {
+          buffer.write(chunk);
+          partial = buffer.toString();
+        }
+        return AiHttpResponse(response.statusCode, buffer.toString());
+      } on TimeoutException {
+        throw AiCallException(
+          _timeoutMessage(
+            uri: uri,
+            elapsed: DateTime.now().difference(started),
+            limit: timeout,
+            statusCode: statusCode,
+            partial: partial,
+            apiKey:
+                headers['Authorization']?.replaceFirst('Bearer ', '') ?? '',
+          ),
+        );
+      } on HandshakeException catch (error) {
+        lastError = error;
+        if (attempt == 0 && _isTransientDisconnect(error)) {
+          debugPrint('[AI] TLS/handshake abort, retry once: ${error.message}');
+          continue;
+        }
+        throw AiCallException(_networkFailureMessage(error, uri));
+      } on SocketException catch (error) {
+        lastError = error;
+        if (attempt == 0 && _isTransientDisconnect(error)) {
+          debugPrint('[AI] socket abort, retry once: ${error.message}');
+          continue;
+        }
+        throw AiCallException(_networkFailureMessage(error, uri));
+      } on HttpException catch (error) {
+        lastError = error;
+        if (attempt == 0 && _isTransientDisconnect(error)) {
+          debugPrint('[AI] http abort, retry once: ${error.message}');
+          continue;
+        }
+        throw AiCallException(_networkFailureMessage(error, uri));
+      } on IOException catch (error) {
+        lastError = error;
+        if (attempt == 0 && _isTransientDisconnect(error)) {
+          debugPrint('[AI] io abort, retry once: $error');
+          continue;
+        }
+        throw AiCallException(_networkFailureMessage(error, uri));
+      } on ArgumentError catch (error) {
+        throw AiCallException('AI 服务地址无效（$uri）：${error.message}');
+      } finally {
+        client.close(force: true);
+      }
     }
+    throw AiCallException(
+      _networkFailureMessage(lastError ?? 'connection abort', uri),
+    );
   }
+
 }

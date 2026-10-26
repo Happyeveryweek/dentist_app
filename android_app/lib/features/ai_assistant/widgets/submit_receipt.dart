@@ -44,6 +44,109 @@ String? _text(Object? v) {
   return s.isEmpty ? null : s;
 }
 
+/// 历史回执保留在会话中；结果摘要对每个条目只采用最后一次结果。
+List<String> latestResultLines(List<String> lines) {
+  final latest = <String, int>{};
+  for (final (index, line) in lines.indexed) {
+    for (final label in parseResultLine(line).labels) {
+      latest[label] = index;
+    }
+  }
+  return [
+    for (final (index, line) in lines.indexed)
+      if (parseResultLine(line).labels.isEmpty)
+        line
+      else if (parseResultLine(
+        line,
+      ).labels.any((label) => latest[label] == index))
+        '${parseResultLine(line).labels.where((label) => latest[label] == index).join('、')}：${parseResultLine(line).state}。${parseResultLine(line).detail}',
+  ];
+}
+
+class ReceiptSummary {
+  ReceiptSummary(this.draft, List<String> results)
+    : lines = latestResultLines(results) {
+    for (final line in lines) {
+      final result = parseResultLine(line);
+      for (final label in result.labels) {
+        states[label] = result.state;
+        details[label] = result.detail;
+      }
+    }
+  }
+  final EntryDraft? draft;
+  final List<String> lines;
+  final states = <String, String>{};
+  final details = <String, String>{};
+  bool saved(DraftItem item) =>
+      recordWrittenStates.contains(states[item.label]);
+  int count(String kind) =>
+      draft?.items.where((item) => item.kind == kind && saved(item)).length ??
+      0;
+  int get purchases => count('purchaseSheet');
+  int get associatedPatients =>
+      draft?.items
+          .where(
+            (item) => item.kind == 'patient' && states[item.label] == '已关联',
+          )
+          .length ??
+      0;
+  int get purchaseItems => count('purchase');
+  int get local => states.values.where((state) => state == '本地已保存／待同步').length;
+  int get uncertain => states.values.where((state) => state == '结果待核实').length;
+  int get failed =>
+      states.values
+          .where(
+            (state) =>
+                ['写入失败', '没有写入权限', '版本已变化，请重新核对', '需要重新选择患者'].contains(state),
+          )
+          .length;
+  int get skipped =>
+      draft?.items
+          .where(
+            (item) => item.skipped && !isSubmittedItem(item) && !saved(item),
+          )
+          .length ??
+      0;
+  int get unexecuted =>
+      draft?.items
+          .where(
+            (item) =>
+                !item.skipped &&
+                !saved(item) &&
+                ![
+                  '结果待核实',
+                  '写入失败',
+                  '没有写入权限',
+                  '版本已变化，请重新核对',
+                  '需要重新选择患者',
+                ].contains(states[item.label]),
+          )
+          .length ??
+      0;
+  int patientAction(String prefix) =>
+      draft?.items
+          .where(
+            (item) =>
+                item.kind == 'patient' &&
+                saved(item) &&
+                (details[item.label]?.startsWith(prefix) ?? false),
+          )
+          .length ??
+      0;
+  bool get allSaved => uncertain == 0 && failed == 0 && unexecuted == 0;
+  String get title =>
+      uncertain > 0
+          ? '有录入结果待核实'
+          : !allSaved
+          ? '本次录入尚未全部完成'
+          : local > 0
+          ? '本次已保存，待同步'
+          : '本次录入已完成';
+  String get description =>
+      '失败 $failed 项，未执行 $unexecuted 项，跳过 $skipped 项，待核实 $uncertain 项；待同步 $local 项。已关联患者计为关联，不计为新增。';
+}
+
 /// 按草稿所属患者分组，不依赖回执顺序或患者姓名（同名患者也要分开）。
 List<List<String>> patientReceiptGroups(
   List<String> lines,

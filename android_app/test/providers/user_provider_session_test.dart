@@ -23,4 +23,25 @@ void main() {
     expect(provider.sessionRevision, previousRevision + 1);
     expect(notifications, greaterThan(0));
   });
+
+  test('认证服务缺失时不提前清空已有当前用户', () async {
+    final provider = UserProvider(
+      currentUser: User(
+        id: 2,
+        username: 'doctor-b',
+        password: 'password',
+        role: 'doctor',
+        doctor: '医生乙',
+      ),
+    );
+    final previousRevision = provider.sessionRevision;
+
+    // 未绑定认证服务时 authenticateUser 应直接返回 null，且保持现有会话，
+    // 避免弱网登录竞态把首页打回登录页。
+    final result = await provider.authenticateUser('doctor-b', 'password');
+
+    expect(result, isNull);
+    expect(provider.currentUser?.username, 'doctor-b');
+    expect(provider.sessionRevision, previousRevision);
+  });
 }

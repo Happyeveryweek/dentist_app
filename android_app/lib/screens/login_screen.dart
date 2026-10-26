@@ -25,6 +25,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   bool _obscurePassword = true;
   bool _isInitializing = true;
+  bool _isLoggingIn = false;
   bool _rememberPassword = false;
   bool _isRestoringCredentials = false;
 
@@ -118,6 +119,7 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!mounted) return const SizedBox.shrink();
 
     return Scaffold(
+      backgroundColor: const Color(0xFFF8F9FA),
       resizeToAvoidBottomInset: true, // 允许键盘弹出时调整布局
       body: LayoutBuilder(
         builder: (context, constraints) {
@@ -188,6 +190,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 obscurePassword: _obscurePassword,
                                 rememberPassword: _rememberPassword,
                                 isInitializing: _isInitializing,
+                                isLoggingIn: _isLoggingIn,
                                 isSmallScreen: isSmallScreen,
                                 onObscurePasswordChanged: (value) {
                                   setState(() {
@@ -224,10 +227,17 @@ class _LoginScreenState extends State<LoginScreen> {
       MessageToastHelper.showWarning(context, '系统正在初始化，请稍候...');
       return;
     }
+    if (_isLoggingIn) {
+      MessageToastHelper.showWarning(context, '正在登录，请稍候...');
+      return;
+    }
 
     final username = _usernameController.text.trim();
     final password = _passwordController.text.trim();
 
+    setState(() {
+      _isLoggingIn = true;
+    });
     try {
       await LoginHandler.handleLogin(
         context,
@@ -243,6 +253,12 @@ class _LoginScreenState extends State<LoginScreen> {
           onRetryMySQL: _retryMySQLConnection,
           onSwitchToSQLite: _switchToSQLite,
         );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoggingIn = false;
+        });
       }
     }
   }

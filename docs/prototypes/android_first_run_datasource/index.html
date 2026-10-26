@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="purplePinkGray">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Android 首次数据源配置 · 设计稿</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <svg class="svg-library" aria-hidden="true">
+    <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.1.1l2.8-2.8a5 5 0 0 0-7.1-7.1L11.5 4.5"/><path d="M14 11a5 5 0 0 0-7.1-.1L4.1 13.7a5 5 0 0 0 7.1 7.1L12.5 19.5"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.4 8.4-8 9-4.6-.6-8-4-8-9V6z"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 4.3 2.6 18a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 4.3a2 2 0 0 0-3.4 0z"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-tooth" viewBox="0 0 24 24"><path d="M8 4c-1.5 0-2.5 1.2-2.5 2.7 0 1.4.4 2.6.8 3.9.5 1.5.9 3 .9 4.7 0 1.2.6 2.2 1.5 2.2s1.2-.7 1.2-1.8V14c0-.8.4-1.5 1.1-1.5s1.1.7 1.1 1.5v1.7c0 1.1.4 1.8 1.2 1.8s1.5-1 1.5-2.2c0-1.7.4-3.2.9-4.7.4-1.3.8-2.5.8-3.9C17.5 5.2 16.5 4 15 4c-1.1 0-1.8.5-3 .5S9.1 4 8 4z"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></symbol>
+    <symbol id="i-network" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="5" rx="1"/><rect x="2" y="17" width="6" height="5" rx="1"/><rect x="16" y="17" width="6" height="5" rx="1"/><path d="M12 7v4"/><path d="M5 17v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></symbol>
+  </svg>
+
+  <div class="proto-bar">
+    <strong>Android 首次数据源 · HTML 设计稿</strong>
+    <div class="theme-switch" role="group" aria-label="主题">
+      <span>主题</span>
+      <button type="button" class="chip active" data-theme="purplePinkGray">紫粉灰</button>
+      <button type="button" class="chip" data-theme="medicalBlue">医疗蓝</button>
+    </div>
+    <div class="scene-switch" role="group" aria-label="场景">
+      <span>场景</span>
+      <button type="button" class="chip active" data-scene="welcome">1 选择路径</button>
+      <button type="button" class="chip" data-scene="sqlite">2 本机 SQLite</button>
+      <button type="button" class="chip" data-scene="mysql">3 MySQL 主库</button>
+      <button type="button" class="chip" data-scene="ready">4 完成</button>
+      <button type="button" class="chip" data-scene="diagnostic">诊断（独立）</button>
+    </div>
+    <span class="hint">本地演示 · 不写配置 · 不连真实数据库</span>
+  </div>
+
+  <div class="workspace">
+    <aside class="notes-panel">
+      <div class="kicker">WHY THIS FLOW</div>
+      <h2>新手机缺配置时</h2>
+      <p>现状会把「尚未确认全局数据源」当成诊断，直接打开设置向的 <code>SyncConfigurationPage</code>，默认还偏向 MySQL，独立库又不能创建。本稿把它拆成真正的首次安装向导。</p>
+      <ol>
+        <li>无 <code>sync_profile_v2.json</code> → 本向导（非诊断）</li>
+        <li>推荐应用私有 SQLite，一键创建</li>
+        <li>可选连诊所 Windows 上的 MySQL（填局域网 IP）</li>
+        <li>登录后的变更仍走现有设置页</li>
+      </ol>
+      <div class="diff-box">
+        <strong>相对 Windows 本稿</strong>
+        手机单列 + 底部主按钮；独立库强调「应用私有目录创建」；MySQL 明确提示勿用 localhost。
+      </div>
+    </aside>
+
+    <div class="phone-stage">
+      <div class="phone" aria-label="Android 手机预览">
+        <div class="phone-inner">
+          <div class="status-bar"><span>09:41</span><span>5G · 100%</span></div>
+
+          <div id="wizard" class="app">
+            <div class="app-top">
+              <div class="brand-row">
+                <div class="brand-mark"><svg class="icon"><use href="#i-tooth"/></svg></div>
+                <div>
+                  <h1>欢迎使用牙科管理系统</h1>
+                  <p>首次启动需确认数据存放方式</p>
+                </div>
+              </div>
+              <div class="step-dots" aria-hidden="true">
+                <span class="dot on" data-dot="1"></span>
+                <span class="dot" data-dot="2"></span>
+                <span class="dot" data-dot="3"></span>
+              </div>
+              <div class="step-caption" id="step-caption">步骤 1 / 3 · 选择数据路径</div>
+            </div>
+
+            <div class="app-scroll">
+              <!-- welcome -->
+              <div id="scene-welcome" class="scene">
+                <p class="eyebrow">FIRST RUN</p>
+                <h2>选择数据存放方式</h2>
+                <p class="lead">单台手机或平板可直接使用本机独立库，无需 MySQL。多机共用诊所主库时再连接。</p>
+                <div class="panel">
+                  <fieldset style="border:0;margin:0;padding:0">
+                    <legend class="sr-only">数据路径</legend>
+                    <label class="path-card selected" id="card-sqlite" style="margin-bottom:10px">
+                      <input type="radio" name="path" value="sqlite" checked>
+                      <span class="radio-mark" aria-hidden="true"></span>
+                      <span class="tile"><svg class="icon"><use href="#i-phone"/></svg></span>
+                      <div class="badge-row"><span class="recommend">推荐 · 单机</span></div>
+                      <strong>本机独立 SQLite</strong>
+                      <p>在应用私有目录创建独立库，一键开始。适合单台设备、不想维护服务器。</p>
+                    </label>
+                    <label class="path-card" id="card-mysql">
+                      <input type="radio" name="path" value="mysql">
+                      <span class="radio-mark" aria-hidden="true"></span>
+                      <span class="tile"><svg class="icon"><use href="#i-network"/></svg></span>
+                      <div class="badge-row"><span class="badge neutral">多机 / 联网</span></div>
+                      <strong>连接 MySQL 主库</strong>
+                      <p>连到诊所 Windows 电脑上的主库，并生成本机离线副本。需同一局域网。</p>
+                    </label>
+                  </fieldset>
+                </div>
+              </div>
+
+              <!-- sqlite -->
+              <div id="scene-sqlite" class="scene" hidden>
+                <p class="eyebrow">STANDALONE SQLITE</p>
+                <h2>本机独立数据文件</h2>
+                <p class="lead">将在应用私有目录创建独立库并初始化表结构。卸载应用前请自行备份。</p>
+                <div class="card form-card">
+                  <div class="card-heading">
+                    <div>
+                      <h3>默认存放位置</h3>
+                      <p>此文件独立使用，不参与 MySQL 同步。</p>
+                    </div>
+                    <span class="badge success">一键创建</span>
+                  </div>
+                  <div class="file-summary">
+                    <span class="tile"><svg class="icon"><use href="#i-file"/></svg></span>
+                    <div>
+                      <strong id="sqlite-default-name">dentist_standalone.db</strong>
+                      <small id="sqlite-default-path">/data/user/0/…/app_flutter/dentist_standalone.db</small>
+                    </div>
+                  </div>
+                  <div class="quiet-note">
+                    <svg class="icon"><use href="#i-info"/></svg>
+                    <div>确认后若文件不存在，将创建空库并写入基础表结构（对齐 Windows <code>selectStandaloneAllowCreate</code>）。不会覆盖已有业务库。</div>
+                  </div>
+                  <details class="advanced" id="sqlite-advanced">
+                    <summary>高级：改用已有文件</summary>
+                    <div class="field">
+                      <span class="field-label">已有独立库路径</span>
+                      <div class="field-box">
+                        <input id="sqlite-path" readonly placeholder="未选择 · 演示中模拟选择">
+                      </div>
+                    </div>
+                    <button type="button" class="button outline" id="btn-pick-sqlite" style="width:100%">
+                      <svg class="icon"><use href="#i-folder"/></svg>选择已有 .db / .sqlite
+                    </button>
+                    <div class="quiet-note warn" style="margin-top:10px">
+                      <svg class="icon"><use href="#i-alert"/></svg>
+                      <div>选用已有文件时不会创建或迁移。文件需可识别为独立业务库（含 users、patients），且不能是 MySQL 副本缓存。</div>
+                    </div>
+                  </details>
+                </div>
+              </div>
+
+              <!-- mysql -->
+              <div id="scene-mysql" class="scene" hidden>
+                <p class="eyebrow">MYSQL PRIMARY</p>
+                <h2>连接 MySQL 主库</h2>
+                <p class="lead">填写诊所 Windows 主库信息。保存后会生成本机副本，断网时可继续必要操作。</p>
+                <div class="card form-card">
+                  <div class="card-heading">
+                    <div>
+                      <h3>主库连接</h3>
+                      <p>所有业务模块共用此数据源。</p>
+                    </div>
+                    <span class="badge neutral" id="mysql-edit-badge">未保存</span>
+                  </div>
+                  <div class="quiet-note warn">
+                    <svg class="icon"><use href="#i-alert"/></svg>
+                    <div>主机请填诊所电脑的<strong>局域网 IP</strong>（如 192.168.1.10）。手机上的 <code>localhost</code> / <code>127.0.0.1</code> 指向本机，无法连到电脑。</div>
+                  </div>
+                  <div class="form-grid host-row">
+                    <div class="field">
+                      <span class="field-label">主机地址</span>
+                      <div class="field-box"><input id="host" autocomplete="off" placeholder="例如 192.168.1.10" value=""></div>
+                    </div>
+                    <div class="field">
+                      <span class="field-label">端口</span>
+                      <div class="field-box"><input id="port" type="number" min="1" max="65535" value="3306"></div>
+                    </div>
+                  </div>
+                  <div class="form-grid" style="margin-bottom:10px">
+                    <div class="field">
+                      <span class="field-label">数据库名</span>
+                      <div class="field-box"><input id="database" autocomplete="off" placeholder="clinic_db" value="dentist"></div>
+                    </div>
+                    <div class="field">
+                      <span class="field-label">连接账号</span>
+                      <div class="field-box"><input id="db-user" autocomplete="off" placeholder="用户名" value="root"></div>
+                    </div>
+                  </div>
+                  <div class="field">
+                    <span class="field-label">连接密码</span>
+                    <div class="field-box">
+                      <input id="db-password" type="password" autocomplete="off" placeholder="输入连接密码（演示）">
+                      <button type="button" class="icon-button" id="toggle-password" aria-label="显示密码" aria-pressed="false">
+                        <svg class="icon"><use href="#i-eye"/></svg>
+                      </button>
+                    </div>
+                  </div>
+                  <div class="test-row">
+                    <span id="connection-feedback" role="status">保存前可先测试连接</span>
+                    <button type="button" class="button outline" id="btn-test"><svg class="icon"><use href="#i-link"/></svg>测试</button>
+                  </div>
+                  <div class="quiet-note">
+                    <svg class="icon"><use href="#i-info"/></svg>
+                    <div>应用登录账号与数据库连接账号分开管理。首次快照完成前，离线录入会受限。</div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- ready -->
+              <div id="scene-ready" class="scene" hidden>
+                <p class="eyebrow">READY</p>
+                <h2>配置已保存</h2>
+                <p class="lead">请完整关闭应用后重新启动，新的数据源才会生效。</p>
+                <div class="card ready-card">
+                  <div class="ready-icon"><svg class="icon"><use href="#i-check"/></svg></div>
+                  <h3 id="ready-title">本机独立 SQLite 已就绪</h3>
+                  <p id="ready-desc">下次启动将直接使用该文件，无需再次配置。</p>
+                  <div class="ready-meta" id="ready-meta">
+                    <div><strong>模式</strong> · 本机独立 SQLite</div>
+                    <div><strong>文件</strong> · <span class="mono">dentist_standalone.db</span></div>
+                  </div>
+                  <div class="ready-actions">
+                    <button type="button" class="button outline" data-go="welcome">重新选择</button>
+                    <button type="button" class="button primary" id="btn-restart-demo">我知道了</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="app-footer" id="wizard-footer">
+              <span class="hint-mini" id="footer-hint">可随时在「设置 · 数据源」中更改</span>
+              <div class="right">
+                <button type="button" class="button plain" id="btn-back" hidden>返回</button>
+                <button type="button" class="button primary" id="btn-primary">下一步<svg class="icon"><use href="#i-arrow"/></svg></button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Diagnostic — NOT first-run -->
+          <div id="scene-diagnostic" class="diag-shell" hidden>
+            <div class="card diag-card">
+              <div class="diag-head">
+                <span class="warn-tile"><svg class="icon"><use href="#i-alert"/></svg></span>
+                <div>
+                  <h2>数据库诊断</h2>
+                  <p>会话无法打开，业务录入已暂停。此页仅在配置损坏、结构异常或主库/副本不可用时出现，不是首次安装引导。</p>
+                </div>
+              </div>
+              <ul class="diag-list">
+                <li>不会自动切换旧库或清空损坏副本。</li>
+                <li>若队列无法读取，禁止覆盖重建，请先保留原文件。</li>
+                <li>修复后请完整关闭并重新启动。</li>
+              </ul>
+              <div class="diag-actions">
+                <button type="button" class="button primary" id="btn-structure-check">数据库结构检测</button>
+                <button type="button" class="button outline" id="btn-open-settings">打开数据源配置</button>
+              </div>
+              <div class="diag-footnote">
+                <svg class="icon"><use href="#i-shield"/></svg>
+                <div>若只是新设备尚未配置，应进入「首次数据源配置」，而不是本诊断页。</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="gesture-bar" aria-hidden="true"><span></span></div>
+        </div>
+      </div>
+    </div>
+
+    <aside class="annotations">
+      <div class="kicker">这一屏怎么用</div>
+      <h2 id="note-title">选择数据路径</h2>
+      <p id="note-description">推荐卡片默认选中本机独立 SQLite。下一步进入创建确认页。</p>
+      <ol id="note-steps">
+        <li>确认推荐路径是否符合单机场景</li>
+        <li>需要连诊所主库时改选 MySQL</li>
+        <li>点底部「下一步」</li>
+      </ol>
+      <div class="diff-box">
+        <strong>落地提示（不改代码）</strong>
+        <span id="note-impl">缺配置应设 firstRunRequired；独立库需 selectStandaloneAllowCreate。</span>
+      </div>
+    </aside>
+  </div>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script src="prototype.js"></script>
+</body>
+</html>

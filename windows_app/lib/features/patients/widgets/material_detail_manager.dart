@@ -277,223 +277,228 @@ class _MaterialDetailManagerState extends State<MaterialDetailManager> {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        // 顶部操作栏
-        Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                context.tokens.cardBackground,
-                context.tokens.pageBackground,
-              ],
+    final tokens = context.tokens;
+    final imageCount =
+        _materials.fold<int>(0, (sum, m) => sum + m.images.length);
+    final sub = _materials.isEmpty
+        ? '共 0 项材料'
+        : '共 ${_materials.length} 项材料 · $imageCount 张相关图片';
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+      child: Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: tokens.elevatedCardBackground,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: tokens.border),
             ),
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: [
-              BoxShadow(
-                color: context.tokens.shadow,
-                blurRadius: 20,
-                spreadRadius: 2,
-                offset: const Offset(0, 8),
-              ),
-            ],
-            border: Border.all(
-              color: context.tokens.border,
-              width: 1,
-            ),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 48,
-                height: 48,
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      context.tokens.primaryAccent,
-                      context.tokens.primaryAccent.withValues(alpha: 0.8),
-                    ],
-                  ),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.photo_library,
-                  color: context.colors.onPrimary,
-                  size: 24,
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '患者材料',
-                      style: TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
-                        color: context.colors.onSurface,
-                      ),
+            child: Row(
+              children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(10),
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [tokens.primaryAccent, tokens.secondaryAccent],
                     ),
-                    const SizedBox(height: 4),
-                    Row(
-                      children: [
-                        Text(
-                          '共 ${_materials.length} 项材料',
-                          style: TextStyle(
-                            fontSize: 16,
-                            color: context.tokens.textMuted,
+                  ),
+                  child: const Icon(
+                    Icons.photo_library_outlined,
+                    size: 16,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Text(
+                            '患者材料',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: context.colors.onSurface,
+                            ),
                           ),
-                        ),
-                        if (!_canEditPatientMaterials()) ...[
-                          const SizedBox(width: 12),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: context.tokens.warningContainer,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: context.tokens.warning,
+                          if (!_canEditPatientMaterials()) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: tokens.warning.withValues(alpha: 0.10),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: tokens.warning.withValues(alpha: 0.28),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.visibility_outlined,
+                                    size: 12,
+                                    color: tokens.warning,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    '只读',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: tokens.warning,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.visibility,
-                                  size: 14,
-                                  color: context.tokens.warning,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  '只读模式',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: context.tokens.warning,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 16),
-              // 刷新按钮
-              Container(
-                decoration: BoxDecoration(
-                  color: context.tokens.info.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: context.tokens.info.withValues(alpha: 0.3),
-                  ),
-                ),
-                child: IconButton(
-                  onPressed: () => refreshWithSync(
-                      context, () => _loadMaterials(showSuccessMessage: true)),
-                  icon: Icon(
-                    Icons.refresh,
-                    color: context.tokens.info,
-                  ),
-                  tooltip: '刷新数据',
-                ),
-              ),
-              const SizedBox(width: 12),
-              // 添加材料按钮 - 根据权限显示不同状态
-              _canEditPatientMaterials()
-                  ? Container(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            context.tokens.primaryAccent,
-                            context.tokens.primaryAccent.withValues(alpha: 0.8),
                           ],
-                        ),
-                        borderRadius: BorderRadius.circular(12),
-                        boxShadow: [
-                          BoxShadow(
-                            color: context.tokens.primaryAccent
-                                .withValues(alpha: 0.3),
-                            blurRadius: 8,
-                            offset: const Offset(0, 4),
-                          ),
                         ],
                       ),
-                      child: ElevatedButton.icon(
-                        onPressed: _addMaterial,
-                        icon: Icon(Icons.add, color: context.colors.onPrimary),
-                        label: Text(
-                          '添加材料',
-                          style: TextStyle(
-                            color: context.colors.onPrimary,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.transparent,
-                          shadowColor: Colors.transparent,
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 20, vertical: 12),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
+                      const SizedBox(height: 1),
+                      Text(
+                        sub,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: tokens.textMuted,
                         ),
                       ),
-                    )
-                  : Container(
-                      decoration: BoxDecoration(
-                        color: context.tokens.disabledBackground,
-                        borderRadius: BorderRadius.circular(12),
+                    ],
+                  ),
+                ),
+                Tooltip(
+                  message: '刷新数据',
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      onTap: () => refreshWithSync(
+                        context,
+                        () => _loadMaterials(showSuccessMessage: true),
                       ),
-                      child: ElevatedButton.icon(
-                        onPressed: () => AppToastManager.showError(
-                          context,
-                          message: '您只能为自己医生的患者添加材料',
-                        ),
-                        icon: Icon(Icons.lock,
-                            color: context.tokens.disabledText),
-                        label: Text(
-                          '权限不足',
-                          style: TextStyle(
-                            color: context.tokens.disabledText,
-                            fontWeight: FontWeight.w600,
+                      borderRadius: BorderRadius.circular(10),
+                      mouseCursor: SystemMouseCursors.click,
+                      child: Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(10),
+                          color: tokens.info.withValues(alpha: 0.10),
+                          border: Border.all(
+                            color: tokens.info.withValues(alpha: 0.28),
                           ),
                         ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.transparent,
-                          shadowColor: Colors.transparent,
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 20, vertical: 12),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
+                        child: Icon(
+                          Icons.refresh_rounded,
+                          size: 16,
+                          color: tokens.info,
                         ),
                       ),
                     ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                _buildAddToolbarButton(context),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Expanded(
+            child: _isLoading
+                ? const Center(child: CircularProgressIndicator())
+                : _materials.isEmpty
+                    ? _buildEmptyState()
+                    : _buildMaterialsList(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAddToolbarButton(BuildContext context) {
+    final tokens = context.tokens;
+    if (!_canEditPatientMaterials()) {
+      return Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () => AppToastManager.showError(
+            context,
+            message: '您只能为自己医生的患者添加材料',
+          ),
+          borderRadius: BorderRadius.circular(10),
+          mouseCursor: SystemMouseCursors.click,
+          child: Container(
+            height: 34,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              color: tokens.divider,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.lock_outline, size: 15, color: tokens.textMuted),
+                const SizedBox(width: 6),
+                Text(
+                  '权限不足',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.textMuted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: _addMaterial,
+        borderRadius: BorderRadius.circular(10),
+        mouseCursor: SystemMouseCursors.click,
+        child: Ink(
+          height: 34,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            gradient: tokens.primaryHeaderGradient,
+            boxShadow: [
+              BoxShadow(
+                color: tokens.primaryAccent.withValues(alpha: 0.28),
+                blurRadius: 14,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.add, size: 15, color: Colors.white),
+              SizedBox(width: 6),
+              Text(
+                '添加材料',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
+              ),
             ],
           ),
         ),
-
-        const SizedBox(height: 20),
-
-        // 材料列表
-        Expanded(
-          child: _isLoading
-              ? const Center(child: CircularProgressIndicator())
-              : _materials.isEmpty
-                  ? _buildEmptyState()
-                  : _buildMaterialsList(),
-        ),
-      ],
+      ),
     );
   }
 
@@ -505,18 +510,54 @@ class _MaterialDetailManagerState extends State<MaterialDetailManager> {
   }
 
   Widget _buildMaterialsList() {
-    return ListView.builder(
-      itemCount: _materials.length,
-      itemBuilder: (context, index) {
-        final material = _materials[index];
-        return MaterialDetailCard(
-          material: material,
-          canEdit: _canEditPatientMaterials(),
-          canDelete: _canDeletePatientMaterials(),
-          onEdit: () => _editMaterial(material),
-          onDelete: () => _deleteMaterial(material),
-          onImageTap: (image) => _showImageDetail(image),
-        );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final twoCol = constraints.maxWidth >= 900;
+
+        Widget cardFor(int index) {
+          final material = _materials[index];
+          return MaterialDetailCard(
+            material: material,
+            canEdit: _canEditPatientMaterials(),
+            canDelete: _canDeletePatientMaterials(),
+            onEdit: () => _editMaterial(material),
+            onDelete: () => _deleteMaterial(material),
+            onImageTap: (image) => _showImageDetail(image),
+          );
+        }
+
+        if (!twoCol) {
+          return ListView.separated(
+            itemCount: _materials.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 12),
+            itemBuilder: (context, index) => cardFor(index),
+          );
+        }
+
+        final rows = <Widget>[];
+        for (var i = 0; i < _materials.length; i += 2) {
+          rows.add(
+            Padding(
+              padding: EdgeInsets.only(
+                bottom: i + 2 < _materials.length ? 12 : 0,
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: cardFor(i)),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: i + 1 < _materials.length
+                        ? cardFor(i + 1)
+                        : const SizedBox.shrink(),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+
+        return ListView(children: rows);
       },
     );
   }

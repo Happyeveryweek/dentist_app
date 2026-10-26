@@ -4,7 +4,7 @@ import '../../../models/database_models.dart';
 import '../../../providers/patient_provider.dart';
 import '../../../theme/app_theme.dart';
 import '../../../utils/permission_utils.dart';
-import '../../../screens/home_screen.dart';
+import '../../../widgets/home_tab_scope.dart';
 import 'appointment_card.dart';
 
 /// 今日预约区域组件
@@ -33,8 +33,8 @@ class TodayAppointmentsSection extends StatelessWidget {
               const Text(
                 '今日预约',
                 style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
                   color: AppTheme.primaryText,
                 ),
               ),
@@ -46,11 +46,12 @@ class TodayAppointmentsSection extends StatelessWidget {
                   );
                   if (!context.mounted) return;
                   if (hasPermission) {
-                    Navigator.of(context).pushReplacement(
-                      MaterialPageRoute(
-                        builder: (context) => const HomeScreen(initialIndex: 2),
-                      ),
-                    );
+                    final scope = HomeTabScope.maybeOf(context);
+                    if (scope != null) {
+                      // Stay inside HomeScreen so bottom nav remains;
+                      // open 预约 and switch to 今日 list.
+                      scope.openAppointments(listTab: 1);
+                    }
                   } else {
                     PermissionUtils.showPermissionDeniedMessage(
                       context,
@@ -70,8 +71,8 @@ class TodayAppointmentsSection extends StatelessWidget {
                     Text(
                       '查看全部',
                       style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                     SizedBox(width: 4),

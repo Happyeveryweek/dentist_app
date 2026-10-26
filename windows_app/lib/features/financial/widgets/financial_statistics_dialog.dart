@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
+import 'package:dentist_app_windows/widgets/stats/soft_stats_chrome.dart';
 import 'dart:ui' as ui; // 导入 dart:ui
 import '../../../models/financial_record.dart';
 import '../../../models/financial_item.dart';
@@ -401,33 +402,16 @@ class FinancialStatsDialogState extends State<FinancialStatsDialog> {
   }
 
   Widget _buildPresetButton(String label, String key) {
-    final tokens = context.tokens;
-    final colors = context.colors;
-    final active = _isPresetActive(key);
-    return ElevatedButton(
-      onPressed: () => _applyPreset(key),
-      style: ElevatedButton.styleFrom(
-        backgroundColor: active ? tokens.primaryAccent : tokens.cardBackground,
-        foregroundColor: active ? tokens.cardBackground : colors.onSurface,
-        elevation: active ? 3 : 0,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        side: BorderSide(
-            color: active
-                ? Colors.transparent
-                : tokens.textMuted.withValues(alpha: 0.12)),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      ),
-      child: Text(label,
-          style: TextStyle(
-              fontSize: 13,
-              color: active ? tokens.cardBackground : colors.onSurface)),
+    return SoftStatsPresetPill(
+      label: label,
+      active: _isPresetActive(key),
+      onTap: () => _applyPreset(key),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    final colors = context.colors;
 
     final totalPatients = _calculateTotalPatients();
     final totalItems = _calculateTotalItems();
@@ -446,238 +430,186 @@ class FinancialStatsDialogState extends State<FinancialStatsDialog> {
     final sortedProcessingMonths = monthlyProcessingData.keys.toList()..sort();
 
     return Scaffold(
-      appBar: AppBar(
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                gradient: tokens.primaryHeaderGradient,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(
-                Icons.bar_chart_rounded,
-                color: tokens.cardBackground,
-                size: 24,
-              ),
-            ),
-            const SizedBox(width: 12),
-            const Text(
-              '收费图表统计',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 20,
-              ),
-            ),
-          ],
-        ),
-        backgroundColor: tokens.cardBackground,
-        foregroundColor: colors.onSurface,
-        elevation: 0,
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 4.0),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _buildPresetButton('本月', 'this_month'),
-                const SizedBox(width: 4),
-                _buildPresetButton('上个月', 'last_month'),
-                const SizedBox(width: 4),
-                _buildPresetButton('今年', 'this_year'),
-                const SizedBox(width: 4),
-                _buildPresetButton('上一年', 'last_year'),
-                const SizedBox(width: 4),
-                _buildPresetButton('30天', '30d'),
-                const SizedBox(width: 4),
-                _buildPresetButton('90天', '90d'),
-                const SizedBox(width: 4),
-                _buildPresetButton('半年', '6m'),
-                const SizedBox(width: 4),
-                _buildPresetButton('一年', '12m'),
-                const SizedBox(width: 4),
-                _buildPresetButton('全部', 'all'),
-              ],
-            ),
-          ),
-          MouseRegion(
-            cursor: SystemMouseCursors.click,
-            child: SizedBox(
-              height: 36,
-              child: Material(
-                color: tokens.cardBackground,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  side: BorderSide(
-                      color: tokens.textMuted.withValues(alpha: 0.12)),
-                ),
-                child: InkWell(
-                  mouseCursor: SystemMouseCursors.click,
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: () async {
-                    await _showCustomDateRangePicker();
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.calendar_today,
-                            size: 16, color: tokens.textMuted),
-                        const SizedBox(width: 6),
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(
-                              minWidth: 140, maxWidth: 180),
-                          child: Text(
-                            '${DateFormat('yyyy-MM-dd').format(_startDate)} - ${DateFormat('yyyy-MM-dd').format(_endDate)}',
-                            style: TextStyle(
-                                color: colors.onSurface, fontSize: 11),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          IconButton(
-            tooltip: _showFinancialAmounts ? '隐藏金额' : '显示金额',
-            onPressed: () {
-              setState(() {
-                _showFinancialAmounts = !_showFinancialAmounts;
-              });
-            },
-            icon: Icon(
-              _showFinancialAmounts ? Icons.visibility_off : Icons.visibility,
-            ),
-          ),
-          IconButton(
-            tooltip: '刷新',
-            onPressed: _isRefreshing ? null : _refreshData,
-            icon: _isRefreshing
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.refresh),
-          ),
-          IconButton(
-            icon: const Icon(Icons.close),
-            onPressed: () => Navigator.of(context).pop(_financialDetailChanged),
-          ),
-        ],
-      ),
-      body: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // 显示搜索条件提示
-            if ((searchQuery != null && searchQuery.isNotEmpty) ||
-                (chargeItemQuery != null && chargeItemQuery.isNotEmpty))
-              Container(
-                padding: const EdgeInsets.all(12),
-                margin: const EdgeInsets.only(bottom: 16),
-                decoration: BoxDecoration(
-                  color: tokens.infoContainer,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: tokens.info),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.info_outline, color: tokens.info, size: 20),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        '当前显示搜索结果的统计数据：${[
-                          if (searchQuery != null && searchQuery.isNotEmpty)
-                            '患者搜索"$searchQuery"',
-                          if (chargeItemQuery != null &&
-                              chargeItemQuery.isNotEmpty)
-                            '收费项目"$chargeItemQuery"',
-                        ].join('、')}',
-                        style: TextStyle(
-                            color: tokens.info,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            _buildSummaryCards(
-              totalPatients,
-              totalItems,
-              totalReceived,
-              totalDebt,
-              totalProcessingFee,
-              paymentMethodTotals,
-            ),
-            const SizedBox(height: 20),
-
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final totalW = constraints.maxWidth;
-                  const gap = 12.0;
-                  // 固定切分：在原基础上将右侧整体再增加 100px（两个榜单各 +50px）
-                  double rightW = (totalW / 3) < 520 ? 520 : (totalW / 3);
-                  rightW += 100; // 两个榜单各 +50px
-                  if (rightW > totalW - 300) {
-                    rightW = totalW - 300; // 左侧至少保留 300px
-                  }
-                  final double leftW =
-                      totalW - rightW - gap; // 折线图宽度相应增加 100px（相对上次）
-
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // 左侧：两个折线图上下排列
-                      SizedBox(
-                        width: leftW,
-                        child: Column(
-                          children: [
-                            Expanded(
-                              child: _buildChartCard(
-                                '月度收费趋势',
-                                _buildMonthlyRevenueChart(
-                                    sortedRevenueMonths, monthlyRevenueData),
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            Expanded(
-                              child: _buildChartCard(
-                                '加工费月趋势',
-                                _buildMonthlyProcessingChart(
-                                    sortedProcessingMonths,
-                                    monthlyProcessingData),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: gap),
-                      // 右侧：两个排行左右并排
-                      SizedBox(
-                        width: rightW,
-                        child: Row(
-                          children: [
-                            Expanded(child: _buildTopPatientsCard(topPatients)),
-                            const SizedBox(width: 12),
-                            Expanded(child: _buildTopDebtorsCard(topDebtors)),
-                          ],
-                        ),
-                      ),
-                    ],
-                  );
+      backgroundColor: tokens.pageBackground,
+      body: Column(
+        children: [
+          SoftStatsHeader(
+            title: '收费图表统计',
+            subtitle: 'Financial Statistics · 收费趋势与排行',
+            actions: [
+              SoftStatsIconBtn(
+                icon: _showFinancialAmounts
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+                tooltip: _showFinancialAmounts ? '隐藏金额' : '显示金额',
+                accent: true,
+                onTap: () {
+                  setState(() {
+                    _showFinancialAmounts = !_showFinancialAmounts;
+                  });
                 },
               ),
+              SoftStatsIconBtn(
+                icon: Icons.refresh,
+                tooltip: '刷新',
+                busy: _isRefreshing,
+                onTap: _isRefreshing ? null : _refreshData,
+              ),
+              SoftStatsIconBtn(
+                icon: Icons.close,
+                tooltip: '关闭',
+                onTap: () => Navigator.of(context).pop(_financialDetailChanged),
+              ),
+            ],
+          ),
+          SoftStatsFilterDock(
+            presets: [
+              _buildPresetButton('本月', 'this_month'),
+              _buildPresetButton('上个月', 'last_month'),
+              _buildPresetButton('今年', 'this_year'),
+              _buildPresetButton('上一年', 'last_year'),
+              _buildPresetButton('30天', '30d'),
+              _buildPresetButton('90天', '90d'),
+              _buildPresetButton('半年', '6m'),
+              _buildPresetButton('一年', '12m'),
+              _buildPresetButton('全部', 'all'),
+            ],
+            dateLabel:
+                '${DateFormat('yyyy-MM-dd').format(_startDate)} — ${DateFormat('yyyy-MM-dd').format(_endDate)}',
+            onPickDate: () async {
+              await _showCustomDateRangePicker();
+            },
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if ((searchQuery != null && searchQuery.isNotEmpty) ||
+                      (chargeItemQuery != null &&
+                          chargeItemQuery.isNotEmpty)) ...[
+                    SoftStatsInfoBanner(
+                      text: '当前显示搜索结果的统计数据：${[
+                        if (searchQuery != null && searchQuery.isNotEmpty)
+                          '患者搜索"$searchQuery"',
+                        if (chargeItemQuery != null &&
+                            chargeItemQuery.isNotEmpty)
+                          '收费项目"$chargeItemQuery"',
+                      ].join('、')}',
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  _buildSummaryCards(
+                    totalPatients,
+                    totalItems,
+                    totalReceived,
+                    totalDebt,
+                    totalProcessingFee,
+                    paymentMethodTotals,
+                  ),
+                  const SizedBox(height: 14),
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final totalW = constraints.maxWidth;
+                        final totalH = constraints.maxHeight;
+                        const gap = 12.0;
+                        double rightW = (totalW / 3) < 480 ? 480 : (totalW / 3);
+                        rightW += 40;
+                        if (rightW > totalW - 320) {
+                          rightW = totalW - 320;
+                        }
+                        final double leftW = totalW - rightW - gap;
+
+                        // Explicit height so nested Column/Expanded never see Infinity.
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            SizedBox(
+                              width: leftW,
+                              height: totalH,
+                              child: Column(
+                                children: [
+                                  Expanded(
+                                    flex: 5,
+                                    child: SoftStatsSectionCard(
+                                      title: '月度收费趋势',
+                                      badge: '金额',
+                                      child: _buildMonthlyRevenueChart(
+                                          sortedRevenueMonths,
+                                          monthlyRevenueData),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Expanded(
+                                    flex: 5,
+                                    child: SoftStatsSectionCard(
+                                      title: '加工费月趋势',
+                                      badge: '加工费',
+                                      child: _buildMonthlyProcessingChart(
+                                          sortedProcessingMonths,
+                                          monthlyProcessingData),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  SizedBox(
+                                    height: 168,
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        Expanded(
+                                          child: SoftStatsSectionCard(
+                                            title: '收费方式占比',
+                                            badge: '已聚合',
+                                            child: _buildPaymentMethodShare(
+                                                paymentMethodTotals),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: SoftStatsSectionCard(
+                                            title: '已收 vs 欠费',
+                                            badge: '汇总比',
+                                            child: _buildReceivedVsDebt(
+                                              totalReceived,
+                                              totalDebt,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: gap),
+                            SizedBox(
+                              width: rightW,
+                              height: totalH,
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Expanded(
+                                      child:
+                                          _buildTopPatientsCard(topPatients)),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                      child: _buildTopDebtorsCard(topDebtors)),
+                                ],
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -1116,117 +1048,69 @@ class FinancialStatsDialogState extends State<FinancialStatsDialog> {
     Map<String, double> paymentMethodTotals,
   ) {
     final tokens = context.tokens;
-    const summaryCardHeight = 120.0;
-
-    return Row(
-      children: [
-        Expanded(
-          child: SizedBox(
-            height: summaryCardHeight,
-            child: _buildStatCard('总患者数', totalPatients.toString(),
-                Icons.people, tokens.primaryAccent),
-          ),
-        ),
-        const SizedBox(width: 16),
-        Expanded(
-          child: SizedBox(
-            height: summaryCardHeight,
-            child: _buildStatCard('总记录数', totalItems.toString(),
-                Icons.insert_drive_file, tokens.success),
-          ),
-        ),
-        const SizedBox(width: 16),
-        Expanded(
-          child: SizedBox(
-            height: summaryCardHeight,
-            child: _buildStatCard(
-              '总收费',
-              _showFinancialAmounts
-                  ? '¥${totalReceived.toStringAsFixed(0)}'
-                  : '****',
-              Icons.check_circle_outline,
-              tokens.warning,
-            ),
-          ),
-        ),
-        const SizedBox(width: 16),
-        Expanded(
-          child: SizedBox(
-            height: summaryCardHeight,
-            child: _buildStatCard(
-              '总欠费',
-              _showFinancialAmounts
-                  ? '¥${totalDebt.toStringAsFixed(0)}'
-                  : '****',
-              Icons.error_outline,
-              tokens.error,
-            ),
-          ),
-        ),
-        const SizedBox(width: 16),
-        Expanded(
-          child: SizedBox(
-            height: summaryCardHeight,
-            child: _buildStatCard(
-              '总加工费',
-              _showFinancialAmounts
-                  ? '¥${totalProcessingFee.toStringAsFixed(0)}'
-                  : '****',
-              Icons.build,
-              tokens.info,
-            ),
-          ),
-        ),
-        const SizedBox(width: 16),
-        Expanded(
-          child: SizedBox(
-            height: summaryCardHeight,
-            child: _buildPaymentMethodCard(paymentMethodTotals),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildStatCard(
-    String title,
-    String value,
-    IconData icon,
-    Color cardColor,
-  ) {
-    final tokens = context.tokens;
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: cardColor.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(tokens.borderRadius),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    const h = SoftStatsKpiCard.kFixedHeight;
+    return SizedBox(
+      height: h,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Icon(icon, color: cardColor, size: 24),
-              const SizedBox(width: 8),
-              Text(
-                title,
-                style: TextStyle(
-                  fontSize: 14,
-                  color: cardColor,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
+        Expanded(
+          child: SoftStatsKpiCard(
+            label: '总患者数',
+            value: totalPatients.toString(),
+            icon: Icons.people_alt_outlined,
+            accent: tokens.primaryAccent,
           ),
-          const SizedBox(height: 8),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-              color: cardColor,
-            ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: SoftStatsKpiCard(
+            label: '总记录数',
+            value: totalItems.toString(),
+            icon: Icons.insert_drive_file_outlined,
+            accent: tokens.success,
           ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: SoftStatsKpiCard(
+            label: '总收费',
+            value: _showFinancialAmounts
+                ? '¥${totalReceived.toStringAsFixed(0)}'
+                : '****',
+            icon: Icons.check_circle_outline,
+            accent: tokens.warning,
+            hint: _showFinancialAmounts ? '' : '已隐藏 · 点眼睛显示',
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: SoftStatsKpiCard(
+            label: '总欠费',
+            value: _showFinancialAmounts
+                ? '¥${totalDebt.toStringAsFixed(0)}'
+                : '****',
+            icon: Icons.error_outline,
+            accent: tokens.error,
+            hint: _showFinancialAmounts ? '' : '隐私遮罩开启',
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: SoftStatsKpiCard(
+            label: '总加工费',
+            value: _showFinancialAmounts
+                ? '¥${totalProcessingFee.toStringAsFixed(0)}'
+                : '****',
+            icon: Icons.build_outlined,
+            accent: tokens.info,
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          flex: 2,
+          child: _buildPaymentMethodCard(paymentMethodTotals),
+        ),
         ],
       ),
     );
@@ -1234,67 +1118,65 @@ class FinancialStatsDialogState extends State<FinancialStatsDialog> {
 
   Widget _buildPaymentMethodCard(Map<String, double> paymentMethodTotals) {
     final tokens = context.tokens;
-    const cardHeight = 120.0;
-    final paymentCardColor = tokens.secondaryAccent;
-
     return SizedBox(
-      height: cardHeight,
+      height: SoftStatsKpiCard.kFixedHeight,
       child: Container(
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
         decoration: BoxDecoration(
-          color: paymentCardColor.withValues(alpha: 0.1),
-          borderRadius: BorderRadius.circular(tokens.borderRadius),
+          color: tokens.cardBackground,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: tokens.border),
+          boxShadow: tokens.cardShadow,
         ),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
               children: [
-                Row(
-                  children: [
-                    Icon(Icons.payment_rounded,
-                        color: paymentCardColor, size: 18),
-                    const SizedBox(width: 5),
-                    Text(
-                      '收费方式',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: paymentCardColor,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildPaymentMethodChip(
-                        methodKey: 'cash',
-                        amount: paymentMethodTotals['现金'] ?? 0.0,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: _buildPaymentMethodChip(
-                        methodKey: 'alipay',
-                        amount: paymentMethodTotals['支付宝'] ?? 0.0,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                SizedBox(
-                  width: constraints.maxWidth * 0.62,
-                  child: _buildPaymentMethodChip(
-                    methodKey: 'wechat',
-                    amount: paymentMethodTotals['微信'] ?? 0.0,
+                Icon(Icons.payment_rounded, size: 16, color: tokens.textMuted),
+                const SizedBox(width: 6),
+                Text(
+                  '收费方式',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: tokens.textMuted,
                   ),
                 ),
               ],
-            );
-          },
+            ),
+            const SizedBox(height: 8),
+            Expanded(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: _buildPaymentMethodChip(
+                      methodKey: 'cash',
+                      label: '现金',
+                      amount: paymentMethodTotals['现金'] ?? 0.0,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: _buildPaymentMethodChip(
+                      methodKey: 'alipay',
+                      label: '支付宝',
+                      amount: paymentMethodTotals['支付宝'] ?? 0.0,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: _buildPaymentMethodChip(
+                      methodKey: 'wechat',
+                      label: '微信',
+                      amount: paymentMethodTotals['微信'] ?? 0.0,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -1303,41 +1185,61 @@ class FinancialStatsDialogState extends State<FinancialStatsDialog> {
   Widget _buildPaymentMethodChip({
     required String methodKey,
     required double amount,
+    String? label,
   }) {
     final tokens = context.tokens;
-    if (amount <= 0) {
-      return const SizedBox(height: 26);
-    }
-
     final iconPath =
         FinancialPaymentMethodHelper.iconAssetPathOrNull(methodKey);
     return Container(
-      constraints: const BoxConstraints(minHeight: 26),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
       decoration: BoxDecoration(
-        color: tokens.cardBackground.withValues(alpha: 0.7),
+        color: tokens.mutedBackground,
         borderRadius: BorderRadius.circular(10),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          if (iconPath != null && iconPath.isNotEmpty) ...[
-            Image.asset(
-              iconPath,
-              width: 11,
-              height: 11,
-            ),
-            const SizedBox(width: 3),
-          ],
-          Text(
-            _showFinancialAmounts ? '¥${amount.toStringAsFixed(0)}' : '****',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w600,
-              color: context.colors.onSurface,
-              height: 1.0,
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (iconPath != null && iconPath.isNotEmpty) ...[
+                Image.asset(iconPath, width: 11, height: 11),
+                const SizedBox(width: 3),
+              ],
+              Flexible(
+                child: Text(
+                  label ?? methodKey,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                    color: tokens.textMuted,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          SizedBox(
+            height: 16,
+            width: double.infinity,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                amount <= 0
+                    ? '—'
+                    : (_showFinancialAmounts
+                        ? '¥${amount.toStringAsFixed(0)}'
+                        : '****'),
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: context.colors.onSurface,
+                  height: 1.0,
+                ),
+              ),
             ),
           ),
         ],
@@ -1370,32 +1272,156 @@ class FinancialStatsDialogState extends State<FinancialStatsDialog> {
     }
   }
 
-  Widget _buildChartCard(String title, Widget chart) {
+  Widget _buildPaymentMethodShare(Map<String, double> paymentMethodTotals) {
     final tokens = context.tokens;
     final colors = context.colors;
-    return Container(
-      decoration: BoxDecoration(
-        color: tokens.cardBackground,
-        borderRadius: BorderRadius.circular(tokens.borderRadius),
-        boxShadow: tokens.cardShadow,
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              title,
-              style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: colors.onSurface),
+    final entries = <MapEntry<String, double>>[
+      MapEntry('现金', paymentMethodTotals['现金'] ?? 0),
+      MapEntry('支付宝', paymentMethodTotals['支付宝'] ?? 0),
+      MapEntry('微信', paymentMethodTotals['微信'] ?? 0),
+    ];
+    final total = entries.fold<double>(0, (s, e) => s + e.value);
+    if (total <= 0) {
+      return Center(
+          child: Text('暂无数据', style: TextStyle(color: tokens.textMuted)));
+    }
+    final palette = [
+      tokens.success,
+      tokens.info,
+      tokens.primaryAccent,
+    ];
+    final sections = <PieChartSectionData>[];
+    for (var i = 0; i < entries.length; i++) {
+      final v = entries[i].value;
+      if (v <= 0) continue;
+      sections.add(PieChartSectionData(
+        color: palette[i % palette.length],
+        value: v,
+        title: '',
+        radius: 28,
+      ));
+    }
+    return Row(
+      children: [
+        SizedBox(
+          width: 92,
+          height: 92,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              PieChart(
+                PieChartData(
+                  sectionsSpace: 2,
+                  centerSpaceRadius: 24,
+                  sections: sections,
+                  startDegreeOffset: -90,
+                ),
+              ),
+              Text(
+                '方式\n占比',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: colors.onSurface,
+                  height: 1.15,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              for (var i = 0; i < entries.length; i++)
+                if (entries[i].value > 0)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 10,
+                          height: 10,
+                          decoration: BoxDecoration(
+                            color: palette[i % palette.length],
+                            borderRadius: BorderRadius.circular(3),
+                          ),
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            entries[i].key,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: colors.onSurface,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          _showFinancialAmounts
+                              ? '¥${entries[i].value.toStringAsFixed(0)}'
+                              : '****',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: tokens.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildReceivedVsDebt(double received, double debt) {
+    final tokens = context.tokens;
+    final sum = received + debt;
+    final recvPct = sum <= 0 ? 0.0 : received * 100 / sum;
+    final debtPct = sum <= 0 ? 0.0 : debt * 100 / sum;
+    if (sum <= 0) {
+      return Center(
+          child: Text('暂无数据', style: TextStyle(color: tokens.textMuted)));
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SoftStatsRatioBars(
+          items: [
+            SoftStatsRatioItem(
+              label: '已收费',
+              pct: recvPct,
+              color: tokens.primaryAccent,
+              trailing: _showFinancialAmounts
+                  ? '${recvPct.toStringAsFixed(0)}%'
+                  : '****',
             ),
-            const SizedBox(height: 16),
-            Expanded(child: chart),
+            SoftStatsRatioItem(
+              label: '欠费',
+              pct: debtPct,
+              color: tokens.error,
+              trailing: _showFinancialAmounts
+                  ? '${debtPct.toStringAsFixed(0)}%'
+                  : '****',
+            ),
           ],
         ),
-      ),
+        Text(
+          '由「总收费 / 总欠费」直接派生；金额随隐私遮罩显示 ****。',
+          style: TextStyle(
+            fontSize: 11,
+            color: tokens.textMuted,
+            height: 1.45,
+          ),
+        ),
+      ],
     );
   }
 
@@ -1405,7 +1431,7 @@ class FinancialStatsDialogState extends State<FinancialStatsDialog> {
     final grandTotal =
         topPatients.fold(0.0, (double sum, item) => sum + item.amount);
     return _buildListCard(
-      '患者收费统计 (前20名)',
+      '患者收费统计',
       Icons.person_search,
       topPatients.map((rank) {
         final percentage = _calculatePatientPercentage(rank.amount, grandTotal);
@@ -1474,6 +1500,7 @@ class FinancialStatsDialogState extends State<FinancialStatsDialog> {
           ),
         );
       }).toList(),
+      badge: '前 20 名',
     );
   }
 
@@ -1481,7 +1508,7 @@ class FinancialStatsDialogState extends State<FinancialStatsDialog> {
     final tokens = context.tokens;
     final colors = context.colors;
     return _buildListCard(
-      '患者欠费排行 (前30名)',
+      '患者欠费排行',
       Icons.money_off_csred_outlined,
       topDebtors.map((rank) {
         final name = rank.patient.name;
@@ -1532,57 +1559,20 @@ class FinancialStatsDialogState extends State<FinancialStatsDialog> {
           ),
         );
       }).toList(),
+      badge: '前 30 名',
     );
   }
 
-  Widget _buildListCard(String title, IconData icon, List<Widget> children) {
+  Widget _buildListCard(String title, IconData icon, List<Widget> children,
+      {String? badge}) {
     final tokens = context.tokens;
-    final colors = context.colors;
-    return Container(
-      decoration: BoxDecoration(
-        color: tokens.cardBackground,
-        borderRadius: BorderRadius.circular(tokens.borderRadius),
-        boxShadow: tokens.cardShadow,
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(icon, color: colors.onSurface, size: 20),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: colors.onSurface),
-                  ),
-                ),
-              ],
-            ),
-            const Divider(height: 24),
-            if (children.isEmpty)
-              Expanded(
-                child: Center(
-                  child:
-                      Text('暂无数据', style: TextStyle(color: tokens.textMuted)),
-                ),
-              )
-            else
-              Expanded(
-                child: ListView(
-                  children: children,
-                ),
-              ),
-          ],
-        ),
-      ),
+    return SoftStatsSectionCard(
+      title: title,
+      badge: badge,
+      child: children.isEmpty
+          ? Center(
+              child: Text('暂无数据', style: TextStyle(color: tokens.textMuted)))
+          : ListView(children: children),
     );
   }
 }

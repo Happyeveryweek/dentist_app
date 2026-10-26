@@ -228,8 +228,8 @@ class DeleteConfirmDialog extends StatelessWidget {
         switch (variant) {
           ConfirmDialogVariant.danger => tokens.dangerAccent,
           ConfirmDialogVariant.info => colors.primary,
-          ConfirmDialogVariant.download => const Color(0xFF1E88E5),
-          ConfirmDialogVariant.warning => const Color(0xFFF57C00),
+          ConfirmDialogVariant.download => tokens.info,
+          ConfirmDialogVariant.warning => tokens.warningAccent,
         };
     final shadow = danger && accentColor == null ? tokens.error : accent;
     final noteText = note ?? (danger ? '此操作不可撤销' : null);

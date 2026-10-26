@@ -1,13 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:dentist_app/widgets/app_card.dart';
 import '../../../models/purchase_record.dart';
 import '../../../widgets/single_line_amount_text.dart';
+import '../../../widgets/list_card_icon_action.dart';
 import '../services/purchase_amount_formatter.dart';
 import '../services/purchase_list_title.dart';
 
-/// 采购记录卡片组件
-/// 职责：显示单个采购记录的详细信息
+/// \u91c7\u8d2d\u8bb0\u5f55\u8f6f\u5361\u7247 \u00b7 \u91d1\u989d chip + \u4f9b\u5e94\u5546\u00b7\u533b\u751f\u00b7\u4ef6\u6570\u4e00\u884c + \u6587\u5b57\u64cd\u4f5c
 class PurchaseRecordCard extends StatelessWidget {
   final PurchaseRecord record;
   final int? projectCount;
@@ -24,226 +23,191 @@ class PurchaseRecordCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final supplier =
+        (record.supplier != null && record.supplier!.trim().isNotEmpty)
+            ? record.supplier!.trim()
+            : '\u672a\u586b\u4f9b\u5e94\u5546';
+    final doctor =
+        (record.doctor != null && record.doctor!.trim().isNotEmpty)
+            ? record.doctor!.trim()
+            : '\u672a\u586b\u533b\u751f';
+    final kinds = projectCount;
+
     return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: AppCard(
+      margin: const EdgeInsets.only(bottom: 9),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE8ECF2)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x0E142850),
+            blurRadius: 8,
+            offset: Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
         child: InkWell(
           onTap: onTap,
+          borderRadius: BorderRadius.circular(16),
           child: Padding(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.fromLTRB(14, 13, 14, 11),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _buildHeader(),
-                const SizedBox(height: 6),
-                _buildQuantityInfo(),
-                if (record.supplier?.isNotEmpty == true) ...[
-                  const SizedBox(height: 6),
-                  _buildSupplierInfo(),
-                ],
-                if (record.doctor?.isNotEmpty == true) ...[
-                  const SizedBox(height: 6),
-                  _buildDoctorInfo(),
-                ],
-                if (record.notes?.isNotEmpty == true) ...[
-                  const SizedBox(height: 6),
-                  _buildNotesInfo(),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            purchaseListTitle(record.purchaseDate),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 15,
+                              color: Color(0xFF111827),
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            '\u91c7\u8d2d\u65e5\u671f ${DateFormat('yyyy-MM-dd').format(record.purchaseDate)}',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: Color(0xFF9CA3AF),
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE8F8EF),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: SingleLineAmountText(
+                        text: PurchaseAmountFormatter.formatCurrency(
+                          record.totalAmount,
+                        ),
+                        style: const TextStyle(
+                          color: Color(0xFF15803D),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        textAlign: TextAlign.center,
+                        alignment: Alignment.center,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text.rich(
+                  TextSpan(
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: Color(0xFF6B7280),
+                      height: 1.45,
+                    ),
+                    children: [
+                      TextSpan(
+                        text: supplier,
+                        style: const TextStyle(
+                          color: Color(0xFF374151),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const TextSpan(
+                        text: '  \u00b7  ',
+                        style: TextStyle(color: Color(0xFFD1D5DB)),
+                      ),
+                      TextSpan(text: doctor),
+                      const TextSpan(
+                        text: '  \u00b7  ',
+                        style: TextStyle(color: Color(0xFFD1D5DB)),
+                      ),
+                      const TextSpan(text: '\u5171 '),
+                      TextSpan(
+                        text: '${record.totalQuantity}',
+                        style: const TextStyle(
+                          color: Color(0xFF374151),
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const TextSpan(text: ' \u4ef6'),
+                      if (kinds != null) ...[
+                        const TextSpan(text: ' / '),
+                        TextSpan(
+                          text: '$kinds',
+                          style: const TextStyle(
+                            color: Color(0xFF374151),
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const TextSpan(text: ' \u79cd'),
+                      ],
+                    ],
+                  ),
+                ),
+                if (record.notes?.trim().isNotEmpty == true) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE8F8EF),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      '\u5907\u6ce8\uff1a${record.notes}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Color(0xFF15803D),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
                 ],
                 const SizedBox(height: 8),
-                _buildFooter(),
+                Container(
+                  padding: const EdgeInsets.only(top: 8),
+                  decoration: const BoxDecoration(
+                    border: Border(top: BorderSide(color: Color(0xFFF0F2F6))),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '\u521b\u5efa ${DateFormat('yyyy-MM-dd HH:mm').format(record.createdAt)}',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: Color(0xFF9CA3AF),
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                      ListCardActionGroup(onView: onTap, onDelete: onDelete),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
         ),
       ),
-    );
-  }
-
-  /// 构建卡片头部（采购单标题、日期、金额）
-  Widget _buildHeader() {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                purchaseListTitle(record.purchaseDate),
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 15,
-                ),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                '采购日期: ${DateFormat('yyyy-MM-dd').format(record.purchaseDate)}',
-                style: const TextStyle(color: Colors.grey, fontSize: 11),
-              ),
-            ],
-          ),
-        ),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-          decoration: BoxDecoration(
-            color: Colors.green[100],
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: SingleLineAmountText(
-            text: PurchaseAmountFormatter.formatCurrency(record.totalAmount),
-            style: TextStyle(
-              color: Colors.green[800],
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-            ),
-            textAlign: TextAlign.center,
-            alignment: Alignment.center,
-          ),
-        ),
-      ],
-    );
-  }
-
-  /// 构建数量信息
-  Widget _buildQuantityInfo() {
-    return Row(
-      children: [
-        Icon(Icons.inventory, size: 14, color: Colors.blue[600]),
-        const SizedBox(width: 3),
-        Text(
-          '总数量: ${record.totalQuantity}',
-          style: TextStyle(
-            color: Colors.blue[600],
-            fontSize: 11,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-        const SizedBox(width: 12),
-        Icon(Icons.list, size: 14, color: Colors.orange[600]),
-        const SizedBox(width: 3),
-        Text(
-          '项目数: ${projectCount ?? '待定'}',
-          style: TextStyle(
-            color: Colors.orange[600],
-            fontSize: 11,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-      ],
-    );
-  }
-
-  /// 构建供应商信息
-  Widget _buildSupplierInfo() {
-    return Row(
-      children: [
-        Icon(Icons.business, size: 14, color: Colors.purple[600]),
-        const SizedBox(width: 3),
-        Expanded(
-          child: Text(
-            '供应商: ${record.supplier}',
-            style: TextStyle(
-              color: Colors.purple[600],
-              fontSize: 11,
-              fontWeight: FontWeight.w500,
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-      ],
-    );
-  }
-
-  /// 构建医生信息
-  Widget _buildDoctorInfo() {
-    return Row(
-      children: [
-        Icon(Icons.person, size: 14, color: Colors.teal[600]),
-        const SizedBox(width: 3),
-        Expanded(
-          child: Text(
-            '采购医生: ${record.doctor}',
-            style: TextStyle(
-              color: Colors.teal[600],
-              fontSize: 11,
-              fontWeight: FontWeight.w500,
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-      ],
-    );
-  }
-
-  /// 构建备注信息
-  Widget _buildNotesInfo() {
-    return Row(
-      children: [
-        Icon(Icons.note, size: 14, color: Colors.grey[600]),
-        const SizedBox(width: 3),
-        Expanded(
-          child: Text(
-            '备注: ${record.notes}',
-            style: TextStyle(
-              color: Colors.grey[600],
-              fontSize: 11,
-              fontWeight: FontWeight.w500,
-            ),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-      ],
-    );
-  }
-
-  /// 构建卡片底部（创建时间、操作按钮）
-  Widget _buildFooter() {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(
-          '创建时间: ${DateFormat('yyyy-MM-dd').format(record.createdAt)}',
-          style: TextStyle(color: Colors.grey[600], fontSize: 12),
-        ),
-        Row(
-          children: [
-            Container(
-              margin: const EdgeInsets.only(right: 4),
-              child: Material(
-                color: Colors.blue[50],
-                borderRadius: BorderRadius.circular(6),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(6),
-                  onTap: onTap,
-                  child: Container(
-                    padding: const EdgeInsets.all(8),
-                    child: Icon(
-                      Icons.visibility,
-                      color: Colors.blue[700],
-                      size: 18,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            Material(
-              color: Colors.red[50],
-              borderRadius: BorderRadius.circular(6),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(6),
-                onTap: onDelete,
-                child: Container(
-                  padding: const EdgeInsets.all(8),
-                  child: Icon(Icons.delete, color: Colors.red[700], size: 18),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ],
     );
   }
 }

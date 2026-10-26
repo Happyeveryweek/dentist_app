@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:fl_chart/fl_chart.dart';
 
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
+import 'package:dentist_app_windows/widgets/stats/soft_stats_chrome.dart';
 import '../../../models/purchase_record.dart';
 import '../../../models/purchase_item.dart';
 import '../../../widgets/reusable_date_range_picker.dart';
@@ -165,23 +166,10 @@ class PurchaseStatsDialogState extends State<PurchaseStatsDialog> {
   }
 
   Widget _buildPresetButton(String label, String key) {
-    final tokens = context.tokens;
-    final colors = context.colors;
-    final active = _isPresetActive(key);
-    return ElevatedButton(
-      onPressed: () => _applyPreset(key),
-      style: ElevatedButton.styleFrom(
-        backgroundColor: active ? tokens.primaryAccent : tokens.cardBackground,
-        foregroundColor: active ? tokens.cardBackground : colors.onSurface,
-        elevation: active ? 2 : 0,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        side: BorderSide(color: active ? Colors.transparent : tokens.border),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      ),
-      child: Text(label,
-          style: TextStyle(
-              fontSize: 13,
-              color: active ? tokens.cardBackground : colors.onSurface)),
+    return SoftStatsPresetPill(
+      label: label,
+      active: _isPresetActive(key),
+      onTap: () => _applyPreset(key),
     );
   }
 
@@ -248,10 +236,25 @@ class PurchaseStatsDialogState extends State<PurchaseStatsDialog> {
     return sortedMaterials.take(30).toList();
   }
 
+  List<MapEntry<String, double>> _calculateSupplierShare() {
+    final Map<String, double> totals = {};
+    for (final record in _getFilteredRecords()) {
+      final name = (record.supplier == null || record.supplier!.trim().isEmpty)
+          ? '未填写'
+          : record.supplier!.trim();
+      totals[name] = (totals[name] ?? 0) + record.totalAmount;
+    }
+    final sorted = totals.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    if (sorted.length <= 5) return sorted;
+    final top = sorted.take(4).toList();
+    final other = sorted.skip(4).fold<double>(0, (s, e) => s + e.value);
+    return [...top, MapEntry('其他', other)];
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    final colors = context.colors;
 
     final totalAmount = _calculateTotalAmount();
     final totalQuantity = _calculateTotalQuantity();
@@ -264,181 +267,122 @@ class PurchaseStatsDialogState extends State<PurchaseStatsDialog> {
 
     final topMaterialsByAmount = _calculateTopMaterialsByAmount();
     final topMaterialsByQuantity = _calculateTopMaterialsByQuantity();
+    final supplierShare = _calculateSupplierShare();
 
     return ClipRRect(
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(16),
       child: Scaffold(
-        appBar: AppBar(
-          title: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  gradient: tokens.primaryHeaderGradient,
-                  borderRadius: BorderRadius.circular(12),
+        backgroundColor: tokens.pageBackground,
+        body: Column(
+          children: [
+            SoftStatsHeader(
+              title: '采购图表统计',
+              subtitle: 'Purchase Statistics · 金额趋势与材料排行',
+              actions: [
+                SoftStatsIconBtn(
+                  icon: Icons.refresh,
+                  tooltip: '刷新',
+                  busy: _isRefreshing,
+                  onTap: _isRefreshing ? null : _refreshData,
                 ),
-                child: Icon(Icons.bar_chart_rounded,
-                    color: tokens.cardBackground, size: 24),
-              ),
-              const SizedBox(width: 12),
-              const Text('采购图表统计',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20)),
-            ],
-          ),
-          backgroundColor: tokens.cardBackground,
-          foregroundColor: colors.onSurface,
-          elevation: 0,
-          actions: [
-            Padding(
-              padding: const EdgeInsets.only(right: 4.0),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _buildPresetButton('本月', 'this_month'),
-                  const SizedBox(width: 4),
-                  _buildPresetButton('上个月', 'last_month'),
-                  const SizedBox(width: 4),
-                  _buildPresetButton('今年', 'this_year'),
-                  const SizedBox(width: 4),
-                  _buildPresetButton('上一年', 'last_year'),
-                  const SizedBox(width: 4),
-                  _buildPresetButton('30天', '30d'),
-                  const SizedBox(width: 4),
-                  _buildPresetButton('90天', '90d'),
-                  const SizedBox(width: 4),
-                  _buildPresetButton('半年', '6m'),
-                  const SizedBox(width: 4),
-                  _buildPresetButton('一年', '12m'),
-                  const SizedBox(width: 4),
-                  _buildPresetButton('全部', 'all'),
-                ],
-              ),
-            ),
-            MouseRegion(
-              cursor: SystemMouseCursors.click,
-              child: SizedBox(
-                height: 36,
-                child: Material(
-                  color: tokens.cardBackground,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                    side: BorderSide(color: tokens.border),
-                  ),
-                  child: InkWell(
-                    mouseCursor: SystemMouseCursors.click,
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: _showCustomDateRangePicker,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.calendar_today,
-                              size: 16, color: tokens.textMuted),
-                          const SizedBox(width: 6),
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(
-                                minWidth: 140, maxWidth: 180),
-                            child: Text(
-                              '${DateFormat('yyyy-MM-dd').format(_startDate)} - ${DateFormat('yyyy-MM-dd').format(_endDate)}',
-                              style: TextStyle(
-                                  color: colors.onSurface, fontSize: 11),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+                SoftStatsIconBtn(
+                  icon: Icons.close,
+                  tooltip: '关闭',
+                  onTap: () => Navigator.of(context).pop(),
                 ),
-              ),
+              ],
             ),
-            IconButton(
-              tooltip: '刷新',
-              onPressed: _isRefreshing ? null : _refreshData,
-              icon: _isRefreshing
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.refresh),
+            SoftStatsFilterDock(
+              presets: [
+                _buildPresetButton('本月', 'this_month'),
+                _buildPresetButton('上个月', 'last_month'),
+                _buildPresetButton('今年', 'this_year'),
+                _buildPresetButton('上一年', 'last_year'),
+                _buildPresetButton('30天', '30d'),
+                _buildPresetButton('90天', '90d'),
+                _buildPresetButton('半年', '6m'),
+                _buildPresetButton('一年', '12m'),
+                _buildPresetButton('全部', 'all'),
+              ],
+              dateLabel:
+                  '${DateFormat('yyyy-MM-dd').format(_startDate)} — ${DateFormat('yyyy-MM-dd').format(_endDate)}',
+              onPickDate: _showCustomDateRangePicker,
             ),
-            IconButton(
-              icon: const Icon(Icons.close),
-              onPressed: () => Navigator.of(context).pop(),
-            ),
-          ],
-        ),
-        body: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // 显示搜索条件提示
-              if (searchQuery != null && searchQuery.isNotEmpty)
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  margin: const EdgeInsets.only(bottom: 16),
-                  decoration: BoxDecoration(
-                    color: tokens.infoContainer,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: tokens.info),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(Icons.info_outline, color: tokens.info, size: 20),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          '当前显示搜索结果的统计数据：${widget.searchQuery}',
-                          style: TextStyle(
-                              color: tokens.info,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              _buildSummaryCards(
-                  totalRecords, totalAmount, totalQuantity, uniqueMaterials),
-              const SizedBox(height: 20),
-              Expanded(
-                child: Row(
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      flex: 1,
-                      child: _buildChartCard(
-                        '月度采购金额趋势',
-                        _buildMonthlyAmountChart(
-                            sortedMonths, monthlyAmountData),
+                    if (searchQuery != null && searchQuery.isNotEmpty) ...[
+                      SoftStatsInfoBanner(
+                        text: '当前显示搜索结果的统计数据：${widget.searchQuery}',
                       ),
-                    ),
-                    const SizedBox(width: 16),
+                      const SizedBox(height: 12),
+                    ],
+                    _buildSummaryCards(totalRecords, totalAmount, totalQuantity,
+                        uniqueMaterials),
+                    const SizedBox(height: 14),
                     Expanded(
-                      flex: 2,
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: _buildTopMaterialsCard(
-                                topMaterialsByAmount, '采购材料排行 (按金额)', '¥'),
-                          ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: _buildTopMaterialsCard(
-                                topMaterialsByQuantity, '采购材料排行 (按数量)', ''),
-                          ),
-                        ],
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final totalH = constraints.maxHeight;
+                          return SizedBox(
+                            height: totalH,
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Expanded(
+                                  flex: 5,
+                                  child: Column(
+                                    children: [
+                                      Expanded(
+                                        flex: 6,
+                                        child: SoftStatsSectionCard(
+                                          title: '月度采购金额趋势',
+                                          badge: '金额',
+                                          child: _buildMonthlyAmountChart(
+                                              sortedMonths, monthlyAmountData),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 12),
+                                      Expanded(
+                                        flex: 5,
+                                        child: SoftStatsSectionCard(
+                                          title: '供应商采购占比',
+                                          badge: '按金额',
+                                          child: _buildSupplierShare(
+                                              supplierShare),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  flex: 4,
+                                  child: _buildTopMaterialsCard(
+                                      topMaterialsByAmount, '采购材料排行', '¥',
+                                      badge: '按金额'),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  flex: 4,
+                                  child: _buildTopMaterialsCard(
+                                      topMaterialsByQuantity, '采购材料排行', '',
+                                      badge: '按数量'),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
                       ),
                     ),
                   ],
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -470,82 +414,157 @@ class PurchaseStatsDialogState extends State<PurchaseStatsDialog> {
     return Row(
       children: [
         Expanded(
-            child: _buildSummaryCard('总记录数', totalRecords.toString(),
-                Icons.receipt_long, tokens.chartPalette[0])),
-        const SizedBox(width: 16),
+          child: SoftStatsKpiCard(
+            label: '总记录数',
+            value: totalRecords.toString(),
+            icon: Icons.receipt_long_outlined,
+            accent: tokens.primaryAccent,
+            hint: '采购单数量',
+          ),
+        ),
+        const SizedBox(width: 12),
         Expanded(
-            child: _buildSummaryCard(
-                '总采购额',
-                '¥${totalAmount.toStringAsFixed(2)}',
-                Icons.monetization_on,
-                tokens.chartPalette[1])),
-        const SizedBox(width: 16),
+          child: SoftStatsKpiCard(
+            label: '总采购额',
+            value: '¥${totalAmount.toStringAsFixed(2)}',
+            icon: Icons.monetization_on_outlined,
+            accent: tokens.secondaryAccent,
+            hint: '筛选范围合计',
+          ),
+        ),
+        const SizedBox(width: 12),
         Expanded(
-            child: _buildSummaryCard('总采购量', totalQuantity.toString(),
-                Icons.inventory_2, tokens.chartPalette[3])),
-        const SizedBox(width: 16),
+          child: SoftStatsKpiCard(
+            label: '总采购量',
+            value: totalQuantity.toString(),
+            icon: Icons.inventory_2_outlined,
+            accent: tokens.warning,
+            hint: '材料件数累计',
+          ),
+        ),
+        const SizedBox(width: 12),
         Expanded(
-            child: _buildSummaryCard(
-                '材料种类',
-                uniqueMaterials.toString(),
-                Icons.category,
-                tokens.chartPalette[4 % tokens.chartPalette.length])),
+          child: SoftStatsKpiCard(
+            label: '材料种类',
+            value: uniqueMaterials.toString(),
+            icon: Icons.category_outlined,
+            accent: tokens.error,
+            hint: '去重后种类数',
+          ),
+        ),
       ],
     );
   }
 
-  Widget _buildSummaryCard(
-      String title, String value, IconData icon, Color color) {
-    final tokens = context.tokens;
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(tokens.borderRadius),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(title,
-                  style: TextStyle(
-                      color: color, fontSize: 14, fontWeight: FontWeight.w500)),
-              Icon(icon, color: color, size: 24),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(value,
-              style: TextStyle(
-                  color: color, fontSize: 24, fontWeight: FontWeight.bold)),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildChartCard(String title, Widget chart) {
+  Widget _buildSupplierShare(List<MapEntry<String, double>> share) {
     final tokens = context.tokens;
     final colors = context.colors;
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: tokens.cardBackground,
-        borderRadius: BorderRadius.circular(tokens.borderRadius),
-        boxShadow: tokens.cardShadow,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title,
-              style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: colors.onSurface)),
-          const SizedBox(height: 16),
-          Expanded(child: chart),
-        ],
-      ),
+    final total = share.fold<double>(0, (s, e) => s + e.value);
+    if (total <= 0 || share.isEmpty) {
+      return Center(
+          child: Text('暂无数据', style: TextStyle(color: tokens.textMuted)));
+    }
+    final palette = tokens.chartPalette;
+    final sections = <PieChartSectionData>[];
+    for (var i = 0; i < share.length; i++) {
+      sections.add(PieChartSectionData(
+        color: palette[i % palette.length],
+        value: share[i].value,
+        title: '',
+        radius: 28,
+      ));
+    }
+    return Column(
+      children: [
+        Expanded(
+          child: Row(
+            children: [
+              SizedBox(
+                width: 92,
+                height: 92,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    PieChart(
+                      PieChartData(
+                        sectionsSpace: 2,
+                        centerSpaceRadius: 24,
+                        sections: sections,
+                        startDegreeOffset: -90,
+                      ),
+                    ),
+                    Text(
+                      '供应商\n份额',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: colors.onSurface,
+                        height: 1.15,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: ListView(
+                  children: [
+                    for (var i = 0; i < share.length; i++)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 3),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 10,
+                              height: 10,
+                              decoration: BoxDecoration(
+                                color: palette[i % palette.length],
+                                borderRadius: BorderRadius.circular(3),
+                              ),
+                            ),
+                            const SizedBox(width: 7),
+                            Expanded(
+                              child: Text(
+                                share[i].key,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: colors.onSurface,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              '${(share[i].value * 100 / total).toStringAsFixed(0)}%',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: tokens.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            '由采购单 supplier 字段按金额聚合。',
+            style: TextStyle(
+              fontSize: 11,
+              color: tokens.textMuted,
+              height: 1.45,
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -764,114 +783,90 @@ class PurchaseStatsDialogState extends State<PurchaseStatsDialog> {
   }
 
   Widget _buildTopMaterialsCard(
-      List<MapEntry<String, num>> topMaterials, String title, String prefix) {
+      List<MapEntry<String, num>> topMaterials, String title, String prefix,
+      {String? badge}) {
     final tokens = context.tokens;
     final colors = context.colors;
     final double totalValue =
         topMaterials.fold(0.0, (sum, item) => sum + item.value);
 
-    // 根据标题判断是金额排行还是数量排行，使用不同的颜色
-    final bool isAmountRanking = title.contains('金额');
-    final Color primaryColor =
-        isAmountRanking ? tokens.chartPalette[1] : tokens.chartPalette[3];
+    final bool isAmountRanking = (badge ?? title).contains('金额');
+    final Color barColor =
+        isAmountRanking ? tokens.primaryAccent : tokens.warning;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: tokens.cardBackground,
-        borderRadius: BorderRadius.circular(tokens.borderRadius),
-        boxShadow: tokens.cardShadow,
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.inventory, color: primaryColor, size: 20),
-                const SizedBox(width: 8),
-                Text(title,
-                    style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: primaryColor)),
-              ],
-            ),
-            const Divider(height: 24),
-            Expanded(
-              child: topMaterials.isEmpty
-                  ? Center(
-                      child: Text('暂无数据',
-                          style: TextStyle(color: tokens.textMuted)))
-                  : ListView(
-                      children: topMaterials.map((material) {
-                        final percentage = totalValue == 0
-                            ? 0.0
-                            : (material.value / totalValue) * 100;
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  CircleAvatar(
-                                    radius: 12,
-                                    backgroundColor:
-                                        primaryColor.withValues(alpha: 0.1),
-                                    child: Text(
-                                      '${topMaterials.indexOf(material) + 1}',
-                                      style: TextStyle(
-                                        color: primaryColor,
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 11,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      material.key,
-                                      style: TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w500,
-                                          color: colors.onSurface),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    '$prefix${prefix == '¥' ? material.value.toStringAsFixed(2) : material.value}',
-                                    style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.bold,
-                                        color: primaryColor),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    '${percentage.toStringAsFixed(1)}%',
-                                    style: TextStyle(
-                                        fontSize: 11, color: tokens.textMuted),
-                                  ),
-                                ],
+    return SoftStatsSectionCard(
+      title: title,
+      badge: badge,
+      child: topMaterials.isEmpty
+          ? Center(
+              child: Text('暂无数据', style: TextStyle(color: tokens.textMuted)))
+          : ListView.builder(
+              itemCount: topMaterials.length,
+              itemBuilder: (context, index) {
+                final material = topMaterials[index];
+                final percentage =
+                    totalValue == 0 ? 0.0 : (material.value / totalValue) * 100;
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  child: Row(
+                    children: [
+                      SoftStatsRankBadge(index: index),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              material.key,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: colors.onSurface,
                               ),
-                              const SizedBox(height: 4),
-                              LinearProgressIndicator(
-                                value: percentage / 100,
-                                backgroundColor: tokens.divider,
+                            ),
+                            const SizedBox(height: 4),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(999),
+                              child: LinearProgressIndicator(
+                                value: (percentage / 100).clamp(0.0, 1.0),
+                                minHeight: 6,
+                                backgroundColor: tokens.mutedBackground,
                                 valueColor:
-                                    AlwaysStoppedAnimation<Color>(primaryColor),
+                                    AlwaysStoppedAnimation<Color>(barColor),
                               ),
-                            ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            '$prefix${prefix == '¥' ? material.value.toStringAsFixed(2) : material.value}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: colors.onSurface,
+                            ),
                           ),
-                        );
-                      }).toList(),
-                    ),
+                          Text(
+                            '${percentage.toStringAsFixed(1)}%',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              color: tokens.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                );
+              },
             ),
-          ],
-        ),
-      ),
     );
   }
 }

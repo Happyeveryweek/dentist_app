@@ -8,7 +8,6 @@ import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:flutter/foundation.dart';
 import 'package:mysql1/mysql1.dart';
-import '../providers/database_provider.dart';
 
 import '../providers/patient_provider.dart';
 import '../providers/user_provider.dart';
@@ -19,11 +18,9 @@ import '../models/financial_item.dart';
 import '../models/data_source.dart';
 import '../data_sources/financial_data_source.dart';
 import '../features/financial/services/financial_query_service.dart';
-import '../features/financial/services/financial_sync_service.dart';
 import '../features/financial/services/financial_permission_service.dart';
 import '../features/financial/services/financial_data_source_initializer.dart';
 import '../features/financial/helpers/financial_cache_helper.dart';
-import '../services/module_mysql_connection_service.dart';
 import '../utils/log_manager.dart';
 
 /// 财务管理提供者
@@ -54,6 +51,9 @@ class FinancialProvider extends ChangeNotifier with ReplicaProviderMixin {
   // 缓存助手
   final FinancialCacheHelper _cacheHelper = FinancialCacheHelper();
 
+  /// 按收费记录缓存明细（避免编辑弹窗每次空等 DB/MySQL）
+  final Map<int, List<FinancialItem>> _itemsByRecordCache = {};
+
   // 数据库提供者引用（用于获取最新连接）
   dynamic _databaseProvider;
 
@@ -74,25 +74,6 @@ class FinancialProvider extends ChangeNotifier with ReplicaProviderMixin {
         getCurrentDataSource: () => _currentDataSource,
         getDoctorFilter: () => _permissionService.getDoctorFilter(),
         isInitialized: () => initialized,
-      );
-  ModuleMysqlConnectionService? _mysqlConnectionServiceInstance;
-  ModuleMysqlConnectionService get _mysqlConnectionService =>
-      _mysqlConnectionServiceInstance ??= ModuleMysqlConnectionService(
-        logTag: 'FinancialMysqlConnectionService',
-        getDatabaseProvider: () => _databaseProvider is DatabaseProvider
-            ? _databaseProvider as DatabaseProvider
-            : null,
-        getCachedConnection: () => _mysqlConnection,
-        setCachedConnection: (connection) {
-          _mysqlConnection = connection;
-        },
-        getEffectiveDataSourceType: () => _effectiveDataSourceType,
-      );
-  FinancialSyncService? _syncServiceInstance;
-  FinancialSyncService get _syncService =>
-      _syncServiceInstance ??= FinancialSyncService(
-        getSyncMysqlConnection: () => _syncMysqlConnection,
-        getEffectiveDataSourceType: () => _effectiveDataSourceType,
       );
   FinancialPermissionService? _permissionServiceInstance;
   FinancialPermissionService get _permissionService =>
@@ -178,54 +159,40 @@ class FinancialProvider extends ChangeNotifier with ReplicaProviderMixin {
     return _dataSourceInitializer.getCurrentDataSource();
   }
 
-  /// 获取同步用的 MySQL 连接
-  /// - 自动从DatabaseProvider获取最新连接，确保连接有效
-  /// - 不能使用_currentMysqlConnection（它在SQLite模式下不会获取连接）
-  MySqlConnection? get _syncMysqlConnection =>
-      _mysqlConnectionService.getSyncConnection();
   // 清除缓存
   void clearCache() {
     _cacheHelper.clearCache();
+    _itemsByRecordCache.clear();
     _financialsNeedRefresh = true; // 标记需要刷新
     // 延迟通知以避免在build阶段调用setState
     Future.microtask(() => notifyListeners());
   }
 
-  // 处理数据变更后的缓存清理和同步
+  /// 同步窥视缓存（不触发 IO）
+  List<FinancialItem>? peekFinancialItemsByRecordId(int recordId) {
+    final cached = _itemsByRecordCache[recordId];
+    if (cached == null) return null;
+    return List<FinancialItem>.from(cached);
+  }
+
+  void cacheFinancialItemsForRecord(int recordId, List<FinancialItem> items) {
+    _itemsByRecordCache[recordId] = List<FinancialItem>.from(items);
+  }
+
+  void invalidateFinancialItemsCache([int? recordId]) {
+    if (recordId == null) {
+      _itemsByRecordCache.clear();
+    } else {
+      _itemsByRecordCache.remove(recordId);
+    }
+  }
+
+  // 处理数据变更后的缓存清理
   void _handleAfterDataChange({bool clearCache = true}) {
     if (clearCache) {
       this.clearCache();
     }
     markFinancialsNeedRefresh();
-  }
-
-  // 同步财务记录到MySQL
-  void _syncFinancialRecordToMySQL(
-      Map<String, dynamic> recordMap, int recordId) {
-    if (_syncService.needsSync) {
-      _syncService.syncFinancialRecordToMySQL(recordMap, recordId);
-    }
-  }
-
-  // 同步财务项目到MySQL
-  void _syncFinancialItemToMySQL(Map<String, dynamic> itemMap, int itemId) {
-    if (_syncService.needsSync) {
-      _syncService.syncFinancialItemToMySQL(itemMap, itemId);
-    }
-  }
-
-  // 同步删除财务记录到MySQL
-  void _syncDeleteFinancialRecordToMySQL(int id) {
-    if (_syncService.needsSync) {
-      _syncService.syncDeleteFinancialRecordToMySQL(id);
-    }
-  }
-
-  // 同步删除财务项目到MySQL
-  void _syncDeleteFinancialItemToMySQL(int id) {
-    if (_syncService.needsSync) {
-      _syncService.syncDeleteFinancialItemToMySQL(id);
-    }
   }
 
   // 构造函数
@@ -449,13 +416,8 @@ class FinancialProvider extends ChangeNotifier with ReplicaProviderMixin {
       // 使用数据源模式（统一接口）
       final recordId = await _currentDataSource.createFinancialRecord(record);
 
-      // 处理数据变更后的缓存清理和同步
+      // 处理数据变更后的缓存清理
       _handleAfterDataChange(clearCache: true);
-
-      // 同步到MySQL
-      final recordMap = record.toMap();
-      recordMap['id'] = recordId;
-      _syncFinancialRecordToMySQL(recordMap, recordId);
 
       return recordId;
     } catch (e) {
@@ -477,12 +439,6 @@ class FinancialProvider extends ChangeNotifier with ReplicaProviderMixin {
         // 更新不触发整页刷新，避免界面闪烁
         _cacheHelper.clearCache();
         _financialsNeedRefresh = false;
-
-        // 同步到MySQL
-        final recordId = record.id;
-        if (recordId != null) {
-          _syncFinancialRecordToMySQL(record.toMap(), recordId);
-        }
       }
       return success;
     } catch (e) {
@@ -501,11 +457,8 @@ class FinancialProvider extends ChangeNotifier with ReplicaProviderMixin {
       // 使用数据源模式（统一接口）
       final success = await _currentDataSource.deleteFinancialRecord(id);
       if (success) {
-        // 处理数据变更后的缓存清理和同步
+        // 处理数据变更后的缓存清理
         _handleAfterDataChange(clearCache: true);
-
-        // 同步删除到MySQL
-        _syncDeleteFinancialRecordToMySQL(id);
       }
       return success;
     } catch (e) {
@@ -514,20 +467,80 @@ class FinancialProvider extends ChangeNotifier with ReplicaProviderMixin {
     }
   }
 
-  // 获取财务项目
+  /// 后台用 MySQL 主库刷新收费明细缓存（不阻塞 UI）。
+  void _softRefreshFinancialItemsFromMysql(int recordId) {
+    if (protocolSession != null) return;
+    if (!_effectiveDataSourceType.isMySqlDataSource) return;
+    final mysql = _dataSourceInitializer.mysqlDataSource;
+    if (mysql == null) return;
+    unawaited(() async {
+      try {
+        final items = await mysql.getFinancialItemsByRecordId(recordId);
+        cacheFinancialItemsForRecord(recordId, items);
+      } catch (e) {
+        LogManager.w(
+            'FinancialProvider', '财务明细 MySQL 软刷新失败 recordId=$recordId: $e');
+      }
+    }());
+  }
+
+  /// 获取财务明细：内存 → SQLite 本地副本 →（本地为空时）当前数据源。
+  /// 查看/编辑弹窗优先本地，避免每次等 MySQL 转圈。
   Future<List<FinancialItem>> getFinancialItemsByRecordId(int recordId) async {
     if (!initialized) {
       throw Exception('数据库未初始化');
     }
 
+    final cached = _itemsByRecordCache[recordId];
+    // 仅非空内存缓存直接返回；空列表仍走 SQLite/MySQL。
+    if (cached != null && cached.isNotEmpty) {
+      _softRefreshFinancialItemsFromMysql(recordId);
+      return List<FinancialItem>.from(cached);
+    }
+
     try {
-      // 使用数据源模式（统一接口）
+      final sqlite = _dataSourceInitializer.sqliteDataSource;
+      if (protocolSession == null && sqlite != null) {
+        try {
+          final local = await sqlite.getFinancialItemsByRecordId(recordId);
+          if (local.isNotEmpty || !_effectiveDataSourceType.isMySqlDataSource) {
+            cacheFinancialItemsForRecord(recordId, local);
+            if (local.isNotEmpty) {
+              _softRefreshFinancialItemsFromMysql(recordId);
+            }
+            return List<FinancialItem>.from(local);
+          }
+        } catch (e) {
+          LogManager.w('FinancialProvider', '财务明细读 SQLite 失败，回退当前数据源: $e');
+        }
+      }
+
       final items =
           await _currentDataSource.getFinancialItemsByRecordId(recordId);
-      return items;
+      cacheFinancialItemsForRecord(recordId, items);
+      return List<FinancialItem>.from(items);
     } catch (e) {
-      return [];
+      return List<FinancialItem>.from(
+          _itemsByRecordCache[recordId] ?? const []);
     }
+  }
+
+  /// 按患者读财务记录头：优先 SQLite 本地副本（详情页首屏）。
+  Future<List<FinancialRecord>> getFinancialRecordsByPatientIdLocalFirst(
+      int patientId) async {
+    if (!initialized) return [];
+    final sqlite = _dataSourceInitializer.sqliteDataSource;
+    if (protocolSession == null && sqlite != null) {
+      try {
+        final local = await sqlite.getFinancialRecordsByPatientId(patientId);
+        if (local.isNotEmpty || !_effectiveDataSourceType.isMySqlDataSource) {
+          return local;
+        }
+      } catch (e) {
+        LogManager.w('FinancialProvider', '患者财务记录读 SQLite 失败，回退当前数据源: $e');
+      }
+    }
+    return getFinancialRecordsByPatientId(patientId);
   }
 
   // 添加财务项目
@@ -549,14 +562,10 @@ class FinancialProvider extends ChangeNotifier with ReplicaProviderMixin {
 
       // 使用数据源模式（统一接口）
       final id = await _currentDataSource.createFinancialItem(item);
+      invalidateFinancialItemsCache(item.financialRecordId);
 
-      // 处理数据变更后的缓存清理和同步（财务项目不清理缓存，只标记刷新）
+      // 处理数据变更后的缓存清理（财务项目不清理缓存，只标记刷新）
       _handleAfterDataChange(clearCache: false);
-
-      // 同步到MySQL
-      final itemMap = item.toMap();
-      itemMap['id'] = id;
-      _syncFinancialItemToMySQL(itemMap, id);
 
       return id;
     } catch (e) {
@@ -575,15 +584,10 @@ class FinancialProvider extends ChangeNotifier with ReplicaProviderMixin {
       // 使用数据源模式（统一接口）
       final success = await _currentDataSource.updateFinancialItem(item);
       if (success) {
+        invalidateFinancialItemsCache(item.financialRecordId);
         // 更新不触发整页刷新，避免界面闪烁
         _cacheHelper.clearCache();
         _financialsNeedRefresh = false;
-
-        // 同步到MySQL
-        final itemId = item.id;
-        if (itemId != null) {
-          _syncFinancialItemToMySQL(item.toMap(), itemId);
-        }
       }
       return success;
     } catch (e) {
@@ -600,12 +604,11 @@ class FinancialProvider extends ChangeNotifier with ReplicaProviderMixin {
 
     try {
       // 使用数据源模式（统一接口）
+      // 先清该记录明细缓存（删除后列表需重取）
+      invalidateFinancialItemsCache();
       final success = await _currentDataSource.deleteFinancialItem(id);
       if (success) {
         _handleAfterDataChange();
-
-        // 同步删除到MySQL
-        _syncDeleteFinancialItemToMySQL(id);
       }
       return success;
     } catch (e) {
@@ -701,6 +704,7 @@ class FinancialProvider extends ChangeNotifier with ReplicaProviderMixin {
     List<int>? patientIds,
     DateTime? startDate,
     DateTime? endDate,
+    bool debtOnly = false,
   }) async {
     final key = FinancialCacheHelper.buildQueryKey([
       _effectiveDataSourceType,
@@ -712,6 +716,7 @@ class FinancialProvider extends ChangeNotifier with ReplicaProviderMixin {
       patientIds ?? const <int>[],
       startDate,
       endDate,
+      debtOnly,
     ]);
     final cached = _cacheHelper.getPatientPage(key);
     if (cached != null) return cached;
@@ -724,6 +729,7 @@ class FinancialProvider extends ChangeNotifier with ReplicaProviderMixin {
       patientIds: patientIds,
       startDate: startDate,
       endDate: endDate,
+      debtOnly: debtOnly,
     );
     _cacheHelper.putPatientPage(key, result);
     return result;
@@ -914,6 +920,4 @@ class FinancialProvider extends ChangeNotifier with ReplicaProviderMixin {
     _cacheHelper.putItemPage(key, items);
     return items;
   }
-
-  // =================== SQLite→MySQL 同步方法 ===================
 }

@@ -40,6 +40,7 @@ import 'utils/app_paths.dart';
 import 'services/data_sync/sync_session_factory.dart';
 import 'utils/log_manager.dart';
 import 'utils/single_instance.dart';
+import 'utils/windows_foreground.dart';
 import 'services/medical_template_service.dart';
 import 'config/app_defaults.dart';
 import 'models/data_source.dart';
@@ -53,13 +54,28 @@ void main() async {
   // 确保Flutter绑定初始化
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Windows平台单实例检测
+  // Windows平台单实例检测：优先激活已有主窗口，失败再显示紧凑提示页
   if (Platform.isWindows) {
-    final isUnique = await SingleInstance.checkSingleInstance();
-    if (!isUnique) {
+    final instance = await SingleInstance.acquire();
+    if (!instance.isPrimary) {
+      final activated = WindowsForeground.activateExisting(
+        hwnd: instance.existingHwnd,
+        pid: instance.existingPid,
+        windowTitle: defaultAppName,
+      );
+      if (activated) {
+        // 静默成功：已将主窗口置于前台
+        exit(0);
+      }
+
       try {
         await windowManager.ensureInitialized();
+        const duplicateSize = Size(520, 560);
         const duplicateWindowOptions = WindowOptions(
+          size: duplicateSize,
+          minimumSize: duplicateSize,
+          maximumSize: duplicateSize,
+          center: true,
           title: defaultAppName,
           titleBarStyle: TitleBarStyle.normal,
           windowButtonVisibility: true,
@@ -67,6 +83,10 @@ void main() async {
         await windowManager.waitUntilReadyToShow(
           duplicateWindowOptions,
           () async {
+            try {
+              await windowManager.setResizable(false);
+              await windowManager.setMaximizable(false);
+            } catch (_) {}
             await windowManager.show();
             await windowManager.focus();
           },
@@ -75,8 +95,12 @@ void main() async {
         // 重复打开提示页属于兜底路径，窗口初始化失败时继续展示提示内容即可。
       }
 
-      // 已有实例在运行，显示提示页并由页面控制倒计时退出
-      runApp(const AlreadyRunningApp());
+      runApp(
+        AlreadyRunningApp(
+          existingPid: instance.existingPid,
+          existingHwnd: instance.existingHwnd,
+        ),
+      );
       return;
     }
   }
@@ -143,6 +167,9 @@ void main() async {
           await windowManager.show();
           await windowManager.focus();
         });
+        // 将真实 HWND 写入锁文件，供二次启动激活
+        // ignore: unawaited_futures
+        SingleInstance.captureAndStoreHwnd(windowTitle: defaultAppName);
         LogManager.i('Main', 'Windows窗口初始化成功');
       } catch (e, stackTrace) {
         LogManager.e('Main', 'Windows窗口初始化失败',
@@ -182,7 +209,8 @@ void main() async {
         } catch (_) {
           SyncSessionFactory.diagnosticRequired = true;
           SyncRuntime.instance.requiresConfiguredSession = true;
-          SyncSessionFactory.configurationWarning = '当前 MySQL 专属副本或连接无法打开。请先诊断，不会切到旧 SQLite 继续录入。';
+          SyncSessionFactory.configurationWarning =
+              '当前 MySQL 专属副本或连接无法打开。请先诊断，不会切到旧 SQLite 继续录入。';
         }
       } catch (e, stackTrace) {
         LogManager.e('Main', '数据库工厂初始化失败', error: e, stackTrace: stackTrace);
@@ -254,32 +282,51 @@ class ErrorApp extends StatelessWidget {
 
 // 应用已运行提示界面
 class AlreadyRunningApp extends StatelessWidget {
-  const AlreadyRunningApp({Key? key}) : super(key: key);
+  const AlreadyRunningApp({
+    Key? key,
+    this.existingPid,
+    this.existingHwnd,
+  }) : super(key: key);
+
+  final int? existingPid;
+  final int? existingHwnd;
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF8F74A8)),
-        useMaterial3: true,
+      theme: AppTheme.standardTheme(),
+      home: AlreadyRunningScreen(
+        existingPid: existingPid,
+        existingHwnd: existingHwnd,
       ),
-      home: const AlreadyRunningScreen(),
     );
   }
 }
 
 class AlreadyRunningScreen extends StatefulWidget {
-  const AlreadyRunningScreen({Key? key}) : super(key: key);
+  const AlreadyRunningScreen({
+    Key? key,
+    this.existingPid,
+    this.existingHwnd,
+  }) : super(key: key);
+
+  final int? existingPid;
+  final int? existingHwnd;
 
   @override
   State<AlreadyRunningScreen> createState() => _AlreadyRunningScreenState();
 }
 
 class _AlreadyRunningScreenState extends State<AlreadyRunningScreen> {
+  static const Color _clinicGreen = Color(0xFF2F9E6E);
   static const int _initialSeconds = 5;
+
   int _secondsRemaining = _initialSeconds;
   Timer? _countdownTimer;
+  bool _activating = false;
+  String _statusText = '未能自动切换到已打开窗口';
+  bool _statusOk = false;
 
   @override
   void initState() {
@@ -306,6 +353,35 @@ class _AlreadyRunningScreenState extends State<AlreadyRunningScreen> {
     super.dispose();
   }
 
+  Future<void> _switchToExisting() async {
+    if (_activating) return;
+    setState(() => _activating = true);
+    try {
+      final ok = WindowsForeground.activateExisting(
+        hwnd: widget.existingHwnd,
+        pid: widget.existingPid,
+        windowTitle: defaultAppName,
+      );
+      if (!mounted) return;
+      setState(() {
+        _statusOk = ok;
+        _statusText = ok ? '已将主窗口置于前台' : '未能切换，请手动点击任务栏图标';
+        _activating = false;
+      });
+      if (ok) {
+        await Future<void>.delayed(const Duration(milliseconds: 600));
+        await _exitApp();
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _statusOk = false;
+        _statusText = '切换失败，请手动点击任务栏图标';
+        _activating = false;
+      });
+    }
+  }
+
   Future<void> _exitApp() async {
     _countdownTimer?.cancel();
     try {
@@ -320,88 +396,201 @@ class _AlreadyRunningScreenState extends State<AlreadyRunningScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
     return Scaffold(
-      backgroundColor: const Color(0xFFF4EDF7),
+      backgroundColor: const Color(0xFFF3F5F7),
       body: Center(
-        child: Container(
-          padding: const EdgeInsets.all(40),
-          constraints: const BoxConstraints(maxWidth: 560),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 92,
-                height: 92,
-                decoration: BoxDecoration(
-                  color: colorScheme.errorContainer,
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.info_outline_rounded,
-                  color: colorScheme.error,
-                  size: 54,
-                ),
-              ),
-              const SizedBox(height: 28),
-              Text(
-                '应用已经打开',
-                style: theme.textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: colorScheme.onSurface,
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                '检测到$defaultAppName已经在运行。\n\n为了避免数据冲突，不允许重复打开多个实例。\n请切换到已打开的窗口继续操作。',
-                textAlign: TextAlign.center,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  height: 1.6,
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 28),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: colorScheme.outlineVariant,
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.schedule_rounded,
-                      color: colorScheme.primary,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        '此窗口将在 $_secondsRemaining 秒后自动退出，也可以手动点击下方按钮关闭。',
-                        style: theme.textTheme.bodyLarge?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                          height: 1.5,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 20),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  height: 132,
+                  width: double.infinity,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    alignment: Alignment.topCenter,
+                    children: [
+                      Container(
+                        height: 108,
+                        width: double.infinity,
+                        decoration: BoxDecoration(
+                          color: _clinicGreen,
+                          borderRadius: BorderRadius.circular(18),
                         ),
                       ),
+                      Positioned(
+                        bottom: 0,
+                        child: Container(
+                          width: 72,
+                          height: 72,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.10),
+                                blurRadius: 12,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
+                          ),
+                          child: const Icon(
+                            Icons.filter_none_rounded,
+                            color: _clinicGreen,
+                            size: 32,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 22),
+                const Text(
+                  '应用已在运行',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF1A2B3A),
+                    height: 1.3,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  '检测到本机已有$defaultAppName在运行。为避免数据冲突，请使用已打开的窗口。',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 14,
+                    height: 1.55,
+                    color: Color(0xFF5B6B7C),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: _statusOk
+                        ? _clinicGreen.withValues(alpha: 0.12)
+                        : const Color(0xFFFFF4E5),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        _statusOk
+                            ? Icons.check_circle_rounded
+                            : Icons.info_outline_rounded,
+                        size: 16,
+                        color:
+                            _statusOk ? _clinicGreen : const Color(0xFFB26A00),
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          _statusText,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: _statusOk
+                                ? _clinicGreen
+                                : const Color(0xFF8A5A00),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.schedule_rounded,
+                        color: Color(0xFF3B82F6),
+                        size: 22,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          '此提示将在 $_secondsRemaining 秒后自动关闭',
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            height: 1.4,
+                            color: Color(0xFF5B6B7C),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+                SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: FilledButton.icon(
+                    onPressed: _activating ? null : _switchToExisting,
+                    icon: _activating
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.open_in_new_rounded, size: 20),
+                    label: Text(_activating ? '正在切换…' : '切换到已打开窗口'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: _clinicGreen,
+                      foregroundColor: Colors.white,
+                      disabledBackgroundColor:
+                          _clinicGreen.withValues(alpha: 0.6),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
-                  ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 28),
-              FilledButton.icon(
-                onPressed: _exitApp,
-                icon: const Icon(Icons.exit_to_app_rounded),
-                label: const Text('立即退出'),
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(160, 48),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  height: 46,
+                  child: OutlinedButton(
+                    onPressed: _exitApp,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF1A2B3A),
+                      side: const BorderSide(color: Color(0xFFD0D7DE)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    child: const Text('立即退出'),
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 14),
+                const Text(
+                  '关闭后可继续在已打开的主窗口中操作',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Color(0xFF8A97A5),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -594,22 +783,29 @@ class _AppWithProvidersState extends State<AppWithProviders> {
     Future<void>(() async {
       if (!mounted || _backupUser?.currentUser == null) return;
       final session = SyncRuntime.instance.session;
-      if (session is PatientSyncSession && !session.authenticatedForMaintenance) return;
+      if (session is PatientSyncSession && !session.authenticatedForMaintenance)
+        return;
       final settings = _backupSettings;
       if (settings == null) return;
-      try { await TargetBackupService.checkDue(settings); }
-      catch (_) { LogManager.w('Main', '自动备份未完成，请在备份设置检查目标与目录'); }
+      try {
+        await TargetBackupService.checkDue(settings);
+      } catch (_) {
+        LogManager.w('Main', '自动备份未完成，请在备份设置检查目标与目录');
+      }
     });
   }
+
   void _startBackupSchedule(SettingsProvider settings) {
     if (_backupTimer != null) return;
     _backupSettings = settings;
     _backupUser = context.read<UserProvider>();
     _backupUser?.addListener(_scheduleBackupCheck);
     settings.addListener(_scheduleBackupCheck);
-    _backupTimer = Timer.periodic(const Duration(minutes: 1), (_) => _scheduleBackupCheck());
+    _backupTimer = Timer.periodic(
+        const Duration(minutes: 1), (_) => _scheduleBackupCheck());
     _scheduleBackupCheck();
   }
+
   @override
   void dispose() {
     _backupTimer?.cancel();
@@ -992,7 +1188,9 @@ class _AppWithProvidersState extends State<AppWithProviders> {
         routes: {
           '/login': (context) => const LoginScreen(),
         },
-        home: SyncSessionFactory.diagnosticRequired ? const DatabaseDiagnosticsPage() : const LoginScreen(),
+        home: SyncSessionFactory.diagnosticRequired
+            ? const DatabaseDiagnosticsPage()
+            : const LoginScreen(),
       );
     } catch (e) {
       LogManager.e('Main', 'AppWithProviders build错误', error: e);

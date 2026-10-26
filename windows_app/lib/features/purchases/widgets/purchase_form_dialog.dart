@@ -10,12 +10,11 @@ import '../../../models/purchase_item.dart';
 import '../../../providers/purchase_provider.dart';
 import '../../../providers/material_provider.dart';
 import '../../../providers/user_provider.dart';
-import '../../../widgets/dental_icons.dart';
+import '../../../widgets/themed_dialog_shell.dart';
 import '../../../widgets/success_toast.dart';
 import '../widgets/material_selection_dialog.dart';
 import 'purchase_form_basic_info_section.dart';
 import 'purchase_form_item_list_section.dart';
-import 'purchase_form_actions_section.dart';
 import '../../../utils/log_manager.dart';
 
 /// 采购记录表单对话框
@@ -23,11 +22,15 @@ import '../../../utils/log_manager.dart';
 class PurchaseFormDialog extends StatefulWidget {
   final PurchaseRecord? record;
   final VoidCallback? onSaved;
+  final List<PurchaseItem> initialItems;
+  final Future<List<PurchaseItem>>? pendingItems;
 
   const PurchaseFormDialog({
     super.key,
     this.record,
     this.onSaved,
+    this.initialItems = const [],
+    this.pendingItems,
   });
 
   @override
@@ -48,6 +51,7 @@ class _PurchaseFormDialogState extends State<PurchaseFormDialog>
   final List<TextEditingController> _unitControllers = [];
 
   bool _isLoading = false;
+  bool _itemsLoading = false;
 
   @override
   void initState() {
@@ -96,58 +100,97 @@ class _PurchaseFormDialogState extends State<PurchaseFormDialog>
       text: isEditing ? (widget.record?.notes ?? '') : defaultNotes,
     );
 
-    if (isEditing) {
+    // 有预载则立即展示；无预载时显示加载态，避免误显示「暂无采购项目」。
+    _applyItems(widget.initialItems, clearFirst: true);
+    final pending = widget.pendingItems;
+    final recordId = existingRecord?.id;
+    if (_purchaseItems.isEmpty && (pending != null || recordId != null)) {
+      _itemsLoading = true;
+    }
+    if (pending != null) {
+      pending.then((items) {
+        if (!mounted) return;
+        _applyItems(items, clearFirst: true);
+        setState(() => _itemsLoading = false);
+      }).catchError((Object e, StackTrace st) {
+        LogManager.e('PurchaseFormDialog', '加载采购项目失败', error: e);
+        if (mounted) setState(() => _itemsLoading = false);
+      });
+    } else if (isEditing && _purchaseItems.isEmpty) {
       _loadExistingItems();
     }
   }
 
+  void _applyItems(List<PurchaseItem> items, {required bool clearFirst}) {
+    if (clearFirst) {
+      final oldMaterial =
+          List<TextEditingController>.from(_materialNameControllers);
+      final oldQty = List<TextEditingController>.from(_quantityControllers);
+      final oldPrice = List<TextEditingController>.from(_unitPriceControllers);
+      final oldUnit = List<TextEditingController>.from(_unitControllers);
+      _purchaseItems.clear();
+      _materialNameControllers.clear();
+      _quantityControllers.clear();
+      _unitPriceControllers.clear();
+      _unitControllers.clear();
+      // 延后释放，避免仍挂在树上的旧 Controller 被同步 dispose。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        for (final c in oldMaterial) {
+          c.dispose();
+        }
+        for (final c in oldQty) {
+          c.dispose();
+        }
+        for (final c in oldPrice) {
+          c.dispose();
+        }
+        for (final c in oldUnit) {
+          c.dispose();
+        }
+      });
+    }
+    for (final item in items) {
+      _purchaseItems.add({
+        'id': item.id,
+        'createdAt': item.createdAt,
+        'materialId': item.materialId,
+        'materialName': item.materialName,
+        'quantity': item.quantity,
+        'unitPrice': item.unitPrice,
+        'totalPrice': item.totalPrice,
+        'unit': item.unit ?? '个',
+      });
+      _materialNameControllers
+          .add(TextEditingController(text: item.materialName));
+      _quantityControllers
+          .add(TextEditingController(text: item.quantity.toString()));
+      _unitPriceControllers.add(TextEditingController(
+          text: item.unitPrice == 0.0 ? '' : item.unitPrice.toString()));
+      _unitControllers.add(TextEditingController(text: item.unit ?? '个'));
+    }
+  }
+
   Future<void> _loadExistingItems() async {
+    final existingRecord = widget.record;
+    final recordId = existingRecord?.id;
+    if (existingRecord == null || recordId == null) {
+      LogManager.w('PurchaseFormDialog', '加载采购明细时记录或ID为空');
+      if (mounted) setState(() => _itemsLoading = false);
+      return;
+    }
+    if (!_itemsLoading && _purchaseItems.isEmpty) {
+      setState(() => _itemsLoading = true);
+    }
     try {
       final purchaseProvider =
           Provider.of<PurchaseProvider>(context, listen: false);
-      final existingRecord = widget.record;
-      final recordId = existingRecord?.id;
-      if (existingRecord == null || recordId == null) {
-        LogManager.w('PurchaseFormDialog', '加载采购明细时记录或ID为空');
-        return;
-      }
       final items = await purchaseProvider.getPurchaseItemsByRecordId(recordId);
-
-      for (final item in items) {
-        _purchaseItems.add({
-          'id': item.id,
-          'createdAt': item.createdAt,
-          'materialId': item.materialId,
-          'materialName': item.materialName,
-          'quantity': item.quantity,
-          'unitPrice': item.unitPrice,
-          'totalPrice': item.totalPrice,
-          'unit': item.unit ?? '个',
-        });
-        _materialNameControllers
-            .add(TextEditingController(text: item.materialName));
-        _quantityControllers
-            .add(TextEditingController(text: item.quantity.toString()));
-        _unitPriceControllers.add(TextEditingController(
-            text: item.unitPrice == 0.0 ? '' : item.unitPrice.toString()));
-        _unitControllers.add(TextEditingController(text: item.unit ?? '个'));
-      }
-      setState(() {});
+      if (!mounted) return;
+      _applyItems(items, clearFirst: true);
+      setState(() => _itemsLoading = false);
     } catch (e) {
       LogManager.e('PurchaseFormDialog', '加载采购项目失败', error: e);
-      _purchaseItems.add({
-        'materialId': null,
-        'materialName': '加载失败，请重新添加',
-        'quantity': 1,
-        'unitPrice': 0.0,
-        'totalPrice': 0.0,
-        'unit': '个',
-      });
-      _materialNameControllers.add(TextEditingController(text: '加载失败，请重新添加'));
-      _quantityControllers.add(TextEditingController(text: '1'));
-      _unitPriceControllers.add(TextEditingController(text: ''));
-      _unitControllers.add(TextEditingController(text: '个'));
-      setState(() {});
+      if (mounted) setState(() => _itemsLoading = false);
     }
   }
 
@@ -216,7 +259,7 @@ class _PurchaseFormDialogState extends State<PurchaseFormDialog>
       setState(() {
         _purchaseItems[index]['materialId'] = selectedMaterial.id;
         _purchaseItems[index]['materialName'] = selectedMaterial.materialName;
-        _purchaseItems[index]['unit'] = selectedMaterial.unit;
+        _purchaseItems[index]['unit'] = selectedMaterial.unit ?? '个';
         if (selectedMaterial.defaultPrice > 0) {
           _purchaseItems[index]['unitPrice'] = selectedMaterial.defaultPrice;
           _purchaseItems[index]['totalPrice'] =
@@ -224,7 +267,7 @@ class _PurchaseFormDialogState extends State<PurchaseFormDialog>
                   selectedMaterial.defaultPrice;
         }
         _materialNameControllers[index].text = selectedMaterial.materialName;
-        _unitControllers[index].text = selectedMaterial.unit;
+        _unitControllers[index].text = selectedMaterial.unit ?? '个';
         if (selectedMaterial.defaultPrice > 0) {
           _unitPriceControllers[index].text =
               selectedMaterial.defaultPrice.toString();
@@ -500,110 +543,86 @@ class _PurchaseFormDialogState extends State<PurchaseFormDialog>
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tokens;
     final isEditing = widget.record != null;
-    final screenSize = MediaQuery.of(context).size;
 
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(24),
+    return ThemedDialogShell(
+      width: 700,
+      header: ThemedDialogHeader(
+        icon: isEditing ? Icons.edit_outlined : Icons.add_rounded,
+        title: isEditing ? '编辑采购记录' : '新增采购记录',
+        subtitle: isEditing ? '字段可改 · 项目表即时可见' : '基本信息 + 采购项目',
+        badge: isEditing ? '编辑' : '添加',
+        closeEnabled: !_isLoading,
       ),
-      clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          minWidth: 560,
-          maxWidth: 736,
-          maxHeight: screenSize.height * 0.9,
-        ),
-        child: SizedBox(
-          height: screenSize.height * 0.9,
-          child: Material(
-            color: tokens.cardBackground,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Icon(DentalIcons.shoppingCart,
-                          color: tokens.primaryAccent, size: 20),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          isEditing ? '编辑采购记录' : '新增采购记录',
-                          style:
-                              Theme.of(context).textTheme.titleLarge?.copyWith(
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: () => Navigator.of(context).pop(),
-                        icon: const Icon(Icons.close, size: 20),
-                        tooltip: '关闭',
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  PurchaseFormBasicInfoSection(
-                    dateController: _dateController,
-                    supplierController: _supplierController,
-                    doctorController: _doctorController,
-                    notesController: _notesController,
-                    isEditing: isEditing,
-                    initialDate: widget.record?.purchaseDate,
-                  ),
-                  const SizedBox(height: 16),
-                  Expanded(
-                    child: PurchaseFormItemListSection(
-                      purchaseItems: _purchaseItems,
-                      materialNameControllers: _materialNameControllers,
-                      quantityControllers: _quantityControllers,
-                      unitPriceControllers: _unitPriceControllers,
-                      unitControllers: _unitControllers,
-                      onAddItem: _addItem,
-                      onRemoveItem: _removeItem,
-                      onMaterialNameChanged: _onMaterialNameChanged,
-                      onQuantityChanged: _onQuantityChanged,
-                      onUnitChanged: _onUnitChanged,
-                      onUnitPriceChanged: _onUnitPriceChanged,
-                      onMaterialSelect: _onMaterialSelect,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: PurchaseFormActionsSection(
-                      isEditing: isEditing,
-                      isLoading: _isLoading,
-                      onCancel: () => Navigator.of(context).pop(),
-                      onSave: _onSave,
-                    ),
-                  ),
-                ],
+      body: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            PurchaseFormBasicInfoSection(
+              dateController: _dateController,
+              supplierController: _supplierController,
+              doctorController: _doctorController,
+              notesController: _notesController,
+              isEditing: isEditing,
+              initialDate: widget.record?.purchaseDate,
+            ),
+            const SizedBox(height: 12),
+            Expanded(
+              child: PurchaseFormItemListSection(
+                purchaseItems: _purchaseItems,
+                isLoading: _itemsLoading,
+                materialNameControllers: _materialNameControllers,
+                quantityControllers: _quantityControllers,
+                unitPriceControllers: _unitPriceControllers,
+                unitControllers: _unitControllers,
+                onAddItem: _addItem,
+                onRemoveItem: _removeItem,
+                onMaterialNameChanged: _onMaterialNameChanged,
+                onQuantityChanged: _onQuantityChanged,
+                onUnitChanged: _onUnitChanged,
+                onUnitPriceChanged: _onUnitPriceChanged,
+                onMaterialSelect: _onMaterialSelect,
               ),
             ),
-          ),
+          ],
         ),
+      ),
+      footer: ThemedDialogFooter(
+        cancelEnabled: !_isLoading,
+        primaryLabel: _isLoading ? '保存中…' : '保存',
+        primaryEnabled: !_isLoading,
+        onPrimary: _isLoading ? null : _onSave,
       ),
     );
   }
 }
 
-/// 显示采购记录表单对话框
+/// 显示采购记录表单对话框（对齐财务：预载 + pending，避免空「暂无」闪烁）。
 Future<bool?> showPurchaseFormDialog({
   required BuildContext context,
   PurchaseRecord? record,
   VoidCallback? onSaved,
+  List<PurchaseItem>? initialItems,
 }) {
   final purchaseProvider = context.read<PurchaseProvider>();
   final materialProvider = context.read<MaterialProvider>();
   final userProvider = context.read<UserProvider>();
+  final recordId = record?.id;
+  var seed = List<PurchaseItem>.from(initialItems ?? const []);
+  if (seed.isEmpty && recordId != null) {
+    seed = purchaseProvider.peekPurchaseItemsByRecordId(recordId) ?? [];
+  }
+  if (seed.isNotEmpty && recordId != null) {
+    purchaseProvider.cachePurchaseItemsForRecord(recordId, seed);
+  }
+  // 在弹窗打开前启动加载；首帧用 seed，无 seed 则显示加载态。
+  final pendingItems = recordId == null
+      ? null
+      : purchaseProvider.getPurchaseItemsByRecordId(recordId);
   return showDialog<bool>(
     context: context,
+    barrierDismissible: false,
     builder: (context) => MultiProvider(
       providers: [
         ChangeNotifierProvider<PurchaseProvider>.value(value: purchaseProvider),
@@ -613,6 +632,8 @@ Future<bool?> showPurchaseFormDialog({
       child: PurchaseFormDialog(
         record: record,
         onSaved: onSaved,
+        initialItems: seed,
+        pendingItems: pendingItems,
       ),
     ),
   );

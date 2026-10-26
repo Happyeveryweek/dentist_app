@@ -277,7 +277,11 @@ class SqliteFinancialDataSource implements FinancialDataSource {
     DateTime? startDate,
     DateTime? endDate,
     String? doctorFilter,
+    bool debtOnly = false,
   }) async {
+    final havingClause = debtOnly
+        ? 'HAVING (COALESCE(SUM(fi.item_price * COALESCE(fi.quantity, 1)), 0) - COALESCE(SUM(fi.total_price), 0)) > 0.005'
+        : '';
     final offset = (page - 1) * pageSize;
     final parts = _buildPatientAggregateQueryParts(
       patientIds: patientIds,
@@ -318,6 +322,7 @@ class SqliteFinancialDataSource implements FinancialDataSource {
         LEFT JOIN financial_items fi ON fi.financial_record_id = fr.id
         ${parts.whereClause}
         GROUP BY fr.patient_id
+        $havingClause
       ) t
     ''';
     final totalRes = await _database.rawQuery(totalQuery, parts.whereArgs);
@@ -335,6 +340,7 @@ class SqliteFinancialDataSource implements FinancialDataSource {
       LEFT JOIN financial_items fi ON fi.financial_record_id = fr.id
       ${parts.whereClause}
       GROUP BY fr.patient_id
+        $havingClause
       ORDER BY ${isDateOrder ? 'datetime($orderExprSql)' : orderExprSql} $sortOrder
       LIMIT ? OFFSET ?
     ''';

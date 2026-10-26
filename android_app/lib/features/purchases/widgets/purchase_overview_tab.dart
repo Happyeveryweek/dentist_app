@@ -3,19 +3,20 @@ import 'package:intl/intl.dart';
 
 import '../../../models/purchase_record.dart';
 import '../../../models/purchase_item.dart';
-import 'purchase_stat_card.dart';
-import '../../../widgets/single_line_amount_text.dart';
+import '../../../widgets/stats_mobile_chrome.dart';
 import '../services/purchase_amount_formatter.dart';
 
-/// 采购统计概览 Tab 页面组件
+/// 采购统计概览 Tab
 class PurchaseOverviewTab extends StatelessWidget {
   final List<PurchaseRecord> filteredRecords;
   final List<PurchaseItem> filteredItems;
+  final VoidCallback? onOpenRanking;
 
   const PurchaseOverviewTab({
     super.key,
     required this.filteredRecords,
     required this.filteredItems,
+    this.onOpenRanking,
   });
 
   @override
@@ -31,268 +32,256 @@ class PurchaseOverviewTab extends StatelessWidget {
     );
     final uniqueMaterials =
         filteredItems.map((item) => item.materialName).toSet().length;
-    final uniqueSuppliers =
-        filteredRecords
-            .map((record) => record.supplier)
-            .where((s) => s != null && s.isNotEmpty)
-            .toSet()
-            .length;
+    final supplierTotals = <String, double>{};
+    for (final record in filteredRecords) {
+      final name =
+          (record.supplier == null || record.supplier!.isEmpty)
+              ? '未填写供应商'
+              : record.supplier!;
+      supplierTotals[name] = (supplierTotals[name] ?? 0) + record.totalAmount;
+    }
+    final uniqueSuppliers = supplierTotals.length;
     final averageAmount = totalRecords > 0 ? totalAmount / totalRecords : 0.0;
+    final averageUnit = totalQuantity > 0 ? totalAmount / totalQuantity : 0.0;
+    final fmt = NumberFormat('#,##0.##');
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 统计卡片网格
-          GridView.count(
-            crossAxisCount: 2,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            childAspectRatio: 1.2,
-            crossAxisSpacing: 12,
-            mainAxisSpacing: 12,
+          StatsHeroMetricCard(
+            label: '总采购额',
+            value: PurchaseAmountFormatter.formatCurrency(totalAmount),
+            subtitle:
+                '$totalRecords 笔记录 · 均单 ${PurchaseAmountFormatter.formatCurrency(averageAmount)}',
+            accent: const Color(0xFF0D9488),
+            icon: Icons.payments_outlined,
+          ),
+          Row(
             children: [
-              PurchaseStatCard(
-                title: '记录数',
-                value: totalRecords.toString(),
-                icon: Icons.receipt_long,
-                color: Colors.blue,
+              Expanded(
+                child: StatsSoftKpiCard(
+                  label: '记录数',
+                  value: '$totalRecords',
+                  unit: '笔采购单',
+                  accent: const Color(0xFF2563EB),
+                  icon: Icons.receipt_long_outlined,
+                ),
               ),
-              PurchaseStatCard(
-                title: '材料种类',
-                value: uniqueMaterials.toString(),
-                icon: Icons.category,
-                color: Colors.purple,
-              ),
-              PurchaseStatCard(
-                title: '供应商数',
-                value: uniqueSuppliers.toString(),
-                icon: Icons.business,
-                color: Colors.green,
-              ),
-              PurchaseStatCard(
-                title: '总采购量',
-                value: NumberFormat('#,##0').format(totalQuantity),
-                icon: Icons.inventory_2,
-                color: Colors.orange,
-              ),
-              PurchaseStatCard(
-                title: '总采购额',
-                value: PurchaseAmountFormatter.formatCurrency(totalAmount),
-                icon: Icons.monetization_on,
-                color: Colors.teal,
-              ),
-              PurchaseStatCard(
-                title: '平均金额',
-                value: PurchaseAmountFormatter.formatCurrency(averageAmount),
-                icon: Icons.trending_up,
-                color: Colors.indigo,
+              const SizedBox(width: 10),
+              Expanded(
+                child: StatsSoftKpiCard(
+                  label: '材料种类',
+                  value: '$uniqueMaterials',
+                  unit: '种',
+                  accent: const Color(0xFF7C3AED),
+                  icon: Icons.inventory_2_outlined,
+                ),
               ),
             ],
           ),
-
-          const SizedBox(height: 24),
-
-          // 采购分布图表
-          _buildPurchaseDistributionChart(
-            totalAmount,
-            totalQuantity,
-            uniqueMaterials,
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: StatsSoftKpiCard(
+                  label: '供应商数',
+                  value: '$uniqueSuppliers',
+                  unit: '家',
+                  accent: const Color(0xFF16A34A),
+                  icon: Icons.business_outlined,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: StatsSoftKpiCard(
+                  label: '总采购量',
+                  value: NumberFormat('#,##0').format(totalQuantity),
+                  unit: '件',
+                  accent: const Color(0xFFEA580C),
+                  icon: Icons.bar_chart_rounded,
+                ),
+              ),
+            ],
           ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: StatsSoftKpiCard(
+                  label: '平均金额',
+                  value: '¥${fmt.format(averageAmount.round())}',
+                  unit: '每单',
+                  accent: const Color(0xFF4F46E5),
+                  icon: Icons.trending_up_rounded,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: StatsSoftKpiCard(
+                  label: '平均单价',
+                  value:
+                      '¥${fmt.format(double.parse(averageUnit.toStringAsFixed(1)))}',
+                  unit: '按数量估算',
+                  accent: const Color(0xFF0891B2),
+                  icon: Icons.sell_outlined,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          StatsSectionCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const StatsCardHeader(title: '采购概况分析'),
+                const StatsAnalysisRow(
+                  icon: Icons.show_chart_rounded,
+                  iconBg: StatsMobileTheme.purchaseAccentSoft,
+                  iconColor: StatsMobileTheme.purchaseAccent,
+                  title: '平均单价分析',
+                  subtitle: '总采购额 ÷ 总采购量',
+                ),
+                const SizedBox(height: 8),
+                StatsAnalysisRow(
+                  icon: Icons.storefront_outlined,
+                  iconBg: const Color(0xFFE8F1FF),
+                  iconColor: const Color(0xFF2563EB),
+                  title: '供应商份额',
+                  subtitle: '按金额占比 · 可下钻排行',
+                  onTap: onOpenRanking,
+                ),
+                const SizedBox(height: 8),
+                StatsAnalysisRow(
+                  icon: Icons.inventory_2_outlined,
+                  iconBg: const Color(0xFFFFF4DF),
+                  iconColor: const Color(0xFF9B6200),
+                  title: '材料结构',
+                  subtitle: '种类 $uniqueMaterials · 见排行 Tab',
+                  onTap: onOpenRanking,
+                ),
+              ],
+            ),
+          ),
+          _buildSupplierShareCard(supplierTotals, totalAmount),
         ],
       ),
     );
   }
 
-  /// 构建采购分布图表
-  Widget _buildPurchaseDistributionChart(
+  Widget _buildSupplierShareCard(
+    Map<String, double> supplierTotals,
     double totalAmount,
-    int totalQuantity,
-    int uniqueMaterials,
   ) {
-    if (totalAmount <= 0) {
-      return Container(
-        height: 200,
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.05),
-              blurRadius: 8,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: const Center(
-          child: Text('暂无数据', style: TextStyle(color: Colors.grey)),
+    if (totalAmount <= 0 || supplierTotals.isEmpty) {
+      return const StatsSectionCard(
+        child: SizedBox(
+          height: 100,
+          child: Center(
+            child: Text('暂无供应商数据', style: TextStyle(color: Colors.grey)),
+          ),
         ),
       );
     }
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
+    final sorted =
+        supplierTotals.entries.toList()
+          ..sort((a, b) => b.value.compareTo(a.value));
+    const palette = [
+      Color(0xFF16A34A),
+      Color(0xFF3B82F6),
+      Color(0xFFF59E0B),
+      Color(0xFF8B5CF6),
+      Color(0xFFEF4444),
+    ];
+    final top = sorted.take(2).toList();
+    final othersAmount = sorted.skip(2).fold<double>(0, (s, e) => s + e.value);
+    final slices = <StatsDonutSlice>[];
+    final legend = <Map<String, dynamic>>[];
+    for (var i = 0; i < top.length; i++) {
+      slices.add(StatsDonutSlice(value: top[i].value, color: palette[i]));
+      legend.add({
+        'name': top[i].key,
+        'pct': top[i].value / totalAmount * 100,
+        'color': palette[i],
+      });
+    }
+    if (othersAmount > 0 || sorted.length > 2) {
+      final amt =
+          othersAmount > 0
+              ? othersAmount
+              : (sorted.length > 2 ? sorted[2].value : 0.0);
+      if (amt > 0) {
+        slices.add(StatsDonutSlice(value: amt, color: palette[2]));
+        legend.add({
+          'name': sorted.length > 3 ? '其他' : sorted[2].key,
+          'pct': amt / totalAmount * 100,
+          'color': palette[2],
+        });
+      }
+    }
+
+    return StatsSectionCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            '采购概况分析',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+          StatsCardHeader(
+            title: '供应商金额占比',
+            trailing: '排行 ›',
+            trailingColor: StatsMobileTheme.purchaseAccent,
+            onTrailingTap: onOpenRanking,
           ),
-          const SizedBox(height: 24),
-
-          // 平均单价分析
           Row(
             children: [
-              Icon(Icons.analytics, color: Colors.green[700], size: 20),
-              const SizedBox(width: 8),
-              Text(
-                '平均单价分析',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                  color: Colors.green[700],
+              StatsDonutChart(
+                slices: slices,
+                centerTop: '${supplierTotals.length} 家',
+                centerBottom: '供应商',
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  children:
+                      legend.map((item) {
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 10,
+                                height: 10,
+                                decoration: BoxDecoration(
+                                  color: item['color'] as Color,
+                                  borderRadius: BorderRadius.circular(3),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  item['name'] as String,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: Color(0xFF374151),
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                '${(item['pct'] as double).toStringAsFixed(0)}%',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }).toList(),
                 ),
               ),
             ],
-          ),
-          const SizedBox(height: 12),
-
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.green[50],
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: Colors.green.shade200),
-            ),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      '总采购金额',
-                      style: TextStyle(fontSize: 14, color: Colors.green[700]),
-                    ),
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: SingleLineAmountText(
-                          text: PurchaseAmountFormatter.formatCurrency(
-                            totalAmount,
-                          ),
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.green[700],
-                          ),
-                          alignment: Alignment.centerRight,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      '总采购数量',
-                      style: TextStyle(fontSize: 14, color: Colors.green[700]),
-                    ),
-                    Text(
-                      NumberFormat('#,##0').format(totalQuantity),
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.green[700],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Text(
-                      '平均单价',
-                      style: TextStyle(fontSize: 14, color: Colors.green[700]),
-                    ),
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: SingleLineAmountText(
-                          text: PurchaseAmountFormatter.formatCurrency(
-                            totalQuantity > 0 ? totalAmount / totalQuantity : 0,
-                          ),
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.green[700],
-                          ),
-                          alignment: Alignment.centerRight,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 20),
-
-          // 材料多样性分析
-          Row(
-            children: [
-              Icon(Icons.diversity_3, color: Colors.blue[700], size: 20),
-              const SizedBox(width: 8),
-              Text(
-                '材料多样性',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                  color: Colors.blue[700],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.blue[50],
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: Colors.blue.shade200),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  '材料种类数量',
-                  style: TextStyle(fontSize: 14, color: Colors.blue[700]),
-                ),
-                Text(
-                  '$uniqueMaterials 种',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.blue[700],
-                  ),
-                ),
-              ],
-            ),
           ),
         ],
       ),

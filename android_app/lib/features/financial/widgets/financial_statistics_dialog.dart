@@ -1,3 +1,4 @@
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -8,10 +9,9 @@ import '../../../utils/datetime_formatter.dart';
 import '../helpers/financial_payment_method_helper.dart';
 import '../../../widgets/modern_date_range_picker.dart';
 import '../../../widgets/single_line_amount_text.dart';
+import '../../../widgets/stats_mobile_chrome.dart';
 import 'compact_stat_card.dart';
 import 'payment_status_chart.dart';
-import 'monthly_trend_chart.dart';
-import 'monthly_processing_chart.dart';
 
 /// 财务统计图表对话框 - 移动端版本
 class FinancialStatisticsDialog extends StatefulWidget {
@@ -20,6 +20,10 @@ class FinancialStatisticsDialog extends StatefulWidget {
   final FinancialProvider financialProvider;
   final DateTime? initialStartDate;
   final DateTime? initialEndDate;
+  final bool isLoading;
+  final int loadedRecordCount;
+  final int? totalRecordCount;
+  final String? errorMessage;
 
   const FinancialStatisticsDialog({
     super.key,
@@ -28,6 +32,10 @@ class FinancialStatisticsDialog extends StatefulWidget {
     required this.financialProvider,
     this.initialStartDate,
     this.initialEndDate,
+    this.isLoading = false,
+    this.loadedRecordCount = 0,
+    this.totalRecordCount,
+    this.errorMessage,
   });
 
   @override
@@ -41,6 +49,7 @@ class _FinancialStatisticsDialogState extends State<FinancialStatisticsDialog>
   late DateTime _endDate;
 
   TabController? _tabController;
+  bool _hideAmounts = true;
 
   List<FinancialItem> _getItemsForRecord(FinancialRecord record) {
     final id = record.id;
@@ -231,40 +240,42 @@ class _FinancialStatisticsDialogState extends State<FinancialStatisticsDialog>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.grey[50],
-      appBar: AppBar(
-        title: const Text('财务统计图表'),
-        backgroundColor: Colors.blue[600],
-        foregroundColor: Colors.white,
-        elevation: 0,
+      backgroundColor: StatsMobileTheme.bg,
+      appBar: StatsGradientAppBar(
+        title: '财务统计图表',
+        gradient: StatsMobileTheme.financeGradient,
+        accent: StatsMobileTheme.financeAccent,
+        tabController: _tabController,
         actions: [
-          IconButton(
-            icon: const Icon(Icons.close),
+          StatsGlassIconButton(
+            icon:
+                _hideAmounts
+                    ? Icons.visibility_off_rounded
+                    : Icons.visibility_rounded,
+            tooltip: _hideAmounts ? '显示金额' : '隐藏金额',
+            onTap: () => setState(() => _hideAmounts = !_hideAmounts),
+          ),
+          StatsGlassIconButton(
+            icon: Icons.close_rounded,
             tooltip: '关闭',
-            onPressed: () => Navigator.of(context).pop(),
+            onTap: () => Navigator.of(context).pop(),
           ),
+          const SizedBox(width: 4),
         ],
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(48),
-          child: Container(
-            color: Colors.blue[600],
-            child: TabBar(
-              controller: _tabController,
-              indicatorColor: Colors.white,
-              indicatorWeight: 3,
-              labelColor: Colors.white,
-              unselectedLabelColor: Colors.white70,
-              tabs: const [Tab(text: '概览'), Tab(text: '趋势'), Tab(text: '排行')],
-            ),
-          ),
-        ),
       ),
       body: Column(
         children: [
-          // 时间范围选择器
+          if (widget.isLoading || widget.errorMessage != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+              child: StatsProgressiveLoadCard(
+                accent: StatsMobileTheme.financeAccent,
+                loaded: widget.loadedRecordCount,
+                total: widget.totalRecordCount,
+                errorMessage: widget.errorMessage,
+              ),
+            ),
           _buildDateRangeSelector(),
-
-          // 内容区域
           Expanded(
             child: TabBarView(
               controller: _tabController,
@@ -282,71 +293,17 @@ class _FinancialStatisticsDialogState extends State<FinancialStatisticsDialog>
 
   /// 构建时间范围选择器
   Widget _buildDateRangeSelector() {
-    return Container(
-      color: Colors.white,
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // 当前时间范围显示
-          Row(
-            children: [
-              Icon(Icons.date_range, color: Colors.grey[600], size: 20),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  '${DateFormat('yyyy-MM-dd').format(_startDate)} 至 ${DateFormat('yyyy-MM-dd').format(_endDate)}',
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-              TextButton(
-                onPressed: _showCustomDatePicker,
-                child: const Text('自定义'),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 12),
-
-          // 预设时间范围按钮 - 调整为单行显示
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children:
-                  _presets.map((preset) {
-                    final isActive = _isPresetActive(preset['key']);
-                    return Container(
-                      margin: const EdgeInsets.only(right: 8),
-                      child: FilterChip(
-                        label: Text(
-                          preset['label'],
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                        selected: isActive,
-                        onSelected: (_) => _applyPreset(preset['key']),
-                        selectedColor: Colors.blue.shade100,
-                        checkmarkColor: Colors.blue.shade600,
-                        backgroundColor: Colors.grey.shade100,
-                        labelStyle: TextStyle(
-                          color:
-                              isActive
-                                  ? Colors.blue.shade600
-                                  : Colors.grey.shade700,
-                          fontWeight:
-                              isActive ? FontWeight.w600 : FontWeight.normal,
-                          fontSize: 12,
-                        ),
-                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        visualDensity: VisualDensity.compact,
-                      ),
-                    );
-                  }).toList(),
-            ),
-          ),
-        ],
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+      child: StatsDateFilterCard(
+        rangeText:
+            '${DateFormat('yyyy-MM-dd').format(_startDate)} 至 ${DateFormat('yyyy-MM-dd').format(_endDate)}',
+        accent: StatsMobileTheme.financeAccent,
+        soft: StatsMobileTheme.financeAccentSoft,
+        presets: _presets,
+        isActive: _isPresetActive,
+        onPreset: _applyPreset,
+        onCustom: _showCustomDatePicker,
       ),
     );
   }
@@ -377,130 +334,100 @@ class _FinancialStatisticsDialogState extends State<FinancialStatisticsDialog>
   Widget _buildOverviewTab() {
     final filteredItems = _getFilteredItems();
 
-    final totalItems = filteredItems.length; // 改为统计财务项目数量，与Windows端保持一致
+    final totalItems = filteredItems.length;
     final totalCollected = filteredItems.fold<double>(
       0.0,
       (sum, item) => sum + item.totalPrice,
     );
-    final totalOutstanding = _calculateTotalDebtByPatient(); // 使用按患者维度计算的欠费
+    final totalOutstanding = _calculateTotalDebtByPatient();
     final totalProcessingFee = filteredItems.fold<double>(
       0.0,
       (sum, item) => sum + item.processingFee,
     );
-    final uniquePatients = _calculateTotalPatients(); // 修改为使用与Windows端一致的计算方法
+    final uniquePatients = _calculateTotalPatients();
     final paymentMethodTotals = _calculatePaymentMethodTotals();
+    final receivable = totalCollected + totalOutstanding;
+    final collectedPct =
+        receivable > 0 ? totalCollected / receivable * 100 : 0.0;
+    final outstandingPct =
+        receivable > 0 ? totalOutstanding / receivable * 100 : 0.0;
+    final money = NumberFormat('#,##0');
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 统计卡片容器
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.08),
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            child: Column(
-              children: [
-                // 第一排：患者数和记录数 (基础统计)
-                Row(
-                  children: [
-                    Expanded(
-                      child: CompactStatCard(
-                        title: '患者数',
-                        value: uniquePatients.toString(),
-                        icon: Icons.people_outline,
-                        color: Colors.purple,
-                        prefix: '人',
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: CompactStatCard(
-                        title: '记录数',
-                        value: totalItems.toString(),
-                        icon: Icons.receipt_long_outlined,
-                        color: Colors.blue,
-                        prefix: '条',
-                      ),
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: 20),
-
-                // 分割线
-                Container(
-                  height: 1,
-                  margin: const EdgeInsets.symmetric(horizontal: 8),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [
-                        Colors.grey.shade200,
-                        Colors.grey.shade300,
-                        Colors.grey.shade200,
-                      ],
-                    ),
-                  ),
-                ),
-
-                const SizedBox(height: 20),
-
-                // 第二排：金额统计 (财务数据)
-                Row(
-                  children: [
-                    Expanded(
-                      child: CompactStatCard(
-                        title: '已收费',
-                        value: NumberFormat('#,##0').format(totalCollected),
-                        icon: Icons.payments_outlined,
-                        color: Colors.green,
-                        prefix: '¥',
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: CompactStatCard(
-                        title: '欠费',
-                        value: NumberFormat('#,##0').format(totalOutstanding),
-                        icon: Icons.money_off_outlined,
-                        color: Colors.red.shade700,
-                        prefix: '¥',
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: CompactStatCard(
-                        title: '加工费',
-                        value: NumberFormat('#,##0').format(totalProcessingFee),
-                        icon: Icons.build_outlined,
-                        color: Colors.teal,
-                        prefix: '¥',
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 20),
-                _buildPaymentMethodSummaryCard(paymentMethodTotals),
-              ],
-            ),
+          StatsHeroMetricCard(
+            label: '已收费',
+            value: '¥${money.format(totalCollected)}',
+            subtitle: '占总应收 ${collectedPct.toStringAsFixed(1)}%',
+            accent: const Color(0xFF16A34A),
+            icon: Icons.payments_outlined,
+            obscure: _hideAmounts,
           ),
-
-          const SizedBox(height: 24),
-
-          // 收费状态图表
+          Row(
+            children: [
+              Expanded(
+                child: CompactStatCard(
+                  title: '患者数',
+                  value: uniquePatients.toString(),
+                  icon: Icons.people_outline,
+                  color: const Color(0xFF7C3AED),
+                  prefix: '',
+                  unit: '人',
+                  obscure: _hideAmounts,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: CompactStatCard(
+                  title: '记录数',
+                  value: totalItems.toString(),
+                  icon: Icons.receipt_long_outlined,
+                  color: const Color(0xFF2563EB),
+                  prefix: '',
+                  unit: '条收费项',
+                  obscure: _hideAmounts,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: CompactStatCard(
+                  title: '欠费',
+                  value: money.format(totalOutstanding),
+                  icon: Icons.warning_amber_rounded,
+                  color: const Color(0xFFDC2626),
+                  prefix: '¥',
+                  unit: '${outstandingPct.toStringAsFixed(1)}%',
+                  obscure: _hideAmounts,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: CompactStatCard(
+                  title: '加工费',
+                  value: money.format(totalProcessingFee),
+                  icon: Icons.build_outlined,
+                  color: const Color(0xFF0D9488),
+                  prefix: '¥',
+                  unit: '累计',
+                  obscure: _hideAmounts,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          _buildPaymentMethodSummaryCard(paymentMethodTotals),
+          const SizedBox(height: 10),
           PaymentStatusChart(
             totalCollected: totalCollected,
             totalOutstanding: totalOutstanding,
+            obscure: _hideAmounts,
           ),
         ],
       ),
@@ -512,15 +439,335 @@ class _FinancialStatisticsDialogState extends State<FinancialStatisticsDialog>
     final filteredRecords = _getFilteredRecords();
     final monthlyData = _calculateMonthlyData(filteredRecords);
     final monthlyProcessingData = _calculateMonthlyProcessingFee();
+    final months = monthlyData.keys.toList()..sort();
+    String? peakMonth;
+    double peakValue = -1;
+    for (final m in months) {
+      final v = monthlyData[m]?['collected'] ?? 0.0;
+      if (v > peakValue) {
+        peakValue = v;
+        peakMonth = m;
+      }
+    }
+    final peakLabel =
+        peakMonth == null
+            ? null
+            : '峰值 ${int.tryParse(peakMonth.split('-').last) ?? peakMonth}月';
 
-    return Padding(
-      padding: const EdgeInsets.all(16),
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 18),
       child: Column(
         children: [
-          Expanded(child: MonthlyTrendChart(monthlyData: monthlyData)),
-          const SizedBox(height: 16),
-          Expanded(
-            child: MonthlyProcessingChart(monthlyData: monthlyProcessingData),
+          StatsSectionCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                StatsCardHeader(
+                  title: '月度收费趋势',
+                  trailing: peakLabel,
+                  trailingColor: const Color(0xFF9B6200),
+                ),
+                _buildLineChartCard(
+                  months: months,
+                  values: [
+                    for (final m in months) monthlyData[m]?['collected'] ?? 0.0,
+                  ],
+                  color: StatsMobileTheme.financeAccent,
+                  fillTop: const Color(0xFF1A73E8),
+                ),
+              ],
+            ),
+          ),
+          StatsSectionCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const StatsCardHeader(title: '加工费月趋势'),
+                _buildLineChartCard(
+                  months: months,
+                  values: [
+                    for (final m in months) monthlyProcessingData[m] ?? 0.0,
+                  ],
+                  color: const Color(0xFF14B8A6),
+                  fillTop: const Color(0xFF14B8A6),
+                  height: 120,
+                ),
+              ],
+            ),
+          ),
+          _buildMonthlyDetailCard(monthlyData, monthlyProcessingData),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLineChartCard({
+    required List<String> months,
+    required List<double> values,
+    required Color color,
+    required Color fillTop,
+    double height = 168,
+  }) {
+    if (months.isEmpty) {
+      return const SizedBox(
+        height: 120,
+        child: Center(
+          child: Text('暂无数据', style: TextStyle(color: Colors.grey)),
+        ),
+      );
+    }
+    final maxV = values.fold<double>(0, (m, v) => v > m ? v : m);
+    final spots = <FlSpot>[
+      for (var i = 0; i < values.length; i++) FlSpot(i.toDouble(), values[i]),
+    ];
+    final labelIndexes = <int>{0, months.length - 1};
+    if (months.length > 2) {
+      labelIndexes.add(months.length ~/ 3);
+      labelIndexes.add((months.length * 2) ~/ 3);
+    }
+
+    return Container(
+      height: height,
+      padding: const EdgeInsets.fromLTRB(4, 8, 8, 4),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFFF8FAFF), Colors.white],
+        ),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFEEF1F6)),
+      ),
+      child: LineChart(
+        LineChartData(
+          minY: 0,
+          maxY: maxV <= 0 ? 1 : maxV * 1.15,
+          gridData: const FlGridData(show: false),
+          borderData: FlBorderData(show: false),
+          titlesData: FlTitlesData(
+            topTitles: const AxisTitles(
+              sideTitles: SideTitles(showTitles: false),
+            ),
+            rightTitles: const AxisTitles(
+              sideTitles: SideTitles(showTitles: false),
+            ),
+            leftTitles: const AxisTitles(
+              sideTitles: SideTitles(showTitles: false),
+            ),
+            bottomTitles: AxisTitles(
+              sideTitles: SideTitles(
+                showTitles: true,
+                reservedSize: 22,
+                interval: 1,
+                getTitlesWidget: (value, meta) {
+                  final i = value.round();
+                  if (!labelIndexes.contains(i) ||
+                      i < 0 ||
+                      i >= months.length) {
+                    return const SizedBox.shrink();
+                  }
+                  final parts = months[i].split('-');
+                  final label =
+                      parts.length == 2
+                          ? '${parts[0].substring(2)}-${parts[1]}'
+                          : months[i];
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      label,
+                      style: const TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF9CA3AF),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+          lineTouchData: LineTouchData(
+            handleBuiltInTouches: true,
+            touchTooltipData: LineTouchTooltipData(
+              getTooltipColor: (_) => const Color(0xFF1F2937),
+              getTooltipItems: (touched) {
+                return touched.map((t) {
+                  final i = t.x.round();
+                  final month = (i >= 0 && i < months.length) ? months[i] : '';
+                  final mon =
+                      month.contains('-')
+                          ? '${int.tryParse(month.split('-').last) ?? ''}'
+                          : month;
+                  final amount = NumberFormat('#,##0').format(t.y);
+                  return LineTooltipItem(
+                    _hideAmounts ? '$mon月 · ••••' : '$mon月 · ¥$amount',
+                    const TextStyle(
+                      color: Colors.white,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  );
+                }).toList();
+              },
+            ),
+          ),
+          lineBarsData: [
+            LineChartBarData(
+              spots: spots,
+              isCurved: true,
+              color: color,
+              barWidth: 2.5,
+              isStrokeCapRound: true,
+              dotData: FlDotData(
+                show: true,
+                checkToShowDot: (spot, bar) => spot.y == maxV && maxV > 0,
+                getDotPainter:
+                    (spot, percent, bar, index) => FlDotCirclePainter(
+                      radius: 4.5,
+                      color: Colors.white,
+                      strokeWidth: 2.5,
+                      strokeColor: color,
+                    ),
+              ),
+              belowBarData: BarAreaData(
+                show: true,
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    fillTop.withValues(alpha: 0.28),
+                    fillTop.withValues(alpha: 0.0),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMonthlyDetailCard(
+    Map<String, Map<String, double>> monthlyData,
+    Map<String, double> processingData,
+  ) {
+    final months = monthlyData.keys.toList()..sort();
+    final recent = months.reversed.take(4).toList();
+    final maxCollected = recent.fold<double>(0, (m, k) {
+      final v = monthlyData[k]?['collected'] ?? 0.0;
+      return v > m ? v : m;
+    });
+    final maxProc = recent.fold<double>(0, (m, k) {
+      final v = processingData[k] ?? 0.0;
+      return v > m ? v : m;
+    });
+    final money = NumberFormat('#,##0');
+
+    return StatsSectionCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          StatsCardHeader(
+            title: '月度明细',
+            trailing: recent.isEmpty ? null : '近 ${recent.length} 月',
+            trailingColor: StatsMobileTheme.financeAccent,
+          ),
+          if (recent.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Center(child: Text('暂无数据')),
+            )
+          else
+            ...recent.map((month) {
+              final collected = monthlyData[month]?['collected'] ?? 0.0;
+              final proc = processingData[month] ?? 0.0;
+              final monNum = month.split('-').last;
+              return Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 9,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 42,
+                      child: Text(
+                        '${int.tryParse(monNum) ?? monNum}月',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF4B5563),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Column(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(3),
+                            child: LinearProgressIndicator(
+                              value:
+                                  maxCollected <= 0
+                                      ? 0
+                                      : (collected / maxCollected).clamp(
+                                        0.0,
+                                        1.0,
+                                      ),
+                              minHeight: 5,
+                              backgroundColor: const Color(0xFFE5EAF2),
+                              valueColor: const AlwaysStoppedAnimation(
+                                Color(0xFF1A73E8),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(3),
+                            child: LinearProgressIndicator(
+                              value:
+                                  maxProc <= 0
+                                      ? 0
+                                      : (proc / maxProc).clamp(0.0, 1.0),
+                              minHeight: 5,
+                              backgroundColor: const Color(0xFFE5EAF2),
+                              valueColor: const AlwaysStoppedAnimation(
+                                Color(0xFF14B8A6),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    SizedBox(
+                      width: 72,
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          _hideAmounts ? '••••' : '¥${money.format(collected)}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          const Padding(
+            padding: EdgeInsets.only(top: 4),
+            child: Text(
+              '蓝条 = 收费 · 青条 = 加工费',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 10.5, color: Color(0xFF9CA3AF)),
+            ),
           ),
         ],
       ),
@@ -620,14 +867,14 @@ class _FinancialStatisticsDialogState extends State<FinancialStatisticsDialog>
     final topPatientsByAmount = _calculateTopPatientsByAmount();
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 18),
       child: Column(
         children: [
           _buildTopPatientsOutstandingCard(
             topPatientsByOutstanding,
             '患者欠费排行 (前20名)',
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 10),
           _buildTopPatientsCard(topPatientsByAmount, '患者收费排行 (按金额)'),
         ],
       ),
@@ -637,121 +884,113 @@ class _FinancialStatisticsDialogState extends State<FinancialStatisticsDialog>
   Widget _buildPaymentMethodSummaryCard(
     Map<String, double> paymentMethodTotals,
   ) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF4ECFF),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFD9B8FF)),
+    final entries = [
+      (
+        'wechat',
+        FinancialPaymentMethodHelper.displayName('wechat'),
+        const Color(0xFF22C55E),
+        const Color(0xFFE8F8EF),
+        Icons.chat_bubble_rounded,
       ),
+      (
+        'cash',
+        FinancialPaymentMethodHelper.displayName('cash'),
+        const Color(0xFFEAB308),
+        const Color(0xFFFFF8E6),
+        Icons.payments_rounded,
+      ),
+      (
+        'alipay',
+        FinancialPaymentMethodHelper.displayName('alipay'),
+        const Color(0xFF3B82F6),
+        const Color(0xFFE8F1FF),
+        Icons.account_balance_wallet_rounded,
+      ),
+    ];
+    final total = paymentMethodTotals.values.fold<double>(0, (s, v) => s + v);
+    final money = NumberFormat('#,##0');
+
+    return StatsSectionCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
-            children: [
-              Icon(Icons.payment_rounded, color: Color(0xFF7B1FA2), size: 20),
-              SizedBox(width: 8),
-              Text(
-                '收费方式统计',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xFF7B1FA2),
-                ),
+          const StatsCardHeader(title: '收费方式统计'),
+          ...entries.map((e) {
+            final amount = paymentMethodTotals[e.$2] ?? 0.0;
+            final ratio = total > 0 ? amount / total : 0.0;
+            final iconPath = FinancialPaymentMethodHelper.iconAssetPathOrNull(
+              e.$1,
+            );
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Row(
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: e.$4,
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                    alignment: Alignment.center,
+                    child:
+                        iconPath != null
+                            ? Image.asset(
+                              iconPath,
+                              width: 18,
+                              height: 18,
+                              errorBuilder:
+                                  (_, __, ___) =>
+                                      Icon(e.$5, size: 16, color: e.$3),
+                            )
+                            : Icon(e.$5, size: 16, color: e.$3),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      children: [
+                        Row(
+                          children: [
+                            Text(
+                              e.$2,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFF374151),
+                              ),
+                            ),
+                            const Spacer(),
+                            SingleLineAmountText(
+                              text:
+                                  _hideAmounts
+                                      ? '••••'
+                                      : '¥${money.format(amount)}',
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF111827),
+                              ),
+                              alignment: Alignment.centerRight,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 5),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: LinearProgressIndicator(
+                            value: ratio.clamp(0.0, 1.0),
+                            minHeight: 6,
+                            backgroundColor: const Color(0xFFEEF1F6),
+                            valueColor: AlwaysStoppedAnimation<Color>(e.$3),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: _buildPaymentMethodItem(
-                  method: 'wechat',
-                  amount:
-                      paymentMethodTotals[FinancialPaymentMethodHelper.displayName(
-                        'wechat',
-                      )] ??
-                      0.0,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _buildPaymentMethodItem(
-                  method: 'alipay',
-                  amount:
-                      paymentMethodTotals[FinancialPaymentMethodHelper.displayName(
-                        'alipay',
-                      )] ??
-                      0.0,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _buildPaymentMethodItem(
-                  method: 'cash',
-                  amount:
-                      paymentMethodTotals[FinancialPaymentMethodHelper.displayName(
-                        'cash',
-                      )] ??
-                      0.0,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPaymentMethodItem({
-    required String method,
-    required double amount,
-  }) {
-    final iconPath = FinancialPaymentMethodHelper.iconAssetPathOrNull(method);
-    final label = FinancialPaymentMethodHelper.displayName(method);
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.8),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (iconPath != null) ...[
-                Image.asset(
-                  iconPath,
-                  width: 16,
-                  height: 16,
-                  errorBuilder:
-                      (_, __, ___) => const Icon(Icons.payment, size: 16),
-                ),
-                const SizedBox(width: 6),
-              ],
-              Text(
-                label,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF7B1FA2),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          SingleLineAmountText(
-            text: '¥${NumberFormat('#,##0').format(amount)}',
-            style: const TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.bold,
-              color: Color(0xFF7B1FA2),
-            ),
-            textAlign: TextAlign.center,
-            alignment: Alignment.center,
-          ),
+            );
+          }),
         ],
       ),
     );
@@ -925,89 +1164,66 @@ class _FinancialStatisticsDialogState extends State<FinancialStatisticsDialog>
     List<MapEntry<String, double>> topPatients,
     String title,
   ) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
+    return StatsSectionCard(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                Icon(Icons.money_off, color: Colors.red[600], size: 20),
-                const SizedBox(width: 8),
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.red[600],
-                  ),
-                ),
-              ],
-            ),
-          ),
+          StatsCardHeader(title: title, trailingColor: const Color(0xFFDC2626)),
           if (topPatients.isEmpty)
             const Padding(
-              padding: EdgeInsets.all(32),
+              padding: EdgeInsets.all(24),
               child: Center(
                 child: Text('暂无欠费患者', style: TextStyle(color: Colors.grey)),
               ),
             )
           else
-            ListView.separated(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: topPatients.length,
-              separatorBuilder: (context, index) => const Divider(height: 1),
-              itemBuilder: (context, index) {
-                final patient = topPatients[index];
-                final rank = index + 1;
-
-                return ListTile(
-                  leading: Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      color: Colors.red.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(16),
+            ...List.generate(topPatients.length, (index) {
+              final patient = topPatients[index];
+              final rank = index + 1;
+              return Container(
+                padding: const EdgeInsets.symmetric(vertical: 11),
+                decoration: BoxDecoration(
+                  border: Border(
+                    bottom: BorderSide(
+                      color:
+                          index == topPatients.length - 1
+                              ? Colors.transparent
+                              : const Color(0xFFF0F2F6),
                     ),
-                    child: Center(
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    StatsRankBadge(rank: rank),
+                    const SizedBox(width: 10),
+                    Expanded(
                       child: Text(
-                        rank.toString(),
-                        style: TextStyle(
-                          color: Colors.red[600],
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14,
+                        patient.key,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                     ),
-                  ),
-                  title: Text(
-                    patient.key,
-                    style: const TextStyle(fontWeight: FontWeight.w500),
-                  ),
-                  trailing: SingleLineAmountText(
-                    text: '¥${NumberFormat('#,##0').format(patient.value)}',
-                    style: TextStyle(
-                      color: Colors.red[600],
-                      fontWeight: FontWeight.bold,
+                    SingleLineAmountText(
+                      text:
+                          _hideAmounts
+                              ? '••••'
+                              : '¥${NumberFormat('#,##0').format(patient.value)}',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFFDC2626),
+                      ),
+                      alignment: Alignment.centerRight,
                     ),
-                    alignment: Alignment.centerRight,
-                  ),
-                );
-              },
-            ),
+                  ],
+                ),
+              );
+            }),
         ],
       ),
     );
@@ -1018,89 +1234,66 @@ class _FinancialStatisticsDialogState extends State<FinancialStatisticsDialog>
     List<MapEntry<String, double>> topPatients,
     String title,
   ) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
+    return StatsSectionCard(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                Icon(Icons.people, color: Colors.blue[600], size: 20),
-                const SizedBox(width: 8),
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.blue[600],
-                  ),
-                ),
-              ],
-            ),
-          ),
+          StatsCardHeader(title: title),
           if (topPatients.isEmpty)
             const Padding(
-              padding: EdgeInsets.all(32),
+              padding: EdgeInsets.all(24),
               child: Center(
                 child: Text('暂无数据', style: TextStyle(color: Colors.grey)),
               ),
             )
           else
-            ListView.separated(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: topPatients.length,
-              separatorBuilder: (context, index) => const Divider(height: 1),
-              itemBuilder: (context, index) {
-                final patient = topPatients[index];
-                final rank = index + 1;
-
-                return ListTile(
-                  leading: Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      color: _getRankColor(rank).withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(16),
+            ...List.generate(topPatients.length, (index) {
+              final patient = topPatients[index];
+              final rank = index + 1;
+              return Container(
+                padding: const EdgeInsets.symmetric(vertical: 11),
+                decoration: BoxDecoration(
+                  border: Border(
+                    bottom: BorderSide(
+                      color:
+                          index == topPatients.length - 1
+                              ? Colors.transparent
+                              : const Color(0xFFF0F2F6),
                     ),
-                    child: Center(
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    StatsRankBadge(rank: rank),
+                    const SizedBox(width: 10),
+                    Expanded(
                       child: Text(
-                        rank.toString(),
-                        style: TextStyle(
-                          color: _getRankColor(rank),
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14,
+                        patient.key,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                     ),
-                  ),
-                  title: Text(
-                    patient.key,
-                    style: const TextStyle(fontWeight: FontWeight.w500),
-                  ),
-                  trailing: SingleLineAmountText(
-                    text: '¥${NumberFormat('#,##0').format(patient.value)}',
-                    style: TextStyle(
-                      color: Colors.blue[600],
-                      fontWeight: FontWeight.bold,
+                    SingleLineAmountText(
+                      text:
+                          _hideAmounts
+                              ? '••••'
+                              : '¥${NumberFormat('#,##0').format(patient.value)}',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF111827),
+                      ),
+                      alignment: Alignment.centerRight,
                     ),
-                    alignment: Alignment.centerRight,
-                  ),
-                );
-              },
-            ),
+                  ],
+                ),
+              );
+            }),
         ],
       ),
     );
@@ -1127,19 +1320,5 @@ class _FinancialStatisticsDialogState extends State<FinancialStatisticsDialog>
     }
 
     return patientIds.length;
-  }
-
-  /// 获取排名颜色
-  Color _getRankColor(int rank) {
-    switch (rank) {
-      case 1:
-        return Colors.amber.shade600; // 金色
-      case 2:
-        return Colors.grey.shade600; // 银色
-      case 3:
-        return Colors.brown.shade400; // 铜色
-      default:
-        return Colors.blue.shade600;
-    }
   }
 }

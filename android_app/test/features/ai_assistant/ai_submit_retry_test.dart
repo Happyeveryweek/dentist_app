@@ -194,6 +194,52 @@ void main() {
   tearDown(() async => SyncRuntime.instance.releaseSession());
   medicalRecordNumberTests();
 
+  test('新旧草稿的患者空年龄直接录入为 0，不要求补充说明', () async {
+    final (session, root) = await _open();
+    try {
+      final values = <String?>[null, '', '  ', '0', '7岁'];
+      for (var index = 0; index < values.length; index++) {
+        final patient =
+            _newRecord('age-$index', '空年龄患者$index', index + 1).first;
+        if (index == 0) {
+          patient.fields.remove('age');
+        } else {
+          patient.fields['age'] = values[index];
+        }
+        final (lines, _) = await _run(session, _doc(_draft([patient])));
+        final saved = await session.cache.query(
+          'patients',
+          where: 'name = ?',
+          whereArgs: ['空年龄患者$index'],
+        );
+        expect(saved, hasLength(1), reason: lines.join('\n'));
+        expect(saved.single['age'], index == values.length - 1 ? 7 : 0);
+      }
+    } finally {
+      await session.close();
+      await root.delete(recursive: true);
+    }
+  });
+
+  test('年龄标记为看不清的旧草稿不按空白写入 0', () async {
+    final (session, root) = await _open();
+    try {
+      final patient = _newRecord('uncertain-age', '年龄不清患者', 1).first;
+      patient.fields['age'] = null;
+      patient.fields['ageUncertain'] = true;
+      final (lines, _) = await _run(session, _doc(_draft([patient])));
+      expect(
+        await session.cache.query('patients'),
+        isEmpty,
+        reason: lines.join('\n'),
+      );
+      expect(lines.join('\n'), contains('年龄看不清'));
+    } finally {
+      await session.close();
+      await root.delete(recursive: true);
+    }
+  });
+
   test('新患者：收费中断 → 不算录入；重启后重试只补收费，患者／牙位／预约不重复', () async {
     final (session, root) = await _open();
     try {

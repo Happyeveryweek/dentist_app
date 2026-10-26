@@ -66,35 +66,38 @@ class InteractablePieChartState extends State<InteractablePieChart> {
       children: [
         Expanded(
           flex: 3,
-          child: PieChart(
-            PieChartData(
-              sections: sections,
-              sectionsSpace: 2,
-              centerSpaceRadius: 30,
-              pieTouchData: PieTouchData(
-                touchCallback: (FlTouchEvent event, pieTouchResponse) {
-                  setState(() {
-                    if (!event.isInterestedForInteractions ||
-                        pieTouchResponse == null ||
-                        pieTouchResponse.touchedSection == null) {
-                      touchedIndex = -1;
-                      return;
-                    }
-                    final touchedSection = pieTouchResponse.touchedSection;
-                    if (touchedSection == null) {
-                      touchedIndex = -1;
-                      return;
-                    }
-                    touchedIndex = touchedSection.touchedSectionIndex;
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: PieChart(
+              PieChartData(
+                sections: sections,
+                sectionsSpace: 2,
+                centerSpaceRadius: 30,
+                pieTouchData: PieTouchData(
+                  touchCallback: (FlTouchEvent event, pieTouchResponse) {
+                    setState(() {
+                      if (!event.isInterestedForInteractions ||
+                          pieTouchResponse == null ||
+                          pieTouchResponse.touchedSection == null) {
+                        touchedIndex = -1;
+                        return;
+                      }
+                      final touchedSection = pieTouchResponse.touchedSection;
+                      if (touchedSection == null) {
+                        touchedIndex = -1;
+                        return;
+                      }
+                      touchedIndex = touchedSection.touchedSectionIndex;
 
-                    // 处理点击事件
-                    if (event is FlTapUpEvent) {
-                      final tappedIndex = touchedSection.touchedSectionIndex;
-                      final category = sortedEntries[tappedIndex].key;
-                      widget.onSectionTap(category);
-                    }
-                  });
-                },
+                      // 处理点击事件
+                      if (event is FlTapUpEvent) {
+                        final tappedIndex = touchedSection.touchedSectionIndex;
+                        final category = sortedEntries[tappedIndex].key;
+                        widget.onSectionTap(category);
+                      }
+                    });
+                  },
+                ),
               ),
             ),
           ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
 import '../services/latest_patient_teeth.dart';
+import '../../../widgets/themed_dialog_shell.dart';
 
 class TeethConditionWidget extends StatefulWidget {
   final List<Map<String, String>> teethData;
@@ -54,47 +55,19 @@ class _TeethConditionWidgetState extends State<TeethConditionWidget> {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    final colors = context.colors;
 
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: tokens.cardBackground,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: tokens.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return ThemedDialogSection(
+      icon: Icons.medical_services_rounded,
+      iconColor: tokens.secondaryAccent,
+      title: '牙齿情况',
+      hint: '点击牙位选中',
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
-          Row(
-            children: [
-              Icon(
-                Icons.medical_services,
-                color: tokens.iconMuted,
-                size: 18,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                '牙齿情况',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: colors.onSurface,
-                ),
-              ),
-            ],
-          ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: [
-              for (int index = 0;
-                  index < appointmentDentalChartCount;
-                  index++) ...[
-                if (index > 0) const SizedBox(width: 4),
-                Expanded(child: _buildCrossWidget(index)),
-              ],
-            ],
-          ),
+          for (int index = 0; index < appointmentDentalChartCount; index++) ...[
+            if (index > 0) const SizedBox(width: 8),
+            Expanded(child: _buildCrossWidget(index)),
+          ],
         ],
       ),
     );
@@ -108,8 +81,9 @@ class _TeethConditionWidgetState extends State<TeethConditionWidget> {
       width: 140,
       height: 100,
       decoration: BoxDecoration(
+        color: tokens.mutedBackground,
         border: Border.all(color: tokens.border),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,

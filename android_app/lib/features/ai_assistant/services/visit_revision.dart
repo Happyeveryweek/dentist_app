@@ -4,7 +4,9 @@ import '../ai_rules.dart';
 VisitScope? explicitVisitScope(String raw, {required DateTime today}) {
   final anchor = DateTime(today.year, today.month, today.day);
   final text = raw.trim();
-  if (RegExp(r'(全部|所有)的?(日期|数据|记录|行|内容)|全部录入|都录入|整页').hasMatch(text)) {
+  if (RegExp(
+    r'(全部|所有)的?(日期|数据|记录|行|内容)|全部录入|都录入|(整|本|这一|此|该)页(的?内容)?|整张(表|纸|页)?|整表|全部内容',
+  ).hasMatch(text)) {
     return VisitScope(anchorDate: anchor, allDates: true);
   }
   final full = parseVisitInstruction(text, today: anchor);
@@ -120,6 +122,8 @@ PaperRow rebuildRow(
   strikeUncertain: row.strikeUncertain,
   strikeNote: row.strikeNote,
   materialType: row.materialType,
+  appointmentTime: row.appointmentTime,
+  extraId: row.extraId,
 );
 
 /// 发给模型修订用的完整行（与识别 schema 同名字段），便于精确只改一处。
@@ -264,6 +268,8 @@ List<PaperRow> bakeDraftEdits(
   final out = List<PaperRow>.of(rows);
   int indexOf(String ref) => out.indexWhere((row) => paperRowRef(row) == ref);
   for (final item in changed) {
+    // 编辑表单添加的条目不对应识别行，由 bakeExtraEdits 写回人工编辑。
+    if (item.fields['extraId'] != null) continue;
     final refs = sourceRowRefs(item.source);
     if (refs.isEmpty) continue;
     final index = indexOf(refs.first);
@@ -356,10 +362,12 @@ _ItemIdentity _identityOf(EntryDraft draft, DraftItem item) {
     'charge' => item.fields['chargeDate']?.toString(),
     _ => null,
   };
+  final extra = item.fields['extraId'];
   return _ItemIdentity(
     item.kind,
     blankToNull(name) ?? '',
-    date ?? '',
+    // 同一纸面行的附加条目按附加标识区分，避免与原条目混淆。
+    extra == null ? date ?? '' : '${date ?? ''}|extra:$extra',
     sourceRowRefs(item.source).toSet(),
   );
 }

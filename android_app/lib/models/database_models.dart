@@ -859,7 +859,10 @@ class Appointment {
     return Appointment(
       id: map['id'],
       patientId: map['patient_id'],
-      appointmentDate: parseDateTime(map['appointment_date']),
+      appointmentDate: _withAppointmentTime(
+        parseDateTime(map['appointment_date']),
+        map['appointment_time'],
+      ),
       status: map['status'] ?? '已预约',
       treatmentType: map['treatment_type'],
       notes: map['notes'],
@@ -879,6 +882,7 @@ class Appointment {
       'id': id,
       'patient_id': patientId,
       'appointment_date': dateFormat.format(appointmentDate),
+      'appointment_time': DateFormat('HH:mm:ss').format(appointmentDate),
       'status': status,
       'treatment_type': treatmentType,
       'notes': notes,
@@ -886,6 +890,39 @@ class Appointment {
       'created_at': dateFormat.format(createdAt),
       'updated_at': dateFormat.format(updatedAt),
     };
+  }
+
+  // 主库既有预约将日期与时间分列；模型和表单使用合并后的预约时刻。
+  static DateTime _withAppointmentTime(DateTime date, Object? value) {
+    if (value == null || value is String && value.trim().isEmpty) return date;
+    Duration time;
+    if (value is Duration) {
+      time = value;
+    } else if (value is String &&
+        RegExp(r'^\d{1,2}:\d{2}(?::\d{2})?$').hasMatch(value.trim())) {
+      final parts = value.trim().split(':').map(int.parse).toList();
+      if (parts[0] > 23 ||
+          parts[1] > 59 ||
+          parts.length == 3 && parts[2] > 59) {
+        throw const FormatException('Appointment.appointment_time 超出一天内的有效时间');
+      }
+      time = Duration(
+        hours: parts[0],
+        minutes: parts[1],
+        seconds: parts.length == 3 ? parts[2] : 0,
+      );
+    } else {
+      throw const FormatException('Appointment.appointment_time 必须是有效时分秒');
+    }
+    if (time.isNegative || time >= const Duration(days: 1)) {
+      throw const FormatException('Appointment.appointment_time 超出一天内的有效时间');
+    }
+    final hour = time.inHours;
+    final minute = time.inMinutes % 60;
+    final second = time.inSeconds % 60;
+    return date.isUtc
+        ? DateTime.utc(date.year, date.month, date.day, hour, minute, second)
+        : DateTime(date.year, date.month, date.day, hour, minute, second);
   }
 
   // 添加copyWith方法

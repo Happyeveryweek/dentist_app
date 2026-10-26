@@ -21,7 +21,7 @@ class FinancialDetailTableLayout {
   static const double rowHeight = 48;
 
   static const List<FinancialDetailTableColumn> columns = [
-    FinancialDetailTableColumn(label: '收费日期', flex: 14),
+    FinancialDetailTableColumn(label: '收费日期', width: 108),
     FinancialDetailTableColumn(label: '收费项目', flex: 23),
     FinancialDetailTableColumn(label: '收费方式', flex: 15),
     FinancialDetailTableColumn(label: '应收费', flex: 12),

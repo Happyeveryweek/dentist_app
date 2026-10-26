@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
 import 'package:dentist_app_windows/widgets/compact_dropdown_form_field.dart';
+import '../../../widgets/themed_dialog_shell.dart';
 
 class TreatmentSectionWidget extends StatefulWidget {
   final List<String> selectedTreatments;
@@ -63,35 +64,13 @@ class _TreatmentSectionWidgetState extends State<TreatmentSectionWidget> {
   Widget build(BuildContext context) {
     final tokens = context.tokens;
 
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: tokens.mutedBackground,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: tokens.border),
-      ),
+    return ThemedDialogSection(
+      icon: Icons.healing_rounded,
+      iconColor: const Color(0xFF5A7BB0),
+      title: '治疗项目',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(
-                Icons.healing,
-                color: tokens.warning,
-                size: 18,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                '治疗项目',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: tokens.warning,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
           Row(
             children: [
               Expanded(
@@ -102,21 +81,21 @@ class _TreatmentSectionWidgetState extends State<TreatmentSectionWidget> {
                     hintText: '输入治疗项目',
                     hintStyle: TextStyle(color: tokens.textMuted),
                     border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(10),
                       borderSide: BorderSide(color: tokens.border),
                     ),
                     enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(10),
                       borderSide: BorderSide(color: tokens.border),
                     ),
                     focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(10),
                       borderSide: BorderSide(color: tokens.warning),
                     ),
                     filled: true,
                     fillColor: tokens.cardBackground,
                     contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16, vertical: 16),
+                        horizontal: 12, vertical: 10),
                   ),
                   onSubmitted: _addCustomTreatment,
                 ),
@@ -132,15 +111,15 @@ class _TreatmentSectionWidgetState extends State<TreatmentSectionWidget> {
                     filled: true,
                     fillColor: tokens.cardBackground,
                     border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(10),
                       borderSide: BorderSide(color: tokens.border),
                     ),
                     enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(10),
                       borderSide: BorderSide(color: tokens.border),
                     ),
                     focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(10),
                       borderSide: BorderSide(color: tokens.warning),
                     ),
                   ),
@@ -186,7 +165,7 @@ class _TreatmentSectionWidgetState extends State<TreatmentSectionWidget> {
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
                 color: tokens.cardBackground,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(10),
                 border: Border.all(
                   color: tokens.warning.withValues(alpha: 0.2),
                 ),

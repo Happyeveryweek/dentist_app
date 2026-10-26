@@ -12,18 +12,24 @@ import 'package:dentist_app/providers/user_provider.dart';
 import 'package:dentist_app/models/database_models.dart';
 import 'package:dentist_app/features/appointments/widgets/appointment_form_sheet.dart';
 import 'package:dentist_app/features/appointments/widgets/appointments_screen_body.dart';
+import 'package:dentist_app/features/appointments/widgets/appointment_search_filter_bar.dart';
 import 'dart:convert';
 import 'package:dentist_app/widgets/toast_manager.dart';
 import 'package:dentist_app/widgets/confirm_dialogs.dart';
 import '../utils/app_logger.dart';
-import 'package:dentist_app/widgets/modern_date_picker.dart'; // 添加新的公共日期时间选择器
 import 'package:dentist_app/utils/pinyin_util.dart'; // 添加拼音工具类
 import 'package:dentist_app/utils/permission_utils.dart'; // 添加权限工具类导入
+import 'package:dentist_app/widgets/home_tab_scope.dart';
 
 class AppointmentsScreen extends StatefulWidget {
   final String? initialFilterStatus;
+  final ValueNotifier<AppointmentOpenRequest?>? openRequest;
 
-  const AppointmentsScreen({super.key, this.initialFilterStatus});
+  const AppointmentsScreen({
+    super.key,
+    this.initialFilterStatus,
+    this.openRequest,
+  });
 
   @override
   State<AppointmentsScreen> createState() => _AppointmentsScreenState();
@@ -43,22 +49,260 @@ class _AppointmentsScreenState extends State<AppointmentsScreen>
   // 新增：用于日期范围筛选
   DateTime? _startDate;
   DateTime? _endDate;
+  AppointmentTimePreset _timePreset = AppointmentTimePreset.all;
 
   TabController? _tabController;
   final TextEditingController _searchController = TextEditingController();
   Timer? _searchDebounce;
+  final ScrollController _allScrollController = ScrollController();
+  final ScrollController _todayScrollController = ScrollController();
+  bool _showScrollToTop = false;
+  static const int _pageSize = 40;
+  int _allPage = 1;
+  int _todayPage = 1;
+  String _currentSort = 'time'; // time | status | patient
+  bool _ascending = false;
+  bool _pagingInProgress = false;
 
   Map<DateTime, List<Appointment>> _appointmentsByDay = {};
   Map<int, String> _patientGenderById = {};
 
   final CalendarFormat _calendarFormat = CalendarFormat.month;
+  int _lastOpenRequestId = 0;
 
   @override
   void initState() {
     super.initState();
     _filterStatus = widget.initialFilterStatus ?? '全部';
     _tabController = TabController(length: 2, vsync: this);
+    _tabController!.addListener(() {
+      if (!mounted) return;
+      if (!_tabController!.indexIsChanging) {
+        setState(() {});
+        _updateScrollToTopVisibility();
+      }
+    });
+    _allScrollController.addListener(_onAllScroll);
+    _todayScrollController.addListener(_onTodayScroll);
+    final pending = widget.openRequest?.value;
+    if (pending != null) {
+      _applyOpenRequest(pending);
+    }
+    widget.openRequest?.addListener(_onOpenRequest);
     _loadAppointments();
+  }
+
+  void _onOpenRequest() {
+    final req = widget.openRequest?.value;
+    if (req == null) return;
+    _applyOpenRequest(req);
+  }
+
+  void _applyOpenRequest(AppointmentOpenRequest req) {
+    if (req.id == _lastOpenRequestId) return;
+    _lastOpenRequestId = req.id;
+    if (!mounted) return;
+    setState(() {
+      if (req.filterStatus != null) {
+        _filterStatus = req.filterStatus!;
+        _allPage = 1;
+        _todayPage = 1;
+      }
+      if (req.listTab != null && _tabController != null) {
+        final tab = req.listTab!.clamp(0, 1);
+        if (_tabController!.index != tab) {
+          _tabController!.index = tab;
+        }
+      }
+    });
+  }
+
+  ScrollController get _activeScrollController {
+    final tab = _tabController;
+    if (tab != null && tab.index == 1) {
+      return _todayScrollController;
+    }
+    return _allScrollController;
+  }
+
+  void _updateScrollToTopVisibility() {
+    final c = _activeScrollController;
+    if (!c.hasClients) return;
+    final show = c.offset > 360;
+    if (show != _showScrollToTop && mounted) {
+      setState(() {
+        _showScrollToTop = show;
+      });
+    }
+  }
+
+  void _onAllScroll() {
+    _updateScrollToTopVisibility();
+    _maybeLoadNextPage(
+      controller: _allScrollController,
+      currentPage: _allPage,
+      totalPages: _pagesFor(_filteredAppointments.length),
+      go: _goAllPage,
+    );
+  }
+
+  void _onTodayScroll() {
+    _updateScrollToTopVisibility();
+    _maybeLoadNextPage(
+      controller: _todayScrollController,
+      currentPage: _todayPage,
+      totalPages: _pagesFor(_filteredTodayAppointments.length),
+      go: _goTodayPage,
+    );
+  }
+
+  void _maybeLoadNextPage({
+    required ScrollController controller,
+    required int currentPage,
+    required int totalPages,
+    required void Function(int) go,
+  }) {
+    if (_isLoading || _pagingInProgress) return;
+    if (!controller.hasClients) return;
+    final pos = controller.position;
+    if (pos.maxScrollExtent <= 0) return;
+    if (pos.pixels < pos.maxScrollExtent - 64) return;
+    if (currentPage >= totalPages) return;
+    go(currentPage + 1);
+  }
+
+  void _scrollToTop() {
+    final c = _activeScrollController;
+    if (!c.hasClients) return;
+    c.animateTo(
+      0,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOut,
+    );
+  }
+
+  int _pagesFor(int total) {
+    if (total <= 0) return 1;
+    return ((total + _pageSize - 1) / _pageSize).floor();
+  }
+
+  List<Appointment> _pageSlice(List<Appointment> source, int page) {
+    if (source.isEmpty) return const [];
+    final pages = _pagesFor(source.length);
+    final p = page.clamp(1, pages);
+    final start = (p - 1) * _pageSize;
+    final end = (start + _pageSize).clamp(0, source.length);
+    return source.sublist(start, end);
+  }
+
+  bool get _filterActive =>
+      _filterStatus != '全部' ||
+      _timePreset != AppointmentTimePreset.all ||
+      (_startDate != null && _endDate != null);
+
+  Future<void> _applyAppointmentFilter({
+    required AppointmentTimePreset preset,
+    DateTime? start,
+    DateTime? end,
+    required String status,
+  }) async {
+    setState(() {
+      _timePreset = preset;
+      _filterStatus = status;
+      if (preset == AppointmentTimePreset.all) {
+        _startDate = null;
+        _endDate = null;
+      } else {
+        _startDate = start;
+        _endDate = end;
+      }
+      _allPage = 1;
+      _todayPage = 1;
+    });
+  }
+
+  void _clearAppointmentFilter() {
+    setState(() {
+      _timePreset = AppointmentTimePreset.all;
+      _startDate = null;
+      _endDate = null;
+      _filterStatus = '全部';
+      _allPage = 1;
+      _todayPage = 1;
+    });
+  }
+
+  void _clearAllAppointmentFilters() {
+    _searchDebounce?.cancel();
+    setState(() {
+      _searchQuery = '';
+      _searchController.clear();
+      _timePreset = AppointmentTimePreset.all;
+      _startDate = null;
+      _endDate = null;
+      _filterStatus = '全部';
+      _allPage = 1;
+      _todayPage = 1;
+    });
+  }
+
+  void _goAllPage(int page) {
+    final pages = _pagesFor(_filteredAppointments.length);
+    if (page < 1 || page > pages || page == _allPage) return;
+    if (_pagingInProgress) return;
+    _pagingInProgress = true;
+    try {
+      setState(() {
+        _allPage = page;
+      });
+      if (_allScrollController.hasClients) {
+        _allScrollController.jumpTo(0);
+      }
+    } finally {
+      _pagingInProgress = false;
+    }
+  }
+
+  void _goTodayPage(int page) {
+    final pages = _pagesFor(_filteredTodayAppointments.length);
+    if (page < 1 || page > pages || page == _todayPage) return;
+    if (_pagingInProgress) return;
+    _pagingInProgress = true;
+    try {
+      setState(() {
+        _todayPage = page;
+      });
+      if (_todayScrollController.hasClients) {
+        _todayScrollController.jumpTo(0);
+      }
+    } finally {
+      _pagingInProgress = false;
+    }
+  }
+
+  void _applySort(String field, bool ascending) {
+    setState(() {
+      _currentSort = field;
+      _ascending = ascending;
+      _allPage = 1;
+      _todayPage = 1;
+    });
+  }
+
+  void _sortAppointments(List<Appointment> list) {
+    int cmp(Appointment a, Appointment b) {
+      switch (_currentSort) {
+        case 'status':
+          return a.status.compareTo(b.status);
+        case 'patient':
+          return (a.patientName ?? '').compareTo(b.patientName ?? '');
+        case 'time':
+        default:
+          return a.appointmentDate.compareTo(b.appointmentDate);
+      }
+    }
+
+    list.sort((a, b) => _ascending ? cmp(a, b) : cmp(b, a));
   }
 
   @override
@@ -72,7 +316,12 @@ class _AppointmentsScreenState extends State<AppointmentsScreen>
 
   @override
   void dispose() {
+    widget.openRequest?.removeListener(_onOpenRequest);
     _searchDebounce?.cancel();
+    _allScrollController.removeListener(_onAllScroll);
+    _todayScrollController.removeListener(_onTodayScroll);
+    _allScrollController.dispose();
+    _todayScrollController.dispose();
     _tabController?.dispose();
     _searchController.dispose();
     super.dispose();
@@ -84,6 +333,8 @@ class _AppointmentsScreenState extends State<AppointmentsScreen>
       if (!mounted) return;
       setState(() {
         _searchQuery = value.trim();
+        _allPage = 1;
+        _todayPage = 1;
       });
     });
   }
@@ -92,6 +343,8 @@ class _AppointmentsScreenState extends State<AppointmentsScreen>
     _searchDebounce?.cancel();
     setState(() {
       _searchQuery = value.trim();
+      _allPage = 1;
+      _todayPage = 1;
     });
   }
 
@@ -104,9 +357,12 @@ class _AppointmentsScreenState extends State<AppointmentsScreen>
       setState(() {
         _searchQuery = '';
         _filterStatus = '全部';
+        _timePreset = AppointmentTimePreset.all;
         _startDate = null;
         _endDate = null;
         _searchController.clear();
+        _allPage = 1;
+        _todayPage = 1;
       });
     }
 
@@ -273,7 +529,7 @@ class _AppointmentsScreenState extends State<AppointmentsScreen>
       filtered = filtered.where(_matchesSearchQuery).toList();
     }
 
-    filtered.sort((a, b) => b.appointmentDate.compareTo(a.appointmentDate));
+    _sortAppointments(filtered);
 
     return filtered;
   }
@@ -323,20 +579,19 @@ class _AppointmentsScreenState extends State<AppointmentsScreen>
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
 
-    final appointments = _appointmentsByDay[today] ?? [];
-
-    appointments.sort((a, b) => a.appointmentDate.compareTo(b.appointmentDate));
-
+    final appointments = List<Appointment>.from(
+      _appointmentsByDay[today] ?? const <Appointment>[],
+    );
+    _sortAppointments(appointments);
     return appointments;
   }
 
   List<Appointment> get _filteredTodayAppointments {
     final appointments = List<Appointment>.from(_todayAppointments);
-    if (_searchQuery.isEmpty) {
-      return appointments;
+    if (_searchQuery.isNotEmpty) {
+      return appointments.where(_matchesSearchQuery).toList();
     }
-
-    return appointments.where(_matchesSearchQuery).toList();
+    return appointments;
   }
 
   String _formatTreatmentType(dynamic treatmentType) {
@@ -393,8 +648,8 @@ class _AppointmentsScreenState extends State<AppointmentsScreen>
         appointmentsByDay: _appointmentsByDay,
         patientGenderById: _patientGenderById,
         selectedDayAppointments: _selectedDayAppointments,
-        filteredAppointments: _filteredAppointments,
-        todayAppointments: _filteredTodayAppointments,
+        filteredAppointments: _pageSlice(_filteredAppointments, _allPage),
+        todayAppointments: _pageSlice(_filteredTodayAppointments, _todayPage),
         searchController: _searchController,
         searchQuery: _searchQuery,
         onSearchChanged: (value) {
@@ -408,9 +663,29 @@ class _AppointmentsScreenState extends State<AppointmentsScreen>
           setState(() {
             _searchQuery = '';
             _searchController.clear();
+            _allPage = 1;
+            _todayPage = 1;
           });
         },
-        onFilterPressed: _showFilterDialog,
+        timePreset: _timePreset,
+        startDate: _startDate,
+        endDate: _endDate,
+        filterStatus: _filterStatus,
+        filterActive: _filterActive,
+        allTotalCount: _filteredAppointments.length,
+        allCurrentPage: _allPage,
+        allTotalPages: _pagesFor(_filteredAppointments.length),
+        todayTotalCount: _filteredTodayAppointments.length,
+        todayCurrentPage: _todayPage,
+        todayTotalPages: _pagesFor(_filteredTodayAppointments.length),
+        allScrollController: _allScrollController,
+        todayScrollController: _todayScrollController,
+        onApplyFilter: _applyAppointmentFilter,
+        onClearFilter: _clearAppointmentFilter,
+        onClearAllFilters: _clearAllAppointmentFilters,
+        currentSort: _currentSort,
+        ascending: _ascending,
+        onApplySort: _applySort,
         onDaySelected: (selectedDay, focusedDay) {
           setState(() {
             _selectedDay = selectedDay;
@@ -437,19 +712,37 @@ class _AppointmentsScreenState extends State<AppointmentsScreen>
           _loadAppointments();
         },
       ),
-      floatingActionButton: PermissionWrapper(
-        module: 'appointments',
-        action: 'create',
-        hideWhenDenied: true,
-        child: FloatingActionButton(
-          onPressed: () {
-            _showAppointmentDialog(context);
-          },
-          backgroundColor: AppTheme.secondaryColor,
-          tooltip: '添加预约',
-          heroTag: 'appointment_add_button',
-          child: const Icon(Icons.add),
-        ),
+      floatingActionButton: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          if (_showScrollToTop) ...[
+            FloatingActionButton.small(
+              onPressed: _scrollToTop,
+              backgroundColor: Colors.white,
+              foregroundColor: AppTheme.primaryColor,
+              tooltip: '回到顶部',
+              heroTag: 'appointment_scroll_top',
+              child: const Icon(Icons.vertical_align_top),
+            ),
+            const SizedBox(height: 12),
+          ],
+          PermissionWrapper(
+            module: 'appointments',
+            action: 'create',
+            hideWhenDenied: true,
+            child: FloatingActionButton(
+              onPressed: () {
+                _showAppointmentDialog(context);
+              },
+              backgroundColor: AppTheme.primaryColor,
+              foregroundColor: Colors.white,
+              tooltip: '添加预约',
+              heroTag: 'appointment_add_button',
+              child: const Icon(Icons.add),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -524,234 +817,6 @@ class _AppointmentsScreenState extends State<AppointmentsScreen>
       if (!mounted) return;
       SuccessToastManager.showError(context, message: '删除预约失败: $e');
     }
-  }
-
-  void _showFilterDialog() {
-    DateTime? tempStartDate = _startDate;
-    DateTime? tempEndDate = _endDate;
-    String tempFilterStatus = _filterStatus;
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (BuildContext context, StateSetter setModalState) {
-            return Container(
-              height: MediaQuery.of(context).size.height * 0.6,
-              padding: const EdgeInsets.all(20),
-              decoration: const BoxDecoration(
-                color: AppTheme.backgroundColor,
-                borderRadius: BorderRadius.only(
-                  topLeft: Radius.circular(20),
-                  topRight: Radius.circular(20),
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        '筛选预约',
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                          color: AppTheme.primaryText,
-                        ),
-                      ),
-                      IconButton(
-                        icon: const Icon(
-                          Icons.close,
-                          color: AppTheme.secondaryText,
-                        ),
-                        onPressed: () => Navigator.pop(context),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-
-                  const Text(
-                    '日期范围',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: InkWell(
-                          onTap: () async {
-                            final picked = await showDialog<DateTime>(
-                              context: context,
-                              builder: (BuildContext context) {
-                                return ModernDatePickerDialog(
-                                  initialDate: tempStartDate ?? DateTime.now(),
-                                  firstDate: DateTime(2020),
-                                  lastDate: DateTime(2030),
-                                  title: '选择开始日期',
-                                );
-                              },
-                            );
-                            if (picked != null) {
-                              setModalState(() {
-                                tempStartDate = picked;
-                              });
-                            }
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              border: Border.all(color: AppTheme.dividerColor),
-                              borderRadius: BorderRadius.circular(
-                                AppTheme.borderRadius,
-                              ),
-                            ),
-                            child: Text(
-                              (() {
-                                final date = tempStartDate;
-                                return date != null
-                                    ? DateFormat('yyyy-MM-dd').format(date)
-                                    : '开始日期';
-                              })(),
-                              style: const TextStyle(
-                                color: AppTheme.primaryText,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 8.0),
-                        child: Text('至'),
-                      ),
-                      Expanded(
-                        child: InkWell(
-                          onTap: () async {
-                            final picked = await showDialog<DateTime>(
-                              context: context,
-                              builder: (BuildContext context) {
-                                return ModernDatePickerDialog(
-                                  initialDate: tempEndDate ?? DateTime.now(),
-                                  firstDate: tempStartDate ?? DateTime(2020),
-                                  lastDate: DateTime(2030),
-                                  title: '选择结束日期',
-                                );
-                              },
-                            );
-                            if (picked != null) {
-                              setModalState(() {
-                                tempEndDate = picked;
-                              });
-                            }
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              border: Border.all(color: AppTheme.dividerColor),
-                              borderRadius: BorderRadius.circular(
-                                AppTheme.borderRadius,
-                              ),
-                            ),
-                            child: Text(
-                              (() {
-                                final date = tempEndDate;
-                                return date != null
-                                    ? DateFormat('yyyy-MM-dd').format(date)
-                                    : '结束日期';
-                              })(),
-                              style: const TextStyle(
-                                color: AppTheme.primaryText,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-
-                  const Text(
-                    '预约状态',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                  ),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8.0,
-                    runSpacing: 8.0,
-                    children:
-                        ['全部', '已预约', '已完成', '已取消', '未到诊'].map((status) {
-                          return ChoiceChip(
-                            label: Text(status),
-                            selected: tempFilterStatus == status,
-                            onSelected: (selected) {
-                              if (selected) {
-                                setModalState(() {
-                                  tempFilterStatus = status;
-                                });
-                              }
-                            },
-                            selectedColor: AppTheme.primaryColor,
-                            labelStyle: TextStyle(
-                              color:
-                                  tempFilterStatus == status
-                                      ? Colors.white
-                                      : AppTheme.primaryText,
-                            ),
-                            backgroundColor: AppTheme.cardBackground,
-                          );
-                        }).toList(),
-                  ),
-                  const Spacer(),
-
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () {
-                            setModalState(() {
-                              tempStartDate = null;
-                              tempEndDate = null;
-                              tempFilterStatus = '全部';
-                            });
-                          },
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: AppTheme.primaryText,
-                            side: const BorderSide(
-                              color: AppTheme.dividerColor,
-                            ),
-                          ),
-                          child: const Text('重置'),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: ElevatedButton(
-                          onPressed: () {
-                            setState(() {
-                              _startDate = tempStartDate;
-                              _endDate = tempEndDate;
-                              _filterStatus = tempFilterStatus;
-                            });
-                            Navigator.pop(context);
-                          },
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppTheme.primaryColor,
-                            foregroundColor: Colors.white,
-                          ),
-                          child: const Text('应用筛选'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
-    );
   }
 
   /// 获取预约关联患者的医生字段，用于权限检查

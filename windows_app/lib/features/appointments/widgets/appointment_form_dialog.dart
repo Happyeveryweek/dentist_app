@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../widgets/themed_dialog_shell.dart';
 import 'package:provider/provider.dart';
 import '../../../theme/theme_context_extensions.dart';
 import 'dart:convert';
@@ -88,6 +89,8 @@ class _AppointmentFormDialogState extends State<AppointmentFormDialog> {
 
       _notesController.text = existingAppointment.notes ?? '';
       _costController.text = existingAppointment.cost?.toString() ?? '';
+      _selectedPatient =
+          existingAppointment.patient ?? widget.preselectedPatient;
     } else {
       _date = widget.initialDate;
       _time = TimeOfDay.now();
@@ -329,333 +332,147 @@ class _AppointmentFormDialogState extends State<AppointmentFormDialog> {
   @override
   Widget build(BuildContext context) {
     final saveError = _saveError;
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
-      backgroundColor: Colors.transparent,
-      child: Container(
-        width: MediaQuery.of(context).size.width * 0.4, // 从0.3增加到0.4，增加三分之一
-        height: MediaQuery.of(context).size.height * 0.95,
-        decoration: BoxDecoration(
-          gradient: context.tokens.primaryHeaderGradient,
-          borderRadius: BorderRadius.circular(20),
-          boxShadow: [
-            BoxShadow(
-              color: context.tokens.primaryAccent.withValues(alpha: 0.2),
-              blurRadius: 20,
-              offset: const Offset(0, 10),
-              spreadRadius: 0,
-            ),
-            BoxShadow(
-              color: context.tokens.primaryAccent.withValues(alpha: 0.1),
-              blurRadius: 40,
-              offset: const Offset(0, 20),
-              spreadRadius: 0,
-            ),
-          ],
-        ),
-        child: Container(
-          decoration: BoxDecoration(
-            color: context.tokens.cardBackground.withValues(alpha: 0.95),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: context.tokens.primaryAccent.withValues(alpha: 0.1),
-              width: 1,
-            ),
-          ),
+    final isEditing = widget.appointment != null;
+    return ThemedDialogShell(
+      width: 700,
+      header: ThemedDialogHeader(
+        icon: isEditing ? Icons.edit_rounded : Icons.add_rounded,
+        title: isEditing ? '编辑预约' : '添加预约',
+        subtitle: isEditing ? '修改预约信息' : '选择患者、时间与治疗项目',
+        badge: isEditing ? '编辑' : '添加',
+        closeEnabled: !_isSaving,
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+        child: Form(
+          key: _formKey,
           child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // 标题行 - 带渐变背景
-              Container(
-                decoration: BoxDecoration(
-                  gradient: context.tokens.primaryHeaderGradient,
-                  borderRadius: const BorderRadius.only(
-                    topLeft: Radius.circular(20),
-                    topRight: Radius.circular(20),
-                  ),
-                ),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(6),
-                          decoration: BoxDecoration(
-                            color:
-                                context.colors.onPrimary.withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Icon(
-                            widget.appointment != null
-                                ? Icons.edit
-                                : Icons.add_circle_outline,
-                            color: context.colors.onPrimary,
-                            size: 18,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Text(
-                          widget.appointment != null ? '编辑预约' : '添加预约',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w600,
-                            color: context.colors.onPrimary,
-                            shadows: [
-                              Shadow(
-                                offset: const Offset(0, 1),
-                                blurRadius: 2,
-                                color: context.colors.onSurface
-                                    .withValues(alpha: 0.26),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    Container(
-                      decoration: BoxDecoration(
-                        color: context.colors.onPrimary.withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: IconButton(
-                        icon: Icon(Icons.close,
-                            color: context.colors.onPrimary, size: 18),
-                        onPressed: _isSaving
-                            ? null
-                            : () => Navigator.of(context).pop(),
-                        splashRadius: 16,
-                        tooltip: '关闭',
-                        padding: const EdgeInsets.all(4),
-                        constraints:
-                            const BoxConstraints(minWidth: 32, minHeight: 32),
-                      ),
-                    ),
-                  ],
-                ),
+              AppointmentPatientSelectionSection(
+                selectedPatient: _selectedPatient,
+                hasPreselectedPatient: widget.preselectedPatient != null ||
+                    widget.appointment != null,
+                isLoadingPatients: _isLoadingPatients,
+                onSelectPatient: () => _showPatientSearchDialog(context),
               ),
-
-              // 表单内容
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(12),
-                  child: Form(
-                    key: _formKey,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // 患者选择区域
-                        AppointmentPatientSelectionSection(
-                          selectedPatient: _selectedPatient,
-                          hasPreselectedPatient:
-                              widget.preselectedPatient != null,
-                          isLoadingPatients: _isLoadingPatients,
-                          onSelectPatient: () =>
-                              _showPatientSearchDialog(context),
-                        ),
-
-                        const SizedBox(height: 12),
-
-                        // 时间选择区域
-                        AppointmentDateTimeSection(
-                          date: _date,
-                          time: _time,
-                          onSelectDate: () => _selectDate(context),
-                          onSelectTime: () => _selectTime(context),
-                        ),
-
-                        const SizedBox(height: 12),
-
-                        // 牙齿情况区域 - 使用新的独立组件
-                        TeethConditionWidget(
-                          key: ValueKey('appointment-teeth-$_teethDataVersion'),
-                          teethData: _teethData,
-                          onChanged: (newTeethData) {
-                            setState(() {
-                              _teethData = newTeethData;
-                            });
-                          },
-                        ),
-
-                        const SizedBox(height: 12),
-
-                        // 治疗项目区域 - 使用新的独立组件
-                        TreatmentSectionWidget(
-                          selectedTreatments: _selectedTreatments,
-                          treatmentTypeController: _treatmentTypeController,
-                          suggestions: _treatmentSuggestions,
-                          onTreatmentsChanged: (treatments) {
-                            setState(() {
-                              _selectedTreatments =
-                                  normalizeAppointmentTreatments(treatments);
-                            });
-                          },
-                        ),
-
-                        const SizedBox(height: 12),
-
-                        // 费用和状态区域
-                        AppointmentCostStatusSection(
-                          costController: _costController,
-                          status: _status,
-                          onStatusChanged: (value) {
-                            if (value != null) {
-                              setState(() {
-                                _status = value;
-                              });
-                            }
-                          },
-                        ),
-
-                        const SizedBox(height: 12),
-
-                        // 备注区域
-                        AppointmentNotesSection(
-                          notesController: _notesController,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+              const SizedBox(height: 12),
+              AppointmentDateTimeSection(
+                date: _date,
+                time: _time,
+                onSelectDate: () => _selectDate(context),
+                onSelectTime: () => _selectTime(context),
               ),
-
-              if (saveError != null)
-                Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                  child: Text(saveError,
-                      style: TextStyle(color: context.tokens.error)),
-                ),
-              // 底部操作按钮
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: context.tokens.pageBackground,
-                  borderRadius: const BorderRadius.only(
-                    bottomLeft: Radius.circular(20),
-                    bottomRight: Radius.circular(20),
-                  ),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton(
-                      onPressed:
-                          _isSaving ? null : () => Navigator.of(context).pop(),
-                      style: TextButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 24, vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                      ),
-                      child: Text(
-                        '取消',
-                        style: TextStyle(
-                          color: context.tokens.textMuted,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    ElevatedButton(
-                      onPressed: _isSaving
-                          ? null
-                          : () async {
-                              final selectedPatient = _selectedPatient;
-                              if (_formKey.currentState?.validate() != true ||
-                                  selectedPatient == null) {
-                                return;
-                              }
-                              _ensurePendingTreatmentInputIncluded();
-                              final appointmentDateTime = DateTime(
-                                _date.year,
-                                _date.month,
-                                _date.day,
-                                _time.hour,
-                                _time.minute,
-                              );
-
-                              // 构建预约对象
-                              final appointment = Appointment(
-                                id: widget.appointment?.id,
-                                syncRevision: widget.appointment?.syncRevision,
-                                patientId: selectedPatient.id,
-                                patient: selectedPatient,
-                                appointmentDate: appointmentDateTime,
-                                appointmentTime:
-                                    '${_time.hour.toString().padLeft(2, '0')}:${_time.minute.toString().padLeft(2, '0')}:00',
-                                status: _status,
-                                treatmentType: _buildTreatmentTypeData(),
-                                notes: _notesController.text.isEmpty
-                                    ? null
-                                    : _notesController.text,
-                                cost: _costController.text.isEmpty
-                                    ? null
-                                    : double.tryParse(_costController.text),
-                                createdAt: widget.appointment?.createdAt ??
-                                    DateTime.now(),
-                                updatedAt: DateTime.now(),
-                              );
-
-                              final onSave = widget.onSave;
-                              if (onSave != null) {
-                                setState(() {
-                                  _isSaving = true;
-                                  _saveError = null;
-                                });
-                                try {
-                                  await onSave(appointment);
-                                } catch (error) {
-                                  if (mounted) {
-                                    setState(() => _saveError =
-                                        error is SyncProtocolException
-                                            ? error.message
-                                            : '预约保存失败，输入已保留，请重试');
-                                  }
-                                  return;
-                                } finally {
-                                  if (mounted) {
-                                    setState(() => _isSaving = false);
-                                  }
-                                }
-                              }
-                              if (!context.mounted) return;
-                              Navigator.of(context).pop(appointment);
-                              return;
-                            },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: context.tokens.primaryAccent,
-                        foregroundColor: context.colors.onPrimary,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 24, vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        elevation: 2,
-                      ),
-                      child: Text(
-                        _isSaving
-                            ? '保存中…'
-                            : (widget.appointment == null ? '添加' : '更新'),
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+              const SizedBox(height: 12),
+              TeethConditionWidget(
+                key: ValueKey('appointment-teeth-$_teethDataVersion'),
+                teethData: _teethData,
+                onChanged: (newTeethData) {
+                  setState(() {
+                    _teethData = newTeethData;
+                  });
+                },
               ),
+              const SizedBox(height: 12),
+              TreatmentSectionWidget(
+                selectedTreatments: _selectedTreatments,
+                treatmentTypeController: _treatmentTypeController,
+                suggestions: _treatmentSuggestions,
+                onTreatmentsChanged: (treatments) {
+                  setState(() {
+                    _selectedTreatments =
+                        normalizeAppointmentTreatments(treatments);
+                  });
+                },
+              ),
+              const SizedBox(height: 12),
+              AppointmentCostStatusSection(
+                costController: _costController,
+                status: _status,
+                onStatusChanged: (value) {
+                  if (value != null) {
+                    setState(() {
+                      _status = value;
+                    });
+                  }
+                },
+              ),
+              const SizedBox(height: 12),
+              AppointmentNotesSection(
+                notesController: _notesController,
+              ),
+              if (saveError != null) ...[
+                const SizedBox(height: 10),
+                Text(saveError, style: TextStyle(color: context.tokens.error)),
+              ],
             ],
           ),
         ),
       ),
+      footer: ThemedDialogFooter(
+        cancelEnabled: !_isSaving,
+        primaryLabel: _isSaving ? '保存中…' : (isEditing ? '保存修改' : '添加预约'),
+        primaryEnabled: !_isSaving,
+        onPrimary: _isSaving ? null : () => _submitAppointment(context),
+      ),
     );
+  }
+
+  Future<void> _submitAppointment(BuildContext context) async {
+    final selectedPatient = _selectedPatient;
+    if (_formKey.currentState?.validate() != true || selectedPatient == null) {
+      return;
+    }
+    _ensurePendingTreatmentInputIncluded();
+    final appointmentDateTime = DateTime(
+      _date.year,
+      _date.month,
+      _date.day,
+      _time.hour,
+      _time.minute,
+    );
+
+    final appointment = Appointment(
+      id: widget.appointment?.id,
+      syncRevision: widget.appointment?.syncRevision,
+      patientId: selectedPatient.id,
+      patient: selectedPatient,
+      appointmentDate: appointmentDateTime,
+      appointmentTime:
+          '${_time.hour.toString().padLeft(2, '0')}:${_time.minute.toString().padLeft(2, '0')}:00',
+      status: _status,
+      treatmentType: _buildTreatmentTypeData(),
+      notes: _notesController.text.isEmpty ? null : _notesController.text,
+      cost: _costController.text.isEmpty
+          ? null
+          : double.tryParse(_costController.text),
+      createdAt: widget.appointment?.createdAt ?? DateTime.now(),
+      updatedAt: DateTime.now(),
+    );
+
+    final onSave = widget.onSave;
+    if (onSave != null) {
+      setState(() {
+        _isSaving = true;
+        _saveError = null;
+      });
+      try {
+        await onSave(appointment);
+      } catch (error) {
+        if (mounted) {
+          setState(() => _saveError = error is SyncProtocolException
+              ? error.message
+              : '预约保存失败，输入已保留，请重试');
+        }
+        return;
+      } finally {
+        if (mounted) {
+          setState(() => _isSaving = false);
+        }
+      }
+    }
+    if (!context.mounted) return;
+    Navigator.of(context).pop(appointment);
   }
 
   void _showPatientSearchDialog(BuildContext context) async {

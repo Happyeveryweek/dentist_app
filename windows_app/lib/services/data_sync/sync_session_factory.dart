@@ -15,7 +15,7 @@ import 'sync_protocol.dart';
 import 'sync_runtime.dart';
 import 'sync_table_registry.dart';
 
-/// 启动流程读取的 v2 配置。文件不存在时不创建、不读取旧配置。
+/// 启动流程读取的 v2 配置。文件不存在时只进入配置引导，不创建或读取旧配置。
 class SyncProfileV2 {
   SyncProfileV2({
     required this.databaseUuid,
@@ -149,7 +149,7 @@ typedef MysqlConnectionOpener = Future<MySqlConnection> Function(
   SyncMysqlTarget target,
 );
 
-/// 正式启动工厂。没有 v2 文件时返回空会话，不改旧配置，也不连接任何数据库。
+/// 正式启动工厂。没有 v2 文件时暂停业务并引导配置，不改旧配置或连接数据库。
 class SyncSessionFactory {
   SyncSessionFactory._();
 
@@ -157,6 +157,9 @@ class SyncSessionFactory {
   static Future<String> Function(String reference)? readCredential;
   static String? standaloneSqlitePath;
   static String? configurationWarning;
+  /// True when sync_profile_v2.json is missing — show first-run wizard, not diagnostics.
+  static bool firstRunRequired = false;
+  /// True when a profile exists but the session/structure cannot open.
   static bool diagnosticRequired = false;
 
   static Future<PatientSyncSession?> attachFromConfigDirectory(
@@ -166,11 +169,16 @@ class SyncSessionFactory {
     configDirectory = directory;
     final current = SyncRuntime.instance.session;
     if (current is PatientSyncSession) return current;
+    diagnosticRequired = false;
+    firstRunRequired = false;
+    configurationWarning = null;
+    standaloneSqlitePath = null;
     final file = File(path.join(directory, SyncProfileV2.fileName));
     if (!await file.exists()) {
-      SyncRuntime.instance.requiresConfiguredSession = false;
-      standaloneSqlitePath = null;
-      configurationWarning = null;
+      SyncRuntime.instance.requiresConfiguredSession = true;
+      firstRunRequired = true;
+      configurationWarning =
+          '尚未确认全局数据源。请配置 MySQL 主库，或明确选择独立 SQLite；原配置和数据保留，不会自动连接旧库。';
       return null;
     }
     SyncRuntime.instance.requiresConfiguredSession = true;
@@ -182,8 +190,12 @@ class SyncSessionFactory {
     final localPath = raw['standalone_sqlite_path'];
     standaloneSqlitePath = localPath is String ? localPath : null;
     if (raw['selected_source'] == 'sqlite_standalone') {
-      if (localPath is! String || localPath.isEmpty) {
+      if (localPath is! String || localPath.trim().isEmpty) {
         throw SyncProtocolException('validation', '独立库路径缺失');
+      }
+      if (!await File(localPath).exists()) {
+        throw SyncProtocolException(
+            'not_ready', '所选独立 SQLite 文件不存在，请重新选择；未创建空库或切换到默认库');
       }
       SyncRuntime.instance.requiresConfiguredSession = false;
       return null;
@@ -191,7 +203,8 @@ class SyncSessionFactory {
     SyncRuntime.instance.requiresConfiguredSession = true;
     final interval = raw['mysql_reconnect_interval_seconds'];
     if (interval is! int || !reconnectIntervalSeconds.contains(interval)) {
-      configurationWarning = '原重连周期不在当前选项中，已使用 $defaultReconnectIntervalSeconds 秒；可在设置中保存新周期';
+      configurationWarning =
+          '原重连周期不在当前选项中，已使用 $defaultReconnectIntervalSeconds 秒；可在设置中保存新周期';
       raw['mysql_reconnect_interval_seconds'] = defaultReconnectIntervalSeconds;
     }
     final mysql = raw['mysql'];
@@ -297,7 +310,8 @@ class SyncSessionFactory {
     return session.recoverAfterAuthentication(userId);
   }
 
-  static Future<SyncMysqlTarget> configuredMysqlTarget({bool requireSelected = true}) async {
+  static Future<SyncMysqlTarget> configuredMysqlTarget(
+      {bool requireSelected = true}) async {
     final directory = configDirectory;
     if (directory == null) {
       throw SyncProtocolException('not_ready', '全局数据源配置尚未加载');

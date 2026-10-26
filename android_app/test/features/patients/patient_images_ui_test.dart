@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:dentist_app/features/patients/services/patient_image_repository.dart';
 import 'package:dentist_app/features/patients/widgets/patient_image_gallery_screen.dart';
 import 'package:dentist_app/features/patients/widgets/patient_image_group_edit_page.dart';
@@ -6,6 +7,7 @@ import 'package:dentist_app/features/patients/widgets/patient_image_sources.dart
 import 'package:dentist_app/features/patients/widgets/patient_images_card.dart';
 import 'package:dentist_app/models/database_models.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -86,6 +88,107 @@ void main() {
     expect(find.byType(Image), findsNWidgets(2));
     expect(find.text('编辑 ›'), findsOneWidget);
     expect(find.byType(PopupMenuButton<String>), findsNothing);
+  });
+
+  testWidgets('全屏预览：下载原图到相册成功才提示', (tester) async {
+    await seed(tester, 1);
+    final group = (await tester.runAsync(() => repo.loadGroups(1)))!.single;
+    final imageId = group.images.single.id;
+    final original =
+        (await tester.runAsync(() => repo.loadFullImage(imageId)))!;
+    expect(original, isNotEmpty);
+
+    const channel = MethodChannel('dentist_app/gallery_saver');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    Uint8List? savedBytes;
+    String? savedName;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'saveImage') {
+        final args = Map<String, dynamic>.from(call.arguments as Map);
+        savedName = args['fileName'] as String?;
+        final path = args['filePath'] as String?;
+        if (path != null) {
+          savedBytes = await File(path).readAsBytes();
+        } else {
+          savedBytes = args['bytes'] as Uint8List?;
+        }
+        return 'content://media/external/images/media/1';
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PatientImageGalleryScreen(
+          group: group,
+          initialIndex: 0,
+          repository: repo,
+          canManage: true,
+        ),
+      ),
+    );
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('gallery_download')));
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+
+    expect(find.text('下载成功'), findsOneWidget);
+    expect(savedBytes, isNotNull);
+    expect(savedBytes!.length, original.length);
+    expect(savedBytes, orderedEquals(original));
+    expect(savedName, isNotNull);
+    expect(savedName, contains('patient_'));
+  });
+
+  testWidgets('全屏预览：原图不可用时下载失败且不假装成功', (tester) async {
+    await seed(tester, 1);
+    final group = (await tester.runAsync(() => repo.loadGroups(1)))!.single;
+    // 清空原图列，模拟「仅缩略图」缓存
+    await tester.runAsync(
+      () => db.update(
+        'material_images',
+        {'image_data': null},
+        where: 'id = ?',
+        whereArgs: [group.images.single.id],
+      ),
+    );
+
+    const channel = MethodChannel('dentist_app/gallery_saver');
+    var saveCalls = 0;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      saveCalls++;
+      return 'content://x';
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PatientImageGalleryScreen(
+          group: group,
+          initialIndex: 0,
+          repository: repo,
+          canManage: false,
+        ),
+      ),
+    );
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('gallery_download')));
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+
+    expect(find.textContaining('下载失败'), findsOneWidget);
+    expect(find.text('下载成功'), findsNothing);
+    expect(saveCalls, 0);
   });
 
   testWidgets('全屏预览：组内滑动，删除需确认', (tester) async {

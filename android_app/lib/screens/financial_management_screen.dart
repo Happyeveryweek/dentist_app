@@ -56,7 +56,6 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
   final ScrollController _scrollController = ScrollController();
 
   // 全量统计缓存（顶部卡片用）
-  Map<String, dynamic> _globalStats = {};
   bool _isStatsLoading = false;
   Timer? _searchDebounce;
   int _requestVersion = 0;
@@ -98,8 +97,6 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
         isLoading: _isLoading,
         hasError: _hasError,
         errorMessage: _errorMessage,
-        globalStats: _globalStats,
-        isStatsLoading: _isStatsLoading,
         searchController: _searchController,
         searchQuery: _searchQuery,
         startDate: _startDate,
@@ -314,16 +311,7 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
         if (initialRecords.isNotEmpty) {
           _statisticsRecords = initialRecords;
           _statisticsItemsMap = initialItemsMap;
-          _globalStats = {
-            ...financialProvider.calculateStatsFromData(
-              initialRecords,
-              initialItemsMap,
-            ),
-            '_isPartial': true,
-            '_loadedRecordCount': initialRecords.length,
-          };
         } else {
-          _globalStats = {};
           _statisticsRecords = [];
           _statisticsItemsMap = {};
         }
@@ -379,7 +367,6 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
           _statisticsRecords = [];
           _statisticsItemsMap = {};
           _statisticsTotalRecordCount = 0;
-          _globalStats = financialProvider.calculateStatsFromData([], {});
           _isStatsLoading = false;
         });
         _publishStatisticsSnapshot();
@@ -416,16 +403,6 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
         setState(() {
           _statisticsRecords = visibleRecords;
           _statisticsItemsMap = Map.from(itemsMap);
-          _globalStats = {
-            ...financialProvider.calculateStatsFromData(
-              visibleRecords,
-              itemsMap,
-            ),
-            if (hasMoreItems) ...{
-              '_isPartial': true,
-              '_loadedRecordCount': loadedRecordCount,
-            },
-          };
           _isStatsLoading = hasMoreItems;
           if (!hasMoreItems) {
             _completedStatisticsQueryKey = queryKey;
@@ -437,7 +414,6 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
       AppLogger.info('加载财务统计数据失败: $e');
       if (!mounted || requestVersion != _requestVersion) return;
       setState(() {
-        _globalStats = {'_error': '统计数据加载失败，请下拉刷新后重试'};
         _isStatsLoading = false;
         _statisticsErrorMessage = '统计加载失败，请下拉刷新后重试。';
       });

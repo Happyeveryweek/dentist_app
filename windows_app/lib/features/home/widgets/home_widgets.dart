@@ -42,9 +42,9 @@ class UserInfoSection extends StatelessWidget {
     final currentUser = userProvider.currentUser;
 
     return Padding(
-      padding: const EdgeInsets.only(left: 16, right: 16, top: 8, bottom: 16),
+      padding: const EdgeInsets.only(left: 12, right: 12, top: 4, bottom: 10),
       child: Container(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
           color: context.tokens.panelBackground,
           borderRadius: BorderRadius.circular(12),

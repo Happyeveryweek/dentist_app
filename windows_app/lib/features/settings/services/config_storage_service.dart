@@ -92,7 +92,8 @@ class ConfigStorageService {
       'fontSize': prefs.getDouble('fontSize') ?? 1.0,
       'language': prefs.getString('language') ?? 'zh_CN',
       'backupTargetV2': prefs.getString('backupTargetV2'),
-      'backupLastSuccessV2': jsonDecode(prefs.getString('backupLastSuccessV2') ?? '{}'),
+      'backupLastSuccessV2':
+          jsonDecode(prefs.getString('backupLastSuccessV2') ?? '{}'),
       'backupPath': prefs.getString('backupPath') ?? '',
       'backupPath2': prefs.getString('backupPath2') ?? '',
       'autoBackup': prefs.getBool('autoBackup') ?? false,
@@ -129,6 +130,7 @@ class ConfigStorageService {
         settings['windowsThemeVariant'].toString(),
       );
     }
+    // brandSkin 已废弃：不再读写三套首页/登录皮肤
 
     // 保存扩展主题设置
     if (settings.containsKey('extendedThemeMode')) {
@@ -151,9 +153,11 @@ class ConfigStorageService {
     }
 
     final confirmedTarget = settings['backupTargetV2'];
-    if (confirmedTarget is String) await prefs.setString('backupTargetV2', confirmedTarget);
+    if (confirmedTarget is String)
+      await prefs.setString('backupTargetV2', confirmedTarget);
     final targetHistory = settings['backupLastSuccessV2'];
-    if (targetHistory is Map) await prefs.setString('backupLastSuccessV2', jsonEncode(targetHistory));
+    if (targetHistory is Map)
+      await prefs.setString('backupLastSuccessV2', jsonEncode(targetHistory));
 
     // 保存数据备份路径
     if (settings.containsKey('backupPath')) {

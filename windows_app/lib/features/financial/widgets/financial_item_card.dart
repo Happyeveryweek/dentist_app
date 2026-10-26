@@ -1,17 +1,27 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
 import '../../../models/patient.dart';
 import '../../../models/financial_record.dart';
 import '../../../models/financial_item.dart';
-import '../../../widgets/hoverable_list_card.dart';
+import '../../../widgets/data_list/data_list.dart';
 import '../helpers/financial_payment_method_helper.dart';
-import 'financial_data_cell.dart';
-import 'financial_date_cell.dart';
-import 'financial_amount_cell.dart';
-import 'financial_action_button.dart';
+import 'financial_card.dart';
 
-/// 财务项目卡片组件
-/// 用于显示单个财务项目的详细信息
+/// 按收费记录模式的列定义（与 [FinancialItemCard] 的单元格一一对应）。
+const List<DataListColumn> financialItemColumns = [
+  DataListColumn('病历号', width: 80),
+  DataListColumn('患者', flex: 2),
+  DataListColumn('收费日期', flex: 2),
+  DataListColumn('最近就诊', flex: 2, minTableWidth: 1000),
+  DataListColumn('收费项目', flex: 3),
+  DataListColumn('收费方式', width: 84, minTableWidth: 860),
+  DataListColumn('应收', width: 100, alignEnd: true),
+  DataListColumn('已收', width: 100, alignEnd: true),
+  DataListColumn('加工费', width: 100, alignEnd: true, minTableWidth: 920),
+];
+
+/// 财务项目行（按收费记录模式）。
 class FinancialItemCard extends StatelessWidget {
   final Patient patient;
   final FinancialRecord record;
@@ -31,202 +41,42 @@ class FinancialItemCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    final colors = context.colors;
-    return HoverableListCard(
+    final dateFormat = DateFormat('yyyy-MM-dd');
+    final receivable = item.itemPrice * item.quantity;
+    return DataListRow(
       onTap: onEdit,
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      borderRadius: 12,
-      child: Row(
-        children: [
-          // 病历号列
-          SizedBox(
-            width: 90,
-            child: FinancialDataCell(
-              value: '${patient.medicalRecordNumber ?? '未设置'}',
-              color: tokens.warning,
-              isBold: true,
-              fontSize: 13,
-              textAlign: TextAlign.center,
-            ),
-          ),
-          const SizedBox(width: 12),
-
-          // 患者姓名列
-          Expanded(
-            flex: 2,
-            child: FinancialDataCell(
-              value: patient.name,
-              color: colors.onSurface,
-              isBold: true,
-              fontSize: 14,
-              textAlign: TextAlign.center,
-            ),
-          ),
-          const SizedBox(width: 12),
-
-          // 收费日期列
-          Expanded(
-            flex: 2,
-            child: FinancialDateCell(
-              date: item.chargeDate,
-              icon: Icons.event,
-              color: tokens.secondaryAccent,
-            ),
-          ),
-          const SizedBox(width: 12),
-
-          // 最近就诊列
-          Expanded(
-            flex: 2,
-            child: FinancialDateCell(
-              date: record.updatedAt,
-              icon: Icons.update,
-              color: tokens.primaryAccent,
-            ),
-          ),
-          const SizedBox(width: 12),
-
-          // 收费项目列
-          Expanded(
-            flex: 2,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: tokens.successContainer,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                    color: tokens.success.withValues(alpha: 0.3), width: 1),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.medical_services, size: 14, color: tokens.success),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      item.itemName,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: tokens.success,
-                        fontWeight: FontWeight.w500,
-                      ),
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-
-          // 收费方式列
-          SizedBox(
-            width: 110,
-            child: _buildPaymentMethodCell(tokens),
-          ),
-          const SizedBox(width: 12),
-
-          // 应收费列
-          Expanded(
-            flex: 2,
-            child: FinancialAmountCell(
-              amount: item.itemPrice * item.quantity,
-              icon: Icons.request_quote,
-              color: tokens.primaryAccent,
-              bgColor: tokens.primaryAccent.withValues(alpha: 0.1),
-            ),
-          ),
-          const SizedBox(width: 12),
-
-          // 已收费列
-          Expanded(
-            flex: 2,
-            child: FinancialAmountCell(
-              amount: item.totalPrice,
-              icon: Icons.check_circle,
-              color: tokens.success,
-              bgColor: tokens.successContainer,
-            ),
-          ),
-          const SizedBox(width: 12),
-
-          // 加工费列
-          Expanded(
-            flex: 2,
-            child: FinancialAmountCell(
-              amount: item.processingFee,
-              icon: Icons.build,
-              color: tokens.warning,
-              bgColor: tokens.warningContainer,
-            ),
-          ),
-          const SizedBox(width: 12),
-
-          // 操作列
-          SizedBox(
-            width: 100,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                // 编辑按钮
-                FinancialActionButton(
-                  icon: Icons.edit_rounded,
-                  color: tokens.primaryAccent,
-                  tooltip: '编辑',
-                  onPressed: onEdit,
-                ),
-                const SizedBox(width: 8),
-                // 删除按钮
-                FinancialActionButton(
-                  icon: Icons.delete_rounded,
-                  color: tokens.error,
-                  tooltip: '删除',
-                  onPressed: onDelete,
-                ),
-              ],
-            ),
-          ),
-        ],
+      cells: [
+        CellText('${patient.medicalRecordNumber ?? '未设置'}',
+            muted: patient.medicalRecordNumber == null, tabular: true),
+        CellText(patient.name, bold: true),
+        CellText(dateFormat.format(item.chargeDate), tabular: true),
+        CellText(dateFormat.format(record.updatedAt),
+            muted: true, tabular: true),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: SoftChip(label: item.itemName, color: tokens.success),
+        ),
+        _buildPaymentMethodCell(),
+        CellText(formatFinancialAmount(receivable), tabular: true),
+        CellText(formatFinancialAmount(item.totalPrice),
+            color: tokens.success, tabular: true),
+        CellText(formatFinancialAmount(item.processingFee),
+            muted: true, tabular: true),
+      ],
+      actions: DataListActions(
+        onEdit: onEdit,
+        onDelete: onDelete,
       ),
     );
   }
 
-  Widget _buildPaymentMethodCell(AppThemeTokens tokens) {
-    final iconPath =
-        FinancialPaymentMethodHelper.iconAssetPathOrNull(item.paymentMethod);
-
-    if (iconPath == null) {
-      return const SizedBox.shrink();
+  Widget _buildPaymentMethodCell() {
+    if (item.paymentMethod == null || item.paymentMethod!.isEmpty) {
+      return const CellText('—', muted: true);
     }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      decoration: BoxDecoration(
-        color: tokens.mutedBackground,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: tokens.border, width: 1),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Tooltip(
-            message: FinancialPaymentMethodHelper.displayNameOrDefault(
-              item.paymentMethod,
-            ),
-            child: SizedBox(
-              width: 14,
-              height: 14,
-              child: Image.asset(
-                iconPath,
-                fit: BoxFit.contain,
-              ),
-            ),
-          ),
-        ],
-      ),
+    return CellText(
+      FinancialPaymentMethodHelper.displayNameOrDefault(item.paymentMethod),
+      muted: true,
     );
   }
 }

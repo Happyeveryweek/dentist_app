@@ -3,7 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
 import '../../../widgets/modern_date_picker.dart';
 
-/// 病历表单日期字段组件
+/// 病历表单日期字段（材料风格：标签在上 + 单层外框）
 class MedicalRecordFormDateField extends StatelessWidget {
   final String label;
   final DateTime value;
@@ -20,30 +20,22 @@ class MedicalRecordFormDateField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.tokens;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Icon(
-              Icons.calendar_today_rounded,
-              size: 18,
-              color: context.tokens.primaryAccent,
-            ),
-            const SizedBox(width: 8),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-                color: context.colors.onSurface,
-              ),
-            ),
-          ],
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: tokens.textMuted,
+          ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         InkWell(
           mouseCursor: SystemMouseCursors.click,
+          borderRadius: BorderRadius.circular(10),
           onTap: enabled
               ? () async {
                   final date = await showDialog<DateTime>(
@@ -60,17 +52,12 @@ class MedicalRecordFormDateField extends StatelessWidget {
                 }
               : null,
           child: Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 16,
-              vertical: 12,
-            ),
+            height: 40,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: BoxDecoration(
-              color: context.tokens.pageBackground,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: context.tokens.divider,
-                width: 1,
-              ),
+              color: tokens.cardBackground,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: tokens.border),
             ),
             child: Row(
               children: [
@@ -78,14 +65,16 @@ class MedicalRecordFormDateField extends StatelessWidget {
                   child: Text(
                     DateFormat('yyyy年MM月dd日').format(value),
                     style: TextStyle(
-                      fontSize: 16,
-                      color: context.colors.onSurface,
+                      fontSize: 13,
+                      color:
+                          enabled ? context.colors.onSurface : tokens.textMuted,
                     ),
                   ),
                 ),
                 Icon(
-                  Icons.arrow_drop_down_rounded,
-                  color: context.colors.onSurfaceVariant,
+                  Icons.calendar_today_rounded,
+                  size: 16,
+                  color: tokens.textMuted,
                 ),
               ],
             ),

@@ -12,6 +12,78 @@ enum DraftAction { create, update, append, exists, choose, incomplete, skip }
 
 enum QueryKind { query, clarify, writeRefused, unresolved }
 
+/// 去掉象限字符串里的空格、逗号等分隔符，不改变数字／字母顺序。
+String compactToothQuadrant(String? text) =>
+    (text ?? '').replaceAll(RegExp(r'[\s,，。.、:：;；/|·\-]'), '');
+
+/// 象限内合法 Palmer 字符：恒牙 1–8、乳牙 A–E；同一字符只保留首次出现（一象限不能重复同一牙号）。
+String sanitizeToothQuadrant(String? text) {
+  final compact = compactToothQuadrant(text);
+  if (compact.isEmpty) return '';
+  final out = StringBuffer();
+  final seen = <String>{};
+  for (final unit in compact.runes) {
+    final ch = String.fromCharCode(unit);
+    if (!RegExp(r'[1-8A-Ea-e]').hasMatch(ch)) continue;
+    final key = ch.toUpperCase();
+    if (!seen.add(key)) continue;
+    out.write(ch);
+  }
+  return out.toString();
+}
+
+ToothCross sanitizeToothCross(ToothCross tooth) => ToothCross(
+  topLeft: sanitizeToothQuadrant(tooth.topLeft),
+  topRight: sanitizeToothQuadrant(tooth.topRight),
+  bottomLeft: sanitizeToothQuadrant(tooth.bottomLeft),
+  bottomRight: sanitizeToothQuadrant(tooth.bottomRight),
+  note: tooth.note,
+  uncertain: tooth.uncertain,
+  checkReason: tooth.checkReason,
+);
+
+/// 象限数字串过长或含 0/9：多半是电话等邻列渗进牙位（如 13592573034）。
+bool toothLooksLikeColumnBleed(ToothCross tooth) {
+  final parts = [
+    compactToothQuadrant(tooth.topLeft),
+    compactToothQuadrant(tooth.topRight),
+    compactToothQuadrant(tooth.bottomLeft),
+    compactToothQuadrant(tooth.bottomRight),
+  ];
+  // 合法一象限最多 8 个牙号；0/9 不是 Palmer 恒牙号，常见于电话渗入。
+  // 注意：多象限合计可以很长（如 21|1234567|765431），不能只靠总位数误杀。
+  for (final part in parts) {
+    final d = part.replaceAll(RegExp(r'[^0-9]'), '');
+    if (d.length > 8) return true;
+    if (d.length >= 2 && RegExp(r'[09]').hasMatch(d)) return true;
+  }
+  final digits = parts.join().replaceAll(RegExp(r'[^0-9]'), '');
+  if (digits.length >= 11) return true;
+  if (digits.length >= 10 && RegExp(r'[09]').hasMatch(digits)) return true;
+  return false;
+}
+
+/// 去重合法字符；若像邻列渗入则清空象限并标不确定（留给人工对照）。
+ToothCross normalizeToothCross(ToothCross tooth) {
+  final compact = ToothCross(
+    topLeft: compactToothQuadrant(tooth.topLeft),
+    topRight: compactToothQuadrant(tooth.topRight),
+    bottomLeft: compactToothQuadrant(tooth.bottomLeft),
+    bottomRight: compactToothQuadrant(tooth.bottomRight),
+    note: tooth.note,
+    uncertain: tooth.uncertain,
+    checkReason: tooth.checkReason,
+  );
+  if (toothLooksLikeColumnBleed(compact)) {
+    return ToothCross(
+      note: compact.note,
+      uncertain: true,
+      checkReason: compact.checkReason ?? '牙位象限像读到邻列数字，请对照原图',
+    );
+  }
+  return sanitizeToothCross(compact);
+}
+
 class ToothCross {
   const ToothCross({
     this.topLeft = '',
@@ -41,16 +113,18 @@ class ToothCross {
     String? topRight,
     String? bottomLeft,
     String? bottomRight,
+    String? note,
     String? checkReason,
     bool? uncertain,
     bool clearCheck = false,
+    bool clearNote = false,
   }) {
     return ToothCross(
       topLeft: topLeft ?? this.topLeft,
       topRight: topRight ?? this.topRight,
       bottomLeft: bottomLeft ?? this.bottomLeft,
       bottomRight: bottomRight ?? this.bottomRight,
-      note: note,
+      note: clearNote ? '' : note ?? this.note,
       uncertain: uncertain ?? this.uncertain,
       checkReason: clearCheck ? null : checkReason ?? this.checkReason,
     );
@@ -94,6 +168,8 @@ class PaperRow {
     this.strikeUncertain = false,
     this.strikeNote,
     this.materialType,
+    this.appointmentTime,
+    this.extraId,
   });
 
   final String imageId;
@@ -137,6 +213,13 @@ class PaperRow {
   /// 采购单：模型建议的材料分类（只作新增材料时的默认值）。
   final String? materialType;
 
+  /// 人工编辑填写的预约时间 HH:mm；为空时按 [appointmentDefaultTime]。
+  final String? appointmentTime;
+
+  /// 编辑表单“+ 添加牙位/收费/预约”生成的附加行标识（同一纸面行的额外条目）；
+  /// 只在 applyPatientEdits 展开时出现，不写回识别行。
+  final String? extraId;
+
   PaperRow copyWith({
     bool? strikeUncertain,
     bool? continuesPrevious,
@@ -148,10 +231,14 @@ class PaperRow {
     String? receivableText,
     String? receivedText,
     String? paymentMethod,
+    String? visitItem,
     ToothCross? tooth,
+    List<String>? uncertainFields,
     bool clearName = false,
     bool clearReceivable = false,
     bool clearReceived = false,
+    bool clearVisitItem = false,
+    bool clearTooth = false,
   }) {
     return PaperRow(
       imageId: imageId,
@@ -163,8 +250,8 @@ class PaperRow {
       address: address ?? this.address,
       phone: phone ?? this.phone,
       visitDate: visitDate ?? this.visitDate,
-      tooth: tooth ?? this.tooth,
-      visitItem: visitItem,
+      tooth: clearTooth ? null : tooth ?? this.tooth,
+      visitItem: clearVisitItem ? null : visitItem ?? this.visitItem,
       receivableText:
           clearReceivable ? null : receivableText ?? this.receivableText,
       receivedText: clearReceived ? null : receivedText ?? this.receivedText,
@@ -178,11 +265,13 @@ class PaperRow {
       unit: unit,
       unitPriceText: unitPriceText,
       continuesPrevious: continuesPrevious ?? this.continuesPrevious,
-      uncertainFields: uncertainFields,
+      uncertainFields: uncertainFields ?? this.uncertainFields,
       voided: voided,
       strikeUncertain: strikeUncertain ?? this.strikeUncertain,
       strikeNote: strikeNote ?? this.strikeNote,
       materialType: materialType,
+      appointmentTime: appointmentTime,
+      extraId: extraId,
     );
   }
 }
@@ -219,6 +308,63 @@ final _moneyOnlyPattern = RegExp(r'^[0-9０-９.,，．¥￥元\s]+$');
 /// 模型若把两者一起塞进 receivedText／receivableText（如“100\n微信”
 /// “微信\n100”“100微信”），拆回金额和 paymentMethod；只写了支付方式时金额留空。
 /// 已有 paymentMethod 时保留模型给的值。
+/// 收费列常见的「补交／欠费」字样（不是当日诊疗项目）。
+final _feeDebtWording = RegExp(r'补交|欠费|欠款|补缴');
+
+/// 常见诊疗用词：出现在 rawText／收费项目里时，认为就诊项目有纸面依据。
+final _treatmentEvidence = RegExp(
+  r'补牙|嵌体|钢冠|钛冠|义齿|胶托|排牙|洁牙|拔牙|根管|充填|修复|粘冠|卡环|种植|烤瓷|全瓷|洗牙|补洞|消炎|拆线|换药|试戴|重衬|调合|调咬',
+);
+
+/// 模型常把「补交」编成「补牙」等空就诊格幻觉。
+bool looksLikeHallucinatedVisitItem(PaperRow row) {
+  final visit = blankToNull(row.visitItem);
+  if (visit == null) return false;
+  final charge = mergeChargeItemLines(row.chargeItem) ?? '';
+  final raw = row.rawText.trim();
+  final blob = '$raw\n$charge';
+  final hasDebtFee = _feeDebtWording.hasMatch(blob);
+  if (!hasDebtFee) return false;
+  // 收费／原文里已出现该就诊原文 → 有依据，保留。
+  if (blob.contains(visit)) return false;
+  // 「补交」常被误读成「补牙／补洞」。
+  if (visit == '补牙' || visit == '补洞') return true;
+  // rawText 有内容却不含就诊项、也无其它诊疗词 → 幻觉。
+  if (raw.isNotEmpty &&
+      !raw.contains(visit) &&
+      !_treatmentEvidence.hasMatch(raw)) {
+    return true;
+  }
+  // raw 空、收费是补交欠费类、就诊有值但收费里没有该值 → 幻觉。
+  if (raw.isEmpty && !charge.contains(visit)) return true;
+  return false;
+}
+
+/// 清掉无纸面依据的 visitItem，并去掉由其写入的 tooth.note；标 uncertain 供确认。
+PaperRow clearHallucinatedVisitItem(PaperRow row) {
+  if (!looksLikeHallucinatedVisitItem(row)) return row;
+  final visit = blankToNull(row.visitItem)!;
+  ToothCross? tooth = row.tooth;
+  if (tooth != null) {
+    final note = tooth.note.trim();
+    final clearNote = note.isEmpty || note == visit || note == '补牙';
+    if (clearNote) {
+      tooth = tooth.copyWith(clearNote: true);
+      // 清备注后若四象限也空，整颗 tooth 去掉，避免空十字草稿。
+      if (!tooth.hasMark && !tooth.needsCheck) {
+        tooth = null;
+      }
+    }
+  }
+  final uncertain = {...row.uncertainFields, 'visitItem'}.toList();
+  return row.copyWith(
+    clearVisitItem: true,
+    tooth: tooth,
+    clearTooth: tooth == null,
+    uncertainFields: uncertain,
+  );
+}
+
 PaperRow normalizeReceivedCell(PaperRow row) {
   var next = row;
   final received = blankToNull(row.receivedText);
@@ -500,6 +646,69 @@ class ExistingAppointment {
   final String treatmentText;
 }
 
+/// 预约可能分列存储时间；独立时间优先，旧记录保留日期中的时刻。
+DateTime? appointmentWhen(Map<String, Object?> row) {
+  final date = DateTime.tryParse(
+    '${row['appointment_date'] ?? ''}'.replaceFirst(' ', 'T'),
+  );
+  if (date == null) return null;
+  final time = row['appointment_time']?.toString().trim() ?? '';
+  if (time.isEmpty) return date;
+  final match = RegExp(r'^(\d{1,2}):(\d{2})(?::\d{2})?$').firstMatch(time);
+  if (match == null) return null;
+  final hour = int.parse(match[1]!);
+  final minute = int.parse(match[2]!);
+  if (hour > 23 || minute > 59) return null;
+  return DateTime(date.year, date.month, date.day, hour, minute);
+}
+
+String appointmentContentKey(String raw) {
+  Object? value;
+  try {
+    value = jsonDecode(raw);
+  } on FormatException {
+    value = null;
+  }
+  final treatments =
+      value is Map && value['treatments'] is List
+          ? ([for (final item in value['treatments'] as List) '$item'.trim()]
+            ..sort())
+          : [if (raw.trim().isNotEmpty) raw.trim()];
+  final teeth =
+      <String>[
+          if (value is Map && value['teethData'] is List)
+            for (final chart in value['teethData'] as List)
+              if (chart is Map)
+                [
+                  for (final key in [
+                    'topLeft',
+                    'topRight',
+                    'bottomLeft',
+                    'bottomRight',
+                  ])
+                    '${chart[key] ?? ''}'.trim(),
+                ].join('|'),
+        ]
+        ..removeWhere((chart) => chart.replaceAll('|', '').isEmpty)
+        ..sort();
+  return jsonEncode([treatments, teeth]);
+}
+
+String draftAppointmentContentKey(DraftItem item) => appointmentContentKey(
+  jsonEncode({
+    'treatments': [
+      if ('${item.fields['item'] ?? ''}'.trim().isNotEmpty)
+        '${item.fields['item']}'.trim(),
+    ],
+    'teethData': [if (item.fields['tooth'] is Map) item.fields['tooth']],
+  }),
+);
+
+bool hasUnconfirmedDuplicate(DraftItem item) =>
+    item.fields['duplicateMatches'] is List &&
+    (item.fields['duplicateMatches'] as List).isNotEmpty &&
+    item.fields['duplicateApproval'] != item.fields['duplicateSignature'];
+
 class DraftItem {
   DraftItem({
     required this.id,
@@ -530,7 +739,8 @@ class DraftItem {
 
   bool get blocksSubmit =>
       !skipped &&
-      (action == DraftAction.choose ||
+      (hasUnconfirmedDuplicate(this) ||
+          action == DraftAction.choose ||
           action == DraftAction.incomplete ||
           (action == DraftAction.exists &&
               kind != 'patient' &&
@@ -607,6 +817,13 @@ class QuerySpec {
     this.direction = 'desc',
     this.limit = maxQueryRows,
     this.offset = 0,
+    this.view = 'records',
+    this.phone,
+    this.recordNumber,
+    this.status,
+    this.supplier,
+    this.lowStock = false,
+    this.highestOnly = false,
   });
 
   final QueryKind kind;
@@ -622,9 +839,36 @@ class QuerySpec {
   final String direction;
   final int limit;
   final int offset;
+  final String view;
+  final String? phone;
+  final String? recordNumber;
+  final String? status;
+  final String? supplier;
+  final bool lowStock;
+  final bool highestOnly;
+
+  bool get valid =>
+      querySortFields.containsKey(subject) &&
+      ['records', 'summary', 'debt'].contains(view) &&
+      (view != 'summary' || subject == 'charge' || subject == 'purchase') &&
+      (view != 'debt' ||
+          subject == 'patient' && start == null && orderBy == null) &&
+      (view == 'records' || orderBy == null && !latestDayTies) &&
+      (!highestOnly || view == 'debt') &&
+      (phone == null && recordNumber == null ||
+          subject == 'patient' ||
+          subject == 'charge' ||
+          subject == 'appointment') &&
+      (status == null ||
+          subject == 'appointment' &&
+              queryAppointmentStatuses.contains(status)) &&
+      (supplier == null || subject == 'purchase') &&
+      (!lowStock || subject == 'material');
 }
 
-const maxQueryRows = 50;
+const maxQueryRows = 20;
+const maxPurchaseDetailRows = 50;
+const queryAppointmentStatuses = {'已预约', '已完成', '已取消', '未到诊'};
 const maxQueryOffset = 10000;
 const querySortFields = <String, Set<String>>{
   'patient': {'name', 'created_at', 'updated_at', 'first_visit_date'},
@@ -830,6 +1074,179 @@ bool isSimilarPatientName(String paper, String stored) {
       RegExp('^$d\\s*$x\$').hasMatch(b);
 }
 
+/// 姓名编辑距离（按 Dart 字符串码元；汉字 BMP 下一字一码元）。
+int patientNameEditDistance(String left, String right) {
+  final a = left.trim();
+  final b = right.trim();
+  if (a == b) return 0;
+  final m = a.length;
+  final n = b.length;
+  if (m == 0) return n;
+  if (n == 0) return m;
+  var prev = List<int>.generate(n + 1, (j) => j);
+  for (var i = 1; i <= m; i++) {
+    final cur = List<int>.filled(n + 1, 0);
+    cur[0] = i;
+    for (var j = 1; j <= n; j++) {
+      final cost = a.codeUnitAt(i - 1) == b.codeUnitAt(j - 1) ? 0 : 1;
+      final del = prev[j] + 1;
+      final ins = cur[j - 1] + 1;
+      final sub = prev[j - 1] + cost;
+      cur[j] = del < ins ? (del < sub ? del : sub) : (ins < sub ? ins : sub);
+    }
+    prev = cur;
+  }
+  return prev[n];
+}
+
+bool samePatientSurname(String paper, String stored) {
+  final a = patientBaseName(paper);
+  final b = patientBaseName(stored);
+  if (a.isEmpty || b.isEmpty) return false;
+  return a[0] == b[0];
+}
+
+/// OCR 连笔/形近错字：同姓、去编号后长度接近且编辑距离为 1（如 樊挖斗 ↔ 樊拽斗）。
+/// 不含「加编号」那种相近（仍走 [isSimilarPatientName]）。
+bool isOcrConfusedPatientName(String paper, String stored) {
+  final a = paper.trim();
+  final b = stored.trim();
+  if (a.isEmpty || b.isEmpty || a == b) return false;
+  if (isSimilarPatientName(a, b)) return false;
+  final aCore = patientBaseName(a);
+  final bCore = patientBaseName(b);
+  if (aCore.length < 2 || bCore.length < 2) return false;
+  if (aCore[0] != bCore[0]) return false;
+  // 只认等长错一字（挖↔拽）；少字/多字不算 OCR 纠偏，避免 王测试↔王测。
+  if (aCore.length != bCore.length) return false;
+  return patientNameEditDistance(aCore, bCore) == 1;
+}
+
+/// 纸面与库中地址是否足够像（相等或一方包含另一方）；占位地址不算。
+bool addressesLikelySame(String? paper, String? stored, {String? patientName}) {
+  final a = blankToNull(paper);
+  final b = blankToNull(stored);
+  if (a == null || b == null) return false;
+  if (isPlaceholderPatientField(b, patientName: patientName)) return false;
+  if (a == b) return true;
+  return a.contains(b) || b.contains(a);
+}
+
+/// 高置信 OCR 纠偏：三字及以上错一字，且电话或地址能对上，才自动关联。
+bool isOcrHighConfidenceMatch({
+  required String paperName,
+  required PatientCandidate candidate,
+  String? phone,
+  String? address,
+}) {
+  if (!isOcrConfusedPatientName(paperName, candidate.name)) return false;
+  if (patientBaseName(paperName).length < 3) return false;
+  final paperPhone = blankToNull(phone);
+  if (paperPhone != null &&
+      !isPlaceholderPatientField(
+        candidate.phone,
+        patientName: candidate.name,
+      )) {
+    final stored = patientPhoneValues(candidate.phone);
+    if (stored.contains(paperPhone)) return true;
+  }
+  return addressesLikelySame(
+    address,
+    candidate.address,
+    patientName: candidate.name,
+  );
+}
+
+/// 电话是否对得上（纸面号码出现在库中电话列表里）。
+bool phonesLikelySame(String? paper, String? stored, {String? patientName}) {
+  final paperPhone = blankToNull(paper);
+  if (paperPhone == null) return false;
+  if (isPlaceholderPatientField(stored, patientName: patientName)) return false;
+  return patientPhoneValues(stored).contains(paperPhone);
+}
+
+/// 性别是否对得上（纸面写了男/女且与库中一致）。
+bool gendersLikelySame(String? paper, String stored) {
+  final g = paperGender(paper);
+  if (g == null || g == '未填') return false;
+  final s = stored.trim();
+  if (s.isEmpty || s == '未填') return false;
+  return g == s;
+}
+
+/// 多维相似度打分：姓名（编辑距离/同姓）+ 性别 + 地址 + 电话。
+/// 匹配维度越多分越高，供候选排序；不单独决定是否自动关联。
+int patientSimilarityScore({
+  required String paperName,
+  required PatientCandidate candidate,
+  String? phone,
+  String? address,
+  String? gender,
+}) {
+  var score = 0;
+  final paper = paperName.trim();
+  final stored = candidate.name.trim();
+  if (paper.isEmpty || stored.isEmpty) return 0;
+
+  if (paper == stored) {
+    score += 100;
+  } else if (isOcrConfusedPatientName(paper, stored)) {
+    score += 40;
+    final a = patientBaseName(paper);
+    final b = patientBaseName(stored);
+    if (a.length >= 2 &&
+        b.length >= 2 &&
+        a.substring(0, 2) == b.substring(0, 2)) {
+      score += 10;
+    }
+  } else if (isSimilarPatientName(paper, stored)) {
+    score += 30;
+  } else if (samePatientSurname(paper, stored)) {
+    score += 5;
+  }
+
+  if (gendersLikelySame(gender, candidate.gender)) score += 15;
+  if (addressesLikelySame(
+    address,
+    candidate.address,
+    patientName: candidate.name,
+  )) {
+    score += 35;
+  }
+  if (phonesLikelySame(phone, candidate.phone, patientName: candidate.name)) {
+    score += 35;
+  }
+  return score;
+}
+
+/// 按 [patientSimilarityScore] 降序排列；同分按 id 稳定排序。
+List<PatientCandidate> rankPatientCandidates({
+  required String paperName,
+  required List<PatientCandidate> candidates,
+  String? phone,
+  String? address,
+  String? gender,
+}) {
+  final scored = [
+    for (final item in candidates)
+      (
+        patientSimilarityScore(
+          paperName: paperName,
+          candidate: item,
+          phone: phone,
+          address: address,
+          gender: gender,
+        ),
+        item,
+      ),
+  ]..sort((a, b) {
+    final byScore = b.$1.compareTo(a.$1);
+    if (byScore != 0) return byScore;
+    return a.$2.id.compareTo(b.$2.id);
+  });
+  return [for (final row in scored) row.$2];
+}
+
 /// 库里空着或只是占位的字段（如 “-”“无”，或地址就填了姓名）不算冲突。
 bool isPlaceholderPatientField(String? value, {String? patientName}) {
   final text = blankToNull(value);
@@ -869,7 +1286,8 @@ ScopedRows applyVisitScope({
   });
   final (kept, voided) = dropVoidedRows(ordered, scope.strikeChoices);
   final inherited = _inheritContinuations([
-    for (final row in kept) normalizeReceivedCell(row),
+    for (final row in kept)
+      clearHallucinatedVisitItem(normalizeReceivedCell(row)),
   ]);
   final start = blankToNull(startName);
   var working = inherited;
@@ -1193,6 +1611,7 @@ PatientMatch matchPatients({
   required String name,
   String? phone,
   String? address,
+  String? gender,
   required List<PatientCandidate> sameName,
   List<PatientCandidate> similarNames = const [],
 }) {
@@ -1201,7 +1620,17 @@ PatientMatch matchPatients({
     for (final item in [...sameName, ...similarNames])
       if (seen.add(item.id)) item,
   ];
-  final exact = pool.where((item) => item.name.trim() == name.trim()).toList();
+  List<PatientCandidate> ranked(List<PatientCandidate> items) =>
+      rankPatientCandidates(
+        paperName: name,
+        candidates: items,
+        phone: phone,
+        address: address,
+        gender: gender,
+      );
+  final exact = ranked(
+    pool.where((item) => item.name.trim() == name.trim()).toList(),
+  );
   if (exact.length == 1) {
     // 唯一同名：直接关联，不再列名字相近的患者。
     final only = exact.single;
@@ -1213,10 +1642,54 @@ PatientMatch matchPatients({
   if (exact.length > 1) {
     return PatientMatch(MatchKind.many, exact, '有多位同名患者，请确认是哪一位');
   }
-  final similar =
+  final numbered =
       pool.where((item) => isSimilarPatientName(name, item.name)).toList();
+  final ocr =
+      pool.where((item) => isOcrConfusedPatientName(name, item.name)).toList();
+  // 高置信：OCR 纠偏里唯一一位地址/电话能对上，且没有编号相近抢候选 → 自动关联。
+  // 即使同名形近有多位（王喜梅/王喜娥…），只要只有一人地址或电话对上，仍自动关联。
+  final high = ranked([
+    for (final item in ocr)
+      if (isOcrHighConfidenceMatch(
+        paperName: name,
+        candidate: item,
+        phone: phone,
+        address: address,
+      ))
+        item,
+  ]);
+  if (high.length == 1 && numbered.isEmpty) {
+    final only = high.single;
+    if (_identityConflict(only, phone, address)) {
+      return PatientMatch(
+        MatchKind.conflict,
+        high,
+        '姓名疑似识别偏差，已关联库中患者，但电话或地址与库中不同，请留意',
+      );
+    }
+    return PatientMatch(MatchKind.unique, high, '姓名疑似识别偏差，且地址或电话一致，已自动关联');
+  }
+  final similarIds = <int>{};
+  final similar = ranked([
+    for (final item in [...numbered, ...ocr])
+      if (similarIds.add(item.id)) item,
+  ]);
   if (similar.isEmpty) {
     return const PatientMatch(MatchKind.none, [], '没有同名患者');
+  }
+  if (numbered.isNotEmpty && ocr.isNotEmpty) {
+    return PatientMatch(
+      MatchKind.many,
+      similar,
+      '有加了编号或姓名相近（疑似识别偏差）的患者，请确认是否同一人',
+    );
+  }
+  if (ocr.isNotEmpty) {
+    return PatientMatch(
+      MatchKind.many,
+      similar,
+      '没有同名患者，但有姓名相近（疑似识别偏差）的患者，请确认是否同一人',
+    );
   }
   return PatientMatch(MatchKind.many, similar, '没有同名患者，但有加了编号的相近患者，请确认是否同一人');
 }
@@ -1273,19 +1746,23 @@ int? parsePaperAge(String? raw) {
 /// 新建患者时写入的性别：没写按“未填”。
 String genderForNewPatient(String? raw) => paperGender(raw) ?? '未填';
 
+/// 仅新建患者：纸面年龄空白以 0 表示未填写，不改变已有患者和续行的解析语义。
+int? ageForNewPatient(String? raw) =>
+    blankToNull(raw) == null ? 0 : parsePaperAge(raw);
+
 String? newPatientFieldError({
   required String? name,
   required String? gender,
   required String? ageText,
   required String? phone,
+  bool ageUncertain = false,
 }) {
   if (blankToNull(name) == null) return '缺少姓名';
   // 纸上性别空白按“未填”建档；旧值“未知”同样视为未填。
   final genderText = genderForNewPatient(gender);
   if (!patientGenderValues.contains(genderText)) return '性别无法识别';
-  final ageRaw = blankToNull(ageText);
-  if (ageRaw == null) return '缺少年龄';
-  final age = parsePaperAge(ageRaw);
+  if (ageUncertain) return '年龄看不清，请确认';
+  final age = ageForNewPatient(ageText);
   if (age == null || age < 0) return '年龄不是有效整数';
   final phoneText = blankToNull(phone);
   if (phoneText != null) {
@@ -1454,14 +1931,97 @@ Map<String, Object?> paperToothJson(
 
 ToothCross toothCrossFromJson(Object? raw) {
   final map = raw is Map ? raw : const {};
-  String side(String key) => map[key]?.toString() ?? '';
-  return ToothCross(
-    topLeft: side('topLeft'),
-    topRight: side('topRight'),
-    bottomLeft: side('bottomLeft'),
-    bottomRight: side('bottomRight'),
-    note: side('note'),
+  String side(String key) => compactToothQuadrant(map[key]?.toString());
+  return normalizeToothCross(
+    ToothCross(
+      topLeft: side('topLeft'),
+      topRight: side('topRight'),
+      bottomLeft: side('bottomLeft'),
+      bottomRight: side('bottomRight'),
+      note: map['note']?.toString() ?? '',
+    ),
   );
+}
+
+/// 库中牙位按日期行数（date-N），用于绑定后的缩略提示。
+int dentalHistoryRowCount(String? existingJson) {
+  final data = _decodeDental(existingJson);
+  return [
+    for (final key in data.keys)
+      if (key.startsWith('date-'))
+        if (int.tryParse(key.substring('date-'.length)) != null) key,
+  ].length;
+}
+
+/// 库中牙位按日期拆成可读明细（详情页用；不含患者基本信息）。
+List<Map<String, Object?>> dentalHistoryDetailRows(String? existingJson) {
+  final data = _decodeDental(existingJson);
+  final indexes = <int>[
+    for (final key in data.keys)
+      if (key.startsWith('date-'))
+        if (int.tryParse(key.substring('date-'.length)) case final int i) i,
+  ]..sort();
+  return [
+    for (final index in indexes)
+      {
+        'date': data['date-$index']?.toString() ?? '',
+        'crosses': [
+          for (var chart = 1; chart <= 3; chart++)
+            if (_slotHasMark(data, index, chart))
+              {'slot': chart, 'text': _slotReadable(data, index, chart)},
+        ],
+      },
+  ];
+}
+
+bool _slotHasMark(Map<String, dynamic> data, int index, int chart) {
+  for (final part in [
+    'top-left',
+    'top-right',
+    'bottom-left',
+    'bottom-right',
+    'note',
+  ]) {
+    if (blankToNull(data['chart$chart-$part-$index']?.toString()) != null) {
+      return true;
+    }
+  }
+  return false;
+}
+
+String _slotReadable(Map<String, dynamic> data, int index, int chart) {
+  const names = {
+    'top-left': '左上',
+    'top-right': '右上',
+    'bottom-left': '左下',
+    'bottom-right': '右下',
+  };
+  final parts = [
+    for (final e in names.entries)
+      if (blankToNull(data['chart$chart-${e.key}-$index']?.toString())
+          case final v?)
+        '${e.value}$v',
+  ];
+  final note = blankToNull(data['chart$chart-note-$index']?.toString());
+  if (parts.isEmpty && note == null) return '空';
+  if (note == null) return parts.join('、');
+  if (parts.isEmpty) return note;
+  return '${parts.join('、')} · $note';
+}
+
+/// 绑定老患者后的轻量提示：本次纸上就诊／收费／预约追加到库中，不覆盖旧史。
+String patientHistoryAppendHint({
+  required int dentalRows,
+  required int chargeCount,
+  required int appointmentCount,
+}) {
+  final parts = <String>[
+    dentalRows > 0 ? '牙位已有 $dentalRows 行' : '牙位暂无记录',
+    chargeCount > 0 ? '收费已有 $chargeCount 笔' : '收费暂无记录',
+    appointmentCount > 0 ? '预约已有 $appointmentCount 条' : '预约暂无记录',
+  ];
+  return '库中${parts.join('，')}。'
+      '本次纸上就诊／收费／预约将追加到该患者后面，不会覆盖旧史。';
 }
 
 /// 已有患者的牙位安全提示。用户按“行”计：一个日期一行，一行最多 3 个十字。
@@ -1601,6 +2161,9 @@ EntryDraft buildPatientDraft({
   required List<ExistingCharge> existingCharges,
   required List<ExistingAppointment> existingAppointments,
   Map<String, int>? selectedPatientIds,
+
+  /// 用户手动搜到的老患者：可能不在姓名匹配候选里（OCR 认错名）。
+  PatientCandidate? Function(int id)? resolveSelected,
 }) {
   final items = <DraftItem>[];
   var patientNo = 0;
@@ -1612,6 +2175,8 @@ EntryDraft buildPatientDraft({
       if (blankToNull(row.name) != null) row,
   ];
   for (final row in scoped.missingDate) {
+    // 附加条目跟随所在纸面行；那一行待补日期时只提示一次。
+    if (row.extraId != null) continue;
     if (!row.strikeUncertain &&
         !row.continuesPrevious &&
         isBareContinuationRow(row)) {
@@ -1677,11 +2242,12 @@ EntryDraft buildPatientDraft({
     final selectionKey = chosen[groupNo]?.$1;
     final selectedId = chosen[groupNo]?.$2;
     final selected =
-        selectedId == null
+        selectedId == null || selectedId == -1
             ? null
             : match.candidates
-                .where((item) => item.id == selectedId)
-                .firstOrNull;
+                    .where((item) => item.id == selectedId)
+                    .firstOrNull ??
+                resolveSelected?.call(selectedId);
     final wantsPatient = scopes.contains(AiScope.patient);
     final visitDates = [
       for (final row in group)
@@ -1692,6 +2258,7 @@ EntryDraft buildPatientDraft({
       gender: head.gender,
       ageText: head.ageText,
       phone: head.phone,
+      ageUncertain: head.uncertainFields.contains('ageText'),
     );
     late final DraftAction action;
     PatientCandidate? linked;
@@ -1738,18 +2305,28 @@ EntryDraft buildPatientDraft({
               : (patientId == null ? action : DraftAction.exists),
       source: group
           .map((row) => '${row.imageId} 第 ${row.rowIndex} 行')
+          .toSet()
           .join('、'),
       fields: {
         'name': head.name,
         'gender': paperGender(head.gender),
-        'age': head.ageText,
+        'age':
+            action == DraftAction.create
+                ? ageForNewPatient(head.ageText)?.toString()
+                : head.ageText,
+        if (head.uncertainFields.contains('ageText')) 'ageUncertain': true,
         'phone': head.phone,
         'address': head.address,
         'patientId': patientId,
         // 新患者：就诊日期即初诊日期；已有患者只是本次就诊日期，不改初诊日期。
         'visitDate': visitDates.isEmpty ? null : _dateText(visitDates.first),
         'candidates': [
-          for (final candidate in match.candidates)
+          for (final candidate in [
+            ...match.candidates,
+            if (selected != null &&
+                !match.candidates.any((c) => c.id == selected.id))
+              selected,
+          ])
             _candidateFields(candidate, head.name),
         ],
         'matchReason': match.reason,
@@ -1759,7 +2336,9 @@ EntryDraft buildPatientDraft({
           'conflicts': patientFieldConflicts(head, linked),
         if (linked != null && wantsPatient)
           'fills': patientFieldFills(head, linked),
-        if (match.kind == MatchKind.conflict) 'matchNotice': match.reason,
+        if (match.kind == MatchKind.conflict ||
+            (match.kind == MatchKind.unique && match.reason.contains('识别偏差')))
+          'matchNotice': match.reason,
         if (selectionKey != null && (selectedId == -1 || selected != null))
           'selectionKey': selectionKey,
       },
@@ -1867,6 +2446,13 @@ class _PatientDiff {
 
 List<_PatientDiff> _patientDiffs(PaperRow row, PatientCandidate candidate) {
   final diffs = <_PatientDiff>[];
+  final paperName = blankToNull(row.name);
+  final dbName = blankToNull(candidate.name);
+  if (paperName != null && paperName != dbName) {
+    diffs.add(
+      _PatientDiff('name', '姓名', candidate.name, paperName, dbName == null),
+    );
+  }
   final phone = blankToNull(row.phone);
   if (phone != null) {
     final stored = patientPhoneValues(candidate.phone);
@@ -1941,6 +2527,7 @@ List<String> _fillList(DraftItem item) {
 
 /// 已关联患者可选新旧的字段。
 const patientChoiceFields = {
+  'name': '姓名',
   'gender': '性别',
   'age': '年龄',
   'phone': '电话',
@@ -1961,6 +2548,49 @@ String patientFieldStatus(DraftItem item, String key) {
   }
   if (_fillList(item).contains(key)) return pick == 'db' ? 'nofill' : 'fill';
   return 'same';
+}
+
+/// 卡片／详情基本信息展示的「将写入」文案，与新旧对比「将写入」列同一套 picks。
+/// 拟新增（未关联）仍显示纸面识别值；已关联按 keep/update/fill/nofill 取值。
+String patientFieldWillWriteShown(
+  DraftItem item,
+  String key, {
+  required String Function(Object?) format,
+  String empty = '未填写',
+}) {
+  final f = item.fields;
+  final db = f['db'] is Map ? f['db'] as Map : null;
+  final linked = f['patientId'] != null && db != null;
+  final paper = format(f[key]);
+  if (!linked) return paper;
+
+  final conflict =
+      _conflictList(item).where((c) => c['key'] == key).firstOrNull;
+  final status = patientFieldStatus(item, key);
+  return switch (status) {
+    'keep' => format(conflict?['db'] ?? db[key]),
+    'update' => format(conflict?['paper'] ?? f[key]),
+    'fill' => format(conflict?['paper'] ?? f[key]),
+    'nofill' => empty,
+    _ =>
+      (key == 'age' && blankToNull(f[key]?.toString()) == null) ||
+              paper == empty
+          ? format(db[key] ?? f[key])
+          : paper,
+  };
+}
+
+/// 已关联卡片基本信息旁的色标：与新旧对比一致。
+/// 冲突/补上字段用 patientFieldStatus；其余可选字段与病历号在对比里也标「保留」。
+/// 拟新增或无需标记时返回 null。
+String? patientCardFieldTagStatus(DraftItem item, String key) {
+  if (item.fields['patientId'] == null) return null;
+  if (key == 'medicalRecordNumber') return 'keep';
+  final status = patientFieldStatus(item, key);
+  if (status != 'same') return status;
+  // 对比侧对相同字段也会标保留（见 compare side 的 same→keep）。
+  if (patientChoiceFields.containsKey(key)) return 'keep';
+  return null;
 }
 
 /// 卡片上的非阻塞提示：“N 项新旧不同，默认保留旧值”；没有冲突返回 null。
@@ -1987,7 +2617,7 @@ const patientFieldStatusText = {
 };
 
 final _choicePattern = RegExp(
-  r'(地址|住址|电话|手机号|手机|号码|性别|年龄)\s*(?:还是|就|也|都)?\s*'
+  r'(姓名|名字|地址|住址|电话|手机号|手机|号码|性别|年龄)\s*(?:还是|就|也|都)?\s*'
   r'(保留旧的|保留原来的|保留库里的|保留原值|保留旧|保留|用旧的|用原来的|用库里的|用旧|'
   r'不要补|不用补|不补|不更新|不改|'
   r'用新的|用纸上的|用新|改成新的|换成新的|更新|补上|要补|补)',
@@ -1998,6 +2628,7 @@ Map<String, String> parseFieldChoices(String text) {
   final out = <String, String>{};
   for (final m in _choicePattern.allMatches(text)) {
     final key = switch (m.group(1)!) {
+      '姓名' || '名字' => 'name',
       '地址' || '住址' => 'address',
       '电话' || '手机号' || '手机' || '号码' => 'phone',
       '性别' => 'gender',
@@ -2104,6 +2735,9 @@ void _applyPatientConflicts(DraftItem item) {
 }
 
 bool _patientFieldsDiffer(PaperRow row, PatientCandidate candidate) {
+  final paperName = blankToNull(row.name);
+  final dbName = blankToNull(candidate.name);
+  if (paperName != null && paperName != dbName) return true;
   final phone = blankToNull(row.phone);
   if (phone != null && !patientPhoneValues(candidate.phone).contains(phone)) {
     return true;
@@ -2136,10 +2770,18 @@ Map<String, Object?> patientCandidateFields(PatientCandidate candidate) => {
 Map<String, Object?> _candidateFields(
   PatientCandidate candidate,
   String? name,
-) => {
-  ...patientCandidateFields(candidate),
-  'similar': name != null && candidate.name != name,
-};
+) {
+  final paper = blankToNull(name);
+  if (paper == null || candidate.name == paper) {
+    return {...patientCandidateFields(candidate), 'similar': false};
+  }
+  final ocr = isOcrConfusedPatientName(paper, candidate.name);
+  return {
+    ...patientCandidateFields(candidate),
+    'similar': true,
+    'similarKind': ocr ? 'ocr' : 'numbered',
+  };
+}
 
 void _addTeeth({
   required List<DraftItem> items,
@@ -2176,7 +2818,8 @@ void _addTeeth({
           source: patientItem.source,
           fields: {
             'date': entry.key,
-            'rowRefs': [for (final row in entry.value) paperRowRef(row)],
+            'rowRefs':
+                {for (final row in entry.value) paperRowRef(row)}.toList(),
           },
           groupKey: groupKey,
           blockReason: reason ?? '牙位看不清，需对照原图确认',
@@ -2207,7 +2850,7 @@ void _addTeeth({
       source: patientItem.source,
       fields: {
         'date': entry.key,
-        'rowRefs': [for (final row in entry.value) paperRowRef(row)],
+        'rowRefs': {for (final row in entry.value) paperRowRef(row)}.toList(),
         'dentalJson': merged.json,
         'baseJson': merged.json,
         'groups': merged.groupLabels,
@@ -2312,6 +2955,7 @@ DraftItem? _chargeItem({
       'receivableBlank': !hasReceivable,
       'receivedBlank': !hasReceived,
       'processingFee': 0,
+      if (row.extraId != null) 'extraId': row.extraId,
       'quantity': 1,
       'paymentMethod': payment,
       if (paymentRaw != null && payment == null) 'paymentRaw': paymentRaw,
@@ -2431,8 +3075,10 @@ DraftItem? _appointmentItem({
       'paperDate': row.appointmentDate,
       'dateNeedsConfirm':
           date != null && appointmentDateBeforeVisit(date, row.visitDate),
-      'time': appointmentDefaultTime,
+      'time': row.appointmentTime ?? appointmentDefaultTime,
+      if (row.appointmentTime != null) 'timeManual': true,
       'item': treatment,
+      if (row.extraId != null) 'extraId': row.extraId,
       'tooth':
           row.tooth == null
               ? null
@@ -2500,22 +3146,42 @@ String? appointmentToothLine(DraftItem item) {
 void _setAppointmentBase(DraftItem item, List<ExistingAppointment> existing) {
   final date = parseDateOnly(item.fields['date']?.toString());
   final patientId = item.fields['patientId'];
-  final treatment = item.fields['item']?.toString() ?? '';
+  final (hour, minute) = draftAppointmentTime(item);
   final duplicate =
       date != null &&
       patientId is int &&
       existing.any((other) {
         return other.patientId == patientId &&
             _sameDay(other.when, date) &&
-            other.when.hour == appointmentDefaultHour &&
-            other.when.minute == appointmentDefaultMinute &&
-            other.treatmentText == treatment;
+            other.when.hour == hour &&
+            other.when.minute == minute &&
+            appointmentContentKey(other.treatmentText) ==
+                draftAppointmentContentKey(item);
       });
   item.fields['baseAction'] =
       duplicate ? DraftAction.exists.name : DraftAction.create.name;
   item.fields['baseReason'] =
-      duplicate ? '疑似已录入' : '未写具体时间，使用 $appointmentDefaultTime';
+      duplicate
+          ? '疑似已录入'
+          : item.fields['timeManual'] == true
+          ? null
+          : '未写具体时间，使用 $appointmentDefaultTime';
 }
+
+/// 预约时间 HH:mm（0–23 时、0–59 分）；无效返回 null。
+(int, int)? parseAppointmentTime(String? text) {
+  final match = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(text?.trim() ?? '');
+  if (match == null) return null;
+  final hour = int.parse(match.group(1)!);
+  final minute = int.parse(match.group(2)!);
+  if (hour > 23 || minute > 59) return null;
+  return (hour, minute);
+}
+
+/// 预约草稿项的时间：人工填写的优先，否则 09:10。
+(int, int) draftAppointmentTime(DraftItem item) =>
+    parseAppointmentTime(item.fields['time']?.toString()) ??
+    (appointmentDefaultHour, appointmentDefaultMinute);
 
 /// 需要用户在确认页逐项处理的问题（未处理完不能提交）。
 List<String> pendingChecks(DraftItem item) {
@@ -2838,6 +3504,9 @@ bool resolveDraftItem(
 /// 重建草稿时沿用上一版用户已做的处理。
 void carryResolution(DraftItem from, DraftItem to) {
   if (from.kind != to.kind) return;
+  if (from.fields['duplicateApproval'] is String) {
+    to.fields['duplicateApproval'] = from.fields['duplicateApproval'];
+  }
   if (from.fields['forced'] == true && to.action == DraftAction.exists) {
     _forceCreate(to);
   }
@@ -3266,7 +3935,9 @@ String _dateText(DateTime date) =>
 VisitScope parseVisitInstruction(String raw, {required DateTime today}) {
   final anchor = DateTime(today.year, today.month, today.day);
   final text = raw.trim();
-  if (text.contains('全部日期')) {
+  if (RegExp(
+    r'(全部|所有)的?(日期|数据|记录|行|内容)|全部录入|都录入|(整|本|这一|此|该)页(的?内容)?|整张(表|纸|页)?|整表|全部内容|全部日期',
+  ).hasMatch(text)) {
     return VisitScope(anchorDate: anchor, allDates: true);
   }
   DateTime? start;

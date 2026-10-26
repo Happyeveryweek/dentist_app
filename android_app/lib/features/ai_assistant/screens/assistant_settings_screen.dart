@@ -111,9 +111,18 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen> {
     if (!_editing) return false;
     final config = widget.controller.config;
     if (config == null) return _key.text.trim().isNotEmpty;
-    return _provider != config.provider ||
-        _base.text.trim() != config.baseUrl ||
-        _model.text.trim() != config.modelId ||
+    final savedBase =
+        config.provider == _provider
+            ? config.baseUrl
+            : (config.others[_provider]?.baseUrl ??
+                aiPresetOf(_provider).baseUrl);
+    final savedModel =
+        config.provider == _provider
+            ? config.modelId
+            : (config.others[_provider]?.modelId ??
+                aiPresetOf(_provider).modelId);
+    return _base.text.trim() != savedBase ||
+        _model.text.trim() != savedModel ||
         _key.text.trim().isNotEmpty;
   }
 
@@ -187,6 +196,42 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen> {
       _restore();
     });
     SuccessToastManager.show(context, message: '已保存：$label');
+  }
+
+  Future<void> _clear() async {
+    final label = aiPresetOf(_provider).label;
+    final ok = await DeleteConfirmDialogManager.show(
+      context,
+      title: '清除 $label 的 Key？',
+      message: '只清除当前服务商已保存的 API Key，其他服务商不受影响。清除后需重新填写才能使用。',
+      confirmText: '清除',
+      cancelText: '取消',
+    );
+    if (!ok || !mounted) return;
+    setState(() => _busy = true);
+    final result = await widget.controller.clearKey(_provider);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _key.clear();
+      _tested = null;
+      final config = widget.controller.config;
+      if (config == null) {
+        _editing = true;
+        _provider = AiProvider.deepseek;
+        final preset = aiPresetOf(_provider);
+        _base.text = preset.baseUrl;
+        _model.text = preset.modelId;
+      } else if (config.provider != _provider &&
+          config.others[_provider] == null) {
+        // 清的是非当前选用：留在编辑态，输入框已空。
+      } else {
+        _editing = false;
+        _advanced = false;
+        _restore();
+      }
+    });
+    SuccessToastManager.show(context, message: result);
   }
 
   Future<void> _cancel() async {
@@ -306,7 +351,14 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen> {
         SegmentedButton<AiProvider>(
           segments: [
             for (final p in aiProviderPresets)
-              ButtonSegment(value: p.provider, label: Text(p.label)),
+              ButtonSegment(
+                value: p.provider,
+                // 窄屏上 DeepSeek 等英文名会按字母换行；禁止换行并按需缩小。
+                label: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(p.label, maxLines: 1, softWrap: false),
+                ),
+              ),
           ],
           selected: {_provider},
           showSelectedIcon: false,
@@ -314,6 +366,10 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen> {
               _editing ? (picked) => _choose(picked.single) : null,
           style: ButtonStyle(
             visualDensity: VisualDensity.compact,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            padding: const WidgetStatePropertyAll(
+              EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+            ),
             textStyle: const WidgetStatePropertyAll(TextStyle(fontSize: 12)),
             backgroundColor: WidgetStateProperty.resolveWith(
               (states) =>
@@ -377,19 +433,44 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen> {
               ),
             ],
           ),
+          if (hasSaved) ...[
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: _busy ? null : _clear,
+                style: TextButton.styleFrom(
+                  foregroundColor: const Color(0xFFC62828),
+                  visualDensity: VisualDensity.compact,
+                ),
+                child: const Text('清除此服务商 Key'),
+              ),
+            ),
+          ],
           if (!tested)
             const Padding(
               padding: EdgeInsets.only(top: 6),
               child: Text('先用当前填写的内容测试连接，成功后才能保存。', style: _helpStyle),
             ),
         ] else
-          Align(
-            alignment: Alignment.centerRight,
-            child: AssistantSecondaryButton(
-              label: '编辑',
-              icon: Icons.edit_outlined,
-              onPressed: () => setState(() => _editing = true),
-            ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              if (hasSaved)
+                TextButton(
+                  onPressed: _busy ? null : _clear,
+                  style: TextButton.styleFrom(
+                    foregroundColor: const Color(0xFFC62828),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  child: const Text('清除'),
+                ),
+              AssistantSecondaryButton(
+                label: '编辑',
+                icon: Icons.edit_outlined,
+                onPressed: () => setState(() => _editing = true),
+              ),
+            ],
           ),
         const SizedBox(height: 6),
         InkWell(
@@ -423,6 +504,14 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen> {
             const Padding(
               padding: EdgeInsets.only(top: 6),
               child: Text('思考深度 medium；识别等待上限 5 分钟。', style: _helpStyle),
+            ),
+          if (_provider == AiProvider.doubao)
+            const Padding(
+              padding: EdgeInsets.only(top: 6),
+              child: Text(
+                '默认关思考求快；识别等待上限 5 分钟。Key 在方舟「API Key 管理」创建。',
+                style: _helpStyle,
+              ),
             ),
         ],
       ],
@@ -465,8 +554,9 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen> {
           if (_storageOpen)
             const Text(
               '会话和照片：仅当前手机\n'
-              'API Key 密文：MySQL / SQLite（只存当前选用的服务商）\n'
-              '其他服务商的 Key：仅本机加密保存，切回时不用重输\n'
+              '各服务商 API Key 密文：按服务商分别加密写入 MySQL / SQLite\n'
+              '切换服务商保存时不会覆盖其他服务商的 Key\n'
+              '同账号其他设备同步后可读取已保存的各服务商 Key\n'
               '解密方式：登录当前账号后自动解锁\n'
               '管理员重置密码或旧客户端改密后，可能需要重新配置 Key',
               style: _helpStyle,

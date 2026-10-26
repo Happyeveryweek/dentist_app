@@ -37,9 +37,216 @@ void main() {
       'age': 'db',
     });
     expect(parseFieldChoices('性别更新'), {'gender': 'paper'});
+    expect(parseFieldChoices('姓名保留库里的，地址用纸上的'), {
+      'name': 'db',
+      'address': 'paper',
+    });
     expect(parseFieldChoices('第2行支付方式现金'), isEmpty);
     expect(isOnlyFieldChoices('测试1 地址保留旧的', names: ['测试1']), isTrue);
     expect(isOnlyFieldChoices('地址保留旧的，另外应收改300'), isFalse);
+  });
+
+  test('toggle_all_compare_statuses_sync_card: 保留/更新/补上/不补 值+色标对齐将写入', () {
+    final item = DraftItem(
+      id: 'p1',
+      label: '患者 3',
+      kind: 'patient',
+      action: DraftAction.update,
+      source: 'img#1',
+      fields: {
+        'name': '纸上错名',
+        'gender': '女',
+        'age': '72',
+        'phone': '',
+        'address': '杨湾',
+        'patientId': 3,
+        'db': {
+          'name': '王喜妞',
+          'gender': '女',
+          'age': 0,
+          'phone': '13800000000',
+          'address': '杨湾',
+          'medicalRecordNumber': '588',
+        },
+        'conflicts': [
+          {'key': 'name', 'label': '姓名', 'db': '王喜妞', 'paper': '纸上错名'},
+        ],
+        'fills': ['age'],
+      },
+    );
+    String shown(Object? v) {
+      final t = v?.toString().trim() ?? '';
+      return t.isEmpty ? '未填写' : t;
+    }
+
+    // 默认：姓名保留库中、年龄补上纸面
+    expect(patientCardFieldTagStatus(item, 'name'), 'keep');
+    expect(patientFieldWillWriteShown(item, 'name', format: shown), '王喜妞');
+    expect(patientCardFieldTagStatus(item, 'age'), 'fill');
+    expect(patientFieldWillWriteShown(item, 'age', format: shown), '72');
+    expect(patientCardFieldTagStatus(item, 'gender'), 'keep');
+    expect(patientCardFieldTagStatus(item, 'phone'), 'keep');
+    expect(patientCardFieldTagStatus(item, 'address'), 'keep');
+    expect(patientCardFieldTagStatus(item, 'medicalRecordNumber'), 'keep');
+
+    // 更新：姓名改用纸上
+    applyFieldChoices(item, {'name': 'paper'});
+    expect(patientCardFieldTagStatus(item, 'name'), 'update');
+    expect(patientFieldWillWriteShown(item, 'name', format: shown), '纸上错名');
+
+    // 再保留
+    applyFieldChoices(item, {'name': 'db'});
+    expect(patientCardFieldTagStatus(item, 'name'), 'keep');
+    expect(patientFieldWillWriteShown(item, 'name', format: shown), '王喜妞');
+
+    // 不补年龄
+    applyFieldChoices(item, {'age': 'db'});
+    expect(patientCardFieldTagStatus(item, 'age'), 'nofill');
+    expect(
+      patientFieldWillWriteShown(item, 'age', format: shown, empty: '未填写'),
+      '未填写',
+    );
+
+    // 再补上
+    applyFieldChoices(item, {'age': 'paper'});
+    expect(patientCardFieldTagStatus(item, 'age'), 'fill');
+    expect(patientFieldWillWriteShown(item, 'age', format: shown), '72');
+  });
+
+  test('已关联卡片色标：相同字段也标保留，冲突/补上跟对比一致，拟新增无标', () {
+    final linked = DraftItem(
+      id: 'p1',
+      label: '患者 1',
+      kind: 'patient',
+      action: DraftAction.update,
+      source: 'img#1',
+      fields: {
+        'name': '李麦官',
+        'gender': '男',
+        'age': '0',
+        'phone': '15036145828',
+        'address': '业李庄',
+        'patientId': 1,
+        'db': {
+          'name': '李麦官',
+          'gender': '男',
+          'age': 0,
+          'phone': '15036145828',
+          'address': '小李庄',
+          'medicalRecordNumber': '1551',
+        },
+        'conflicts': [
+          {'key': 'address', 'label': '地址', 'db': '小李庄', 'paper': '业李庄'},
+        ],
+        'fills': <String>[],
+      },
+    );
+    expect(patientCardFieldTagStatus(linked, 'name'), 'keep');
+    expect(patientCardFieldTagStatus(linked, 'gender'), 'keep');
+    expect(patientCardFieldTagStatus(linked, 'age'), 'keep');
+    expect(patientCardFieldTagStatus(linked, 'phone'), 'keep');
+    expect(patientCardFieldTagStatus(linked, 'address'), 'keep');
+    expect(patientCardFieldTagStatus(linked, 'medicalRecordNumber'), 'keep');
+
+    applyFieldChoices(linked, {'address': 'paper'});
+    expect(patientCardFieldTagStatus(linked, 'address'), 'update');
+
+    linked.fields['fills'] = ['age'];
+    linked.fields['resolution'] = null;
+    expect(patientCardFieldTagStatus(linked, 'age'), 'fill');
+    applyFieldChoices(linked, {'age': 'db'});
+    expect(patientCardFieldTagStatus(linked, 'age'), 'nofill');
+
+    final created = DraftItem(
+      id: 'p2',
+      label: '患者 2',
+      kind: 'patient',
+      action: DraftAction.create,
+      source: 'img#2',
+      fields: {'name': '新患者', 'age': '30'},
+    );
+    expect(patientCardFieldTagStatus(created, 'name'), isNull);
+    expect(patientCardFieldTagStatus(created, 'age'), isNull);
+  });
+
+  test('已关联基本信息展示将写入值：保留库名、补上年龄、改选择后即时变化', () {
+    final item = DraftItem(
+      id: 'p1',
+      label: '患者 1',
+      kind: 'patient',
+      action: DraftAction.update,
+      source: 'img#1',
+      groupKey: 'g1',
+      fields: {
+        'name': '樊拽斗',
+        'gender': '男',
+        'age': '72',
+        'phone': null,
+        'address': '大樊庄',
+        'patientId': 1842,
+        'db': {
+          'name': '樊挖斗',
+          'gender': '男',
+          'age': 0,
+          'phone': '',
+          'address': '大樊庄',
+          'medicalRecordNumber': '1867',
+        },
+        'conflicts': [
+          {'key': 'name', 'label': '姓名', 'db': '樊挖斗', 'paper': '樊拽斗'},
+        ],
+        'fills': ['age'],
+      },
+    );
+    String shown(Object? v) {
+      final t = v?.toString().trim() ?? '';
+      return t.isEmpty ? '未填写' : t;
+    }
+
+    expect(patientFieldStatus(item, 'name'), 'keep');
+    expect(patientFieldStatus(item, 'age'), 'fill');
+    expect(
+      patientFieldWillWriteShown(item, 'name', format: shown),
+      '樊挖斗',
+      reason: '默认保留库中姓名',
+    );
+    expect(
+      patientFieldWillWriteShown(item, 'age', format: shown),
+      '72',
+      reason: '默认补上纸上年龄',
+    );
+
+    applyFieldChoices(item, {'name': 'paper', 'age': 'db'});
+    expect(patientFieldStatus(item, 'name'), 'update');
+    expect(patientFieldStatus(item, 'age'), 'nofill');
+    expect(
+      patientFieldWillWriteShown(item, 'name', format: shown),
+      '樊拽斗',
+      reason: '改用纸上后基本信息同步',
+    );
+    expect(
+      patientFieldWillWriteShown(item, 'age', format: shown, empty: '未填写'),
+      '未填写',
+      reason: '不补后基本信息同步',
+    );
+  });
+
+  test('拟新增仍显示纸面识别值', () {
+    final item = DraftItem(
+      id: 'p2',
+      label: '患者 2',
+      kind: 'patient',
+      action: DraftAction.create,
+      source: 'img#2',
+      fields: {'name': '新患者甲', 'age': '30', 'gender': '女'},
+    );
+    String shown(Object? v) {
+      final t = v?.toString().trim() ?? '';
+      return t.isEmpty ? '未填写' : t;
+    }
+
+    expect(patientFieldWillWriteShown(item, 'name', format: shown), '新患者甲');
+    expect(patientFieldWillWriteShown(item, 'age', format: shown), '30');
   });
 
   test('状态：默认保留/更新/补充/不补', () {

@@ -16,14 +16,15 @@ abstract final class DataSettingsMetrics {
 }
 
 class DataSettingsCard extends StatelessWidget {
-  const DataSettingsCard({super.key, required this.child});
+  const DataSettingsCard({super.key, required this.child, this.padding});
   final Widget child;
+  final EdgeInsetsGeometry? padding;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     return Container(
-      padding: const EdgeInsets.all(DataSettingsMetrics.padding),
+      padding: padding ?? const EdgeInsets.all(DataSettingsMetrics.padding),
       decoration: BoxDecoration(
         color: tokens.cardBackground,
         border: Border.all(color: tokens.border),

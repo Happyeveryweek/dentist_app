@@ -3,18 +3,21 @@ import 'package:flutter/material.dart';
 /// 登录按钮组件
 class LoginButton extends StatelessWidget {
   final bool isInitializing;
+  final bool isLoggingIn;
   final VoidCallback onPressed;
   final bool isSmallScreen;
 
   const LoginButton({
     super.key,
     required this.isInitializing,
+    this.isLoggingIn = false,
     required this.onPressed,
     required this.isSmallScreen,
   });
 
   @override
   Widget build(BuildContext context) {
+    final busy = isInitializing || isLoggingIn;
     return LayoutBuilder(
       builder: (context, constraints) {
         final isSmall = constraints.maxWidth < 350;
@@ -25,7 +28,7 @@ class LoginButton extends StatelessWidget {
             borderRadius: BorderRadius.circular(16),
             gradient: LinearGradient(
               colors:
-                  isInitializing
+                  busy
                       ? [
                         Colors.grey.shade400,
                         Colors.grey.shade500,
@@ -42,7 +45,7 @@ class LoginButton extends StatelessWidget {
             boxShadow: [
               BoxShadow(
                 color:
-                    isInitializing
+                    busy
                         ? Colors.grey.shade400.withValues(alpha: 0.3)
                         : Colors.blue.shade400.withValues(alpha: 0.4),
                 blurRadius: 12,
@@ -54,11 +57,11 @@ class LoginButton extends StatelessWidget {
             color: Colors.transparent,
             child: InkWell(
               borderRadius: BorderRadius.circular(16),
-              onTap: isInitializing ? null : onPressed,
+              onTap: busy ? null : onPressed,
               child: Container(
                 alignment: Alignment.center,
                 child:
-                    isInitializing
+                    busy
                         ? Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
@@ -74,7 +77,7 @@ class LoginButton extends StatelessWidget {
                             ),
                             const SizedBox(width: 10),
                             Text(
-                              '初始化中...',
+                              isLoggingIn ? '登录中...' : '初始化中...',
                               style: TextStyle(
                                 fontSize: isSmall ? 16 : 18,
                                 fontWeight: FontWeight.w700,

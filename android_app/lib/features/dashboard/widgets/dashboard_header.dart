@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../theme/app_theme.dart';
+import '../../../widgets/unified_page_header.dart';
 
 /// 仪表盘头部组件
 class DashboardHeader extends StatelessWidget {
@@ -7,40 +8,10 @@ class DashboardHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 4,
-                height: 28,
-                decoration: BoxDecoration(
-                  color: AppTheme.primaryColor,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              const SizedBox(width: 12),
-              const Text(
-                '牙科诊所管理系统',
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.primaryText,
-                  letterSpacing: 0.5,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Container(
-            height: 1,
-            color: AppTheme.primaryColor.withValues(alpha: 0.1),
-          ),
-        ],
-      ),
+    return const UnifiedPageHeader(
+      title: '牙科诊所管理系统',
+      accent: AppTheme.pageDashboard,
+      padding: EdgeInsets.symmetric(horizontal: 4),
     );
   }
 }

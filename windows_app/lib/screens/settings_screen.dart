@@ -334,8 +334,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   /// 与用户管理等页面相同的水平页边距。
   static const _pagePadding =
-      EdgeInsets.symmetric(horizontal: 24, vertical: _gridGap);
-  static const _fillMinHeight = 640.0;
+      EdgeInsets.symmetric(horizontal: 24, vertical: 12);
+
+  /// 含「首页风格」后，短窗口改滚动；约 body≥780（窗口约≥860）才填满对齐。
+  static const _fillMinHeight = 780.0;
   static const _gridGap = 16.0;
 
   void _openBackupDetails() => _scaffoldKey.currentState?.openEndDrawer();
@@ -421,16 +423,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
     bool stretch = false,
   }) {
     final item = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 44),
+      constraints: const BoxConstraints(minHeight: 40),
       child: Row(children: [
         Container(
-          padding: const EdgeInsets.all(8),
+          padding: EdgeInsets.all(stretch ? 6 : 8),
           decoration: BoxDecoration(
             color: context.tokens.mutedBackground,
             borderRadius:
                 BorderRadius.circular(context.tokens.smallBorderRadius),
           ),
-          child: Icon(icon, size: 20, color: context.tokens.primaryAccent),
+          child: Icon(icon,
+              size: stretch ? 18 : 20, color: context.tokens.primaryAccent),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -439,26 +442,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
               Text(title,
-                  style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w600)),
-              const SizedBox(height: 4),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: stretch ? 13 : 14,
+                      height: 1.15,
+                      fontWeight: FontWeight.w600)),
+              SizedBox(height: stretch ? 2 : 4),
               Text(subtitle,
-                  style:
-                      TextStyle(fontSize: 12, color: context.tokens.textMuted)),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: stretch ? 11 : 12,
+                      height: 1.15,
+                      color: context.tokens.textMuted)),
             ])),
         const SizedBox(width: 12),
         trailing,
       ]),
     );
-    return stretch
-        ? Expanded(child: Center(child: item))
-        : Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12), child: item);
+    // 行距取中：不拉满 Expanded，也不用过大 vertical padding
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: stretch ? 5 : 6),
+      child: item,
+    );
   }
 
   Widget _buildDataManagementSection({bool stretch = false}) =>
       DataSettingsCard(
         key: const ValueKey('settings-data-card'),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           DataSettingsHeading(
@@ -473,7 +486,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           'mysql'
                       ? context.tokens.success
                       : context.tokens.primaryAccent)),
-          const SizedBox(height: 12),
+          SizedBox(height: stretch ? 6 : 8),
           _managementItem(
             stretch: stretch,
             icon: Icons.storage,
@@ -533,6 +546,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 icon: const Icon(Icons.visibility_outlined, size: 16),
                 label: const Text('查看')),
           ),
+          if (stretch) const Spacer(),
         ]),
       );
 

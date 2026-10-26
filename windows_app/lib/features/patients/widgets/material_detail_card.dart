@@ -27,35 +27,62 @@ class MaterialDetailCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.tokens;
+
     return Container(
-      margin: const EdgeInsets.only(bottom: 16),
       decoration: BoxDecoration(
-        color: context.tokens.cardBackground,
+        color: tokens.cardBackground,
         borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: tokens.border),
         boxShadow: [
           BoxShadow(
-            color: context.tokens.shadow.withValues(alpha: 0.1),
-            blurRadius: 8,
-            spreadRadius: 1,
-            offset: const Offset(0, 2),
+            color: tokens.shadow.withValues(alpha: 0.05),
+            blurRadius: 14,
+            offset: const Offset(0, 4),
           ),
         ],
-        border: Border.all(color: context.tokens.border),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // 材料标题和操作按钮
-            Row(
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.centerLeft,
+                end: Alignment.centerRight,
+                colors: [
+                  tokens.primaryAccent.withValues(alpha: 0.10),
+                  tokens.cardBackground,
+                ],
+                stops: const [0.0, 0.7],
+              ),
+              border: Border(
+                bottom: BorderSide(color: tokens.divider),
+              ),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(
-                  Icons.description,
-                  color: context.tokens.primaryAccent,
-                  size: 20,
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(12),
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [tokens.primaryAccent, tokens.secondaryAccent],
+                    ),
+                  ),
+                  child: const Icon(
+                    Icons.description_outlined,
+                    color: Colors.white,
+                    size: 16,
+                  ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -63,202 +90,149 @@ class MaterialDetailCard extends StatelessWidget {
                       Text(
                         material.material.description,
                         style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
                           color: context.colors.onSurface,
                         ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '创建时间: ${DateFormat('yyyy-MM-dd HH:mm').format(material.material.createdAt)}',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: context.colors.onSurfaceVariant,
-                        ),
+                      const SizedBox(height: 3),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.schedule,
+                            size: 13,
+                            color: tokens.textMuted,
+                          ),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              '创建时间: ${DateFormat('yyyy-MM-dd HH:mm').format(material.material.createdAt)}',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: tokens.textMuted,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
                 ),
-                // 编辑按钮 - 根据权限显示不同状态
+                const SizedBox(width: 6),
                 _buildEditButton(context),
-                const SizedBox(width: 8),
-                // 删除按钮 - 根据权限显示不同状态
+                const SizedBox(width: 6),
                 _buildDeleteButton(context),
               ],
             ),
-
-            const SizedBox(height: 16),
-
-            // 材料图片
-            if (material.images.isNotEmpty) ...[
-              Text(
-                '相关图片 (${material.images.length}张)',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: context.colors.onSurface,
-                ),
-              ),
-              const SizedBox(height: 8),
-              _buildImageGrid(context),
-            ] else ...[
-              _buildEmptyImagesWidget(context),
-            ],
-          ],
-        ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (material.images.isNotEmpty) ...[
+                  Text(
+                    '相关图片 (${material.images.length}张)',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: context.colors.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  _buildImageGrid(context),
+                ] else ...[
+                  _buildEmptyImagesWidget(context),
+                ],
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
 
   Widget _buildEditButton(BuildContext context) {
+    final tokens = context.tokens;
     return canEdit
-        ? Container(
-            decoration: BoxDecoration(
-              color: context.tokens.warning.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: context.tokens.warning.withValues(alpha: 0.3),
-              ),
-            ),
-            child: IconButton(
-              onPressed: onEdit,
-              icon: Icon(
-                Icons.edit,
-                color: context.tokens.warning,
-                size: 18,
-              ),
-              tooltip: '编辑材料',
-              padding: const EdgeInsets.all(8),
-              constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-            ),
+        ? _IconOpButton(
+            icon: Icons.edit_outlined,
+            color: tokens.warning,
+            tooltip: '编辑材料',
+            onTap: onEdit,
           )
-        : Container(
-            decoration: BoxDecoration(
-              color: context.tokens.divider,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: IconButton(
-              onPressed: () => AppToastManager.showError(
-                context,
-                message: '您只能编辑自己医生的患者的材料',
-              ),
-              icon: Icon(
-                Icons.lock,
-                color: context.colors.onSurfaceVariant,
-                size: 18,
-              ),
-              tooltip: '权限不足',
-              padding: const EdgeInsets.all(8),
-              constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+        : _IconOpButton(
+            icon: Icons.lock_outline,
+            color: context.colors.onSurfaceVariant,
+            tooltip: '权限不足',
+            muted: true,
+            onTap: () => AppToastManager.showError(
+              context,
+              message: '您只能编辑自己医生的患者的材料',
             ),
           );
   }
 
   Widget _buildDeleteButton(BuildContext context) {
+    final tokens = context.tokens;
     return canDelete
-        ? Container(
-            decoration: BoxDecoration(
-              color: context.tokens.error.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: context.tokens.error.withValues(alpha: 0.3),
-              ),
-            ),
-            child: IconButton(
-              onPressed: onDelete,
-              icon: Icon(
-                Icons.delete,
-                color: context.tokens.error,
-                size: 18,
-              ),
-              tooltip: '删除材料',
-              padding: const EdgeInsets.all(8),
-              constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-            ),
+        ? _IconOpButton(
+            icon: Icons.delete_outline,
+            color: tokens.error,
+            tooltip: '删除材料',
+            onTap: onDelete,
           )
-        : Container(
-            decoration: BoxDecoration(
-              color: context.tokens.divider,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: IconButton(
-              onPressed: () => AppToastManager.showError(
-                context,
-                message: '您只能删除自己医生的患者的材料',
-              ),
-              icon: Icon(
-                Icons.lock,
-                color: context.colors.onSurfaceVariant,
-                size: 18,
-              ),
-              tooltip: '权限不足',
-              padding: const EdgeInsets.all(8),
-              constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+        : _IconOpButton(
+            icon: Icons.lock_outline,
+            color: context.colors.onSurfaceVariant,
+            tooltip: '权限不足',
+            muted: true,
+            onTap: () => AppToastManager.showError(
+              context,
+              message: '您只能删除自己医生的患者的材料',
             ),
           );
   }
 
   Widget _buildImageGrid(BuildContext context) {
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 8,
-        crossAxisSpacing: 3,
-        mainAxisSpacing: 3,
-        childAspectRatio: 1,
-      ),
-      itemCount: material.images.length,
-      itemBuilder: (context, index) {
-        final image = material.images[index];
-        return Clickable(
-          onTap: () => onImageTap(image),
-          child: Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: context.tokens.divider, width: 1),
-              boxShadow: [
-                BoxShadow(
-                  color: context.tokens.shadow.withValues(alpha: 0.1),
-                  blurRadius: 2,
-                  spreadRadius: 0,
-                  offset: const Offset(0, 1),
-                ),
-              ],
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(6),
+    final tokens = context.tokens;
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (var index = 0; index < material.images.length; index++)
+          Clickable(
+            onTap: () => onImageTap(material.images[index]),
+            child: Container(
+              width: 96,
+              height: 72,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: tokens.border),
+              ),
+              clipBehavior: Clip.antiAlias,
               child: Stack(
+                fit: StackFit.expand,
                 children: [
-                  // 图片内容
+                  _buildThumbnail(context, material.images[index]),
                   Positioned(
-                    left: 2,
-                    top: 2,
-                    right: 2,
-                    bottom: 2,
-                    child: _buildThumbnail(context, image),
-                  ),
-                  // 图片名称显示
-                  Positioned(
-                    bottom: 0,
                     left: 0,
                     right: 0,
+                    bottom: 0,
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 2, vertical: 1),
-                      decoration: BoxDecoration(
-                        color: context.tokens.overlayScrim,
-                        borderRadius: const BorderRadius.only(
-                          bottomLeft: Radius.circular(6),
-                          bottomRight: Radius.circular(6),
-                        ),
-                      ),
+                          horizontal: 6, vertical: 3),
+                      color: tokens.overlayScrim.withValues(alpha: 0.45),
                       child: Text(
-                        image.originalName ?? '图片${index + 1}',
+                        material.images[index].originalName ?? '预览',
                         style: TextStyle(
                           color: context.colors.onPrimary,
-                          fontSize: 6,
-                          fontWeight: FontWeight.w500,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -270,14 +244,12 @@ class MaterialDetailCard extends StatelessWidget {
               ),
             ),
           ),
-        );
-      },
+      ],
     );
   }
 
   Widget _buildThumbnail(BuildContext context, dynamic image) {
     final thumbnailData = image.thumbnailData;
-    // 优先显示缩略图，如果没有缩略图才显示原图
     if (image.hasValidThumbnail &&
         thumbnailData != null &&
         thumbnailData.isNotEmpty) {
@@ -285,7 +257,6 @@ class MaterialDetailCard extends StatelessWidget {
         thumbnailData,
         fit: BoxFit.cover,
         errorBuilder: (context, error, stackTrace) {
-          // 缩略图显示失败，回退到原图
           return _buildFallbackImage(context, image);
         },
       );
@@ -305,7 +276,7 @@ class MaterialDetailCard extends StatelessWidget {
             child: Icon(
               Icons.broken_image,
               color: context.tokens.iconMuted,
-              size: 16,
+              size: 20,
             ),
           );
         },
@@ -316,36 +287,87 @@ class MaterialDetailCard extends StatelessWidget {
         child: Icon(
           Icons.broken_image,
           color: context.tokens.iconMuted,
-          size: 16,
+          size: 20,
         ),
       );
     }
   }
 
   Widget _buildEmptyImagesWidget(BuildContext context) {
+    final tokens = context.tokens;
     return Container(
-      padding: const EdgeInsets.all(16),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 18),
       decoration: BoxDecoration(
-        color: context.tokens.mutedBackground,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: context.tokens.border),
+        color: tokens.mutedBackground,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: tokens.border,
+          style: BorderStyle.solid,
+        ),
       ),
       child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Icon(
-            Icons.image_not_supported,
-            color: context.tokens.iconMuted,
-            size: 20,
+            Icons.image_not_supported_outlined,
+            color: tokens.iconMuted,
+            size: 18,
           ),
           const SizedBox(width: 8),
           Text(
             '暂无相关图片',
             style: TextStyle(
-              fontSize: 14,
-              color: context.tokens.textMuted,
+              fontSize: 12,
+              color: tokens.textMuted,
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _IconOpButton extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final String tooltip;
+  final VoidCallback onTap;
+  final bool muted;
+
+  const _IconOpButton({
+    required this.icon,
+    required this.color,
+    required this.tooltip,
+    required this.onTap,
+    this.muted = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(9),
+          mouseCursor: SystemMouseCursors.click,
+          child: Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(9),
+              color: muted ? tokens.divider : color.withValues(alpha: 0.10),
+              border: Border.all(
+                color:
+                    muted ? Colors.transparent : color.withValues(alpha: 0.25),
+              ),
+            ),
+            child: Icon(icon, size: 15, color: color),
+          ),
+        ),
       ),
     );
   }

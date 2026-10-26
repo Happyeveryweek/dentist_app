@@ -33,6 +33,7 @@ mixin AppointmentCacheMixin on ChangeNotifier {
 
   // 清除缓存
   void clearCache() {
+    if (_cachedAppointments == null && _lastCacheTime == null) return;
     _cachedAppointments = null;
     _lastCacheTime = null;
     AppLogger.info('预约数据缓存已清除');

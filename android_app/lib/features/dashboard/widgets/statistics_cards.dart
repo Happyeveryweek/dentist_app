@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../theme/app_theme.dart';
 import '../../../utils/permission_utils.dart';
-import '../../../screens/patients_screen.dart';
-import '../../../screens/appointments_screen.dart';
+import '../../../widgets/home_tab_scope.dart';
 import 'stat_card.dart';
 
 /// 统计卡片组组件
@@ -22,6 +21,44 @@ class StatisticsCards extends StatelessWidget {
     required this.fadeAnimation,
   });
 
+  Future<void> _goPatients(BuildContext context) async {
+    final hasPermission = await PermissionUtils.canEdit(context, 'patients');
+    if (!context.mounted) return;
+    if (!hasPermission) {
+      PermissionUtils.showPermissionDeniedMessage(
+        context,
+        customMessage: '您没有权限访问患者管理',
+      );
+      return;
+    }
+    final scope = HomeTabScope.maybeOf(context);
+    if (scope != null) {
+      scope.openPatients();
+    }
+  }
+
+  Future<void> _goAppointments(
+    BuildContext context, {
+    String? filterStatus,
+  }) async {
+    final hasPermission = await PermissionUtils.canEdit(
+      context,
+      'appointments',
+    );
+    if (!context.mounted) return;
+    if (!hasPermission) {
+      PermissionUtils.showPermissionDeniedMessage(
+        context,
+        customMessage: '您没有权限访问预约管理',
+      );
+      return;
+    }
+    final scope = HomeTabScope.maybeOf(context);
+    if (scope != null) {
+      scope.openAppointments(filterStatus: filterStatus);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return FadeTransition(
@@ -35,61 +72,23 @@ class StatisticsCards extends StatelessWidget {
                   title: '患者总数',
                   value: patientCount.toString(),
                   icon: Icons.people_alt_rounded,
-                  color: AppTheme.infoColor,
-                  onTap: () async {
-                    final hasPermission = await PermissionUtils.canEdit(
-                      context,
-                      'patients',
-                    );
-                    if (!context.mounted) return;
-                    if (hasPermission) {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => const PatientsScreen(),
-                        ),
-                      );
-                    } else {
-                      PermissionUtils.showPermissionDeniedMessage(
-                        context,
-                        customMessage: '您没有权限访问患者管理',
-                      );
-                    }
-                  },
+                  color: AppTheme.pageDashboard,
+                  onTap: () => _goPatients(context),
                 ),
               ),
-              const SizedBox(width: 16),
+              const SizedBox(width: 9),
               Expanded(
                 child: StatCard(
                   title: '预约总数',
                   value: appointmentCount.toString(),
                   icon: Icons.calendar_month_rounded,
-                  color: AppTheme.primaryColor,
-                  onTap: () async {
-                    final hasPermission = await PermissionUtils.canEdit(
-                      context,
-                      'appointments',
-                    );
-                    if (!context.mounted) return;
-                    if (hasPermission) {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => const AppointmentsScreen(),
-                        ),
-                      );
-                    } else {
-                      PermissionUtils.showPermissionDeniedMessage(
-                        context,
-                        customMessage: '您没有权限访问预约管理',
-                      );
-                    }
-                  },
+                  color: AppTheme.pageAppointment,
+                  onTap: () => _goAppointments(context),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 9),
           Row(
             children: [
               Expanded(
@@ -97,62 +96,18 @@ class StatisticsCards extends StatelessWidget {
                   title: '已完成',
                   value: completedAppointments.toString(),
                   icon: Icons.check_circle_outline_rounded,
-                  color: AppTheme.successColor,
-                  onTap: () async {
-                    final hasPermission = await PermissionUtils.canEdit(
-                      context,
-                      'appointments',
-                    );
-                    if (!context.mounted) return;
-                    if (hasPermission) {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder:
-                              (context) => const AppointmentsScreen(
-                                initialFilterStatus: '已完成',
-                              ),
-                        ),
-                      );
-                    } else {
-                      PermissionUtils.showPermissionDeniedMessage(
-                        context,
-                        customMessage: '您没有权限访问预约管理',
-                      );
-                    }
-                  },
+                  color: const Color(0xFF16A34A),
+                  onTap: () => _goAppointments(context, filterStatus: '已完成'),
                 ),
               ),
-              const SizedBox(width: 16),
+              const SizedBox(width: 9),
               Expanded(
                 child: StatCard(
                   title: '待处理',
                   value: upcomingAppointments.toString(),
                   icon: Icons.schedule_rounded,
-                  color: AppTheme.warningColor,
-                  onTap: () async {
-                    final hasPermission = await PermissionUtils.canEdit(
-                      context,
-                      'appointments',
-                    );
-                    if (!context.mounted) return;
-                    if (hasPermission) {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder:
-                              (context) => const AppointmentsScreen(
-                                initialFilterStatus: '已预约',
-                              ),
-                        ),
-                      );
-                    } else {
-                      PermissionUtils.showPermissionDeniedMessage(
-                        context,
-                        customMessage: '您没有权限访问预约管理',
-                      );
-                    }
-                  },
+                  color: const Color(0xFFD97706),
+                  onTap: () => _goAppointments(context, filterStatus: '已预约'),
                 ),
               ),
             ],

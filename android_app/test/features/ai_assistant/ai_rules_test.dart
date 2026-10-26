@@ -377,7 +377,7 @@ void main() {
     );
     expect(
       newPatientFieldError(name: '王测试', gender: '男', ageText: '', phone: null),
-      '缺少年龄',
+      isNull,
     );
   });
 

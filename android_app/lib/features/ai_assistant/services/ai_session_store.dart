@@ -8,6 +8,7 @@ import '../../../utils/app_paths.dart';
 import '../../../utils/atomic_file_writer.dart';
 import '../ai_rules.dart';
 import 'record_workflow.dart';
+import 'patient_draft_edit.dart';
 
 class AiSessionImage {
   const AiSessionImage({
@@ -218,6 +219,7 @@ class AiSessionDocument {
     this.messages = const [],
     this.images = const [],
     this.rows = const [],
+    this.patientEdits = const {},
     this.purchaseDate,
     this.supplier,
     this.startName,
@@ -252,6 +254,7 @@ class AiSessionDocument {
   List<AiChatLine> messages;
   List<AiSessionImage> images;
   List<PaperRow> rows;
+  Map<String, Map<String, Object?>> patientEdits;
   String? purchaseDate;
   String? supplier;
   String? startName;
@@ -283,6 +286,7 @@ class AiSessionDocument {
     final heads = draft?.items.where(isRecordHead).toList() ?? [];
     return results.isNotEmpty &&
         heads.isNotEmpty &&
+        !heads.any((item) => item.blockReason == '已从本次草稿移除') &&
         heads.every((item) => item.skipped) &&
         (submittedRecords.isNotEmpty || heads.any(isSubmittedItem));
   }
@@ -307,6 +311,7 @@ class AiSessionDocument {
     'messages': [for (final line in messages) line.toJson()],
     'images': [for (final image in images) image.toJson()],
     'rows': [for (final row in rows) _rowJson(row)],
+    'patientEdits': patientEdits,
     'purchaseDate': purchaseDate,
     'supplier': supplier,
     'startName': startName,
@@ -534,6 +539,7 @@ AiSessionDocument? _parse(String raw) {
     messages: _messages(decoded['messages']),
     images: _images(decoded['images']),
     rows: _rows(decoded['rows']),
+    patientEdits: parsePatientEdits(decoded['patientEdits']),
     purchaseDate: _string(decoded['purchaseDate']),
     supplier: _string(decoded['supplier']),
     startName: _string(decoded['startName']),

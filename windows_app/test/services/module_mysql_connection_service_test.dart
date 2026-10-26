@@ -122,24 +122,4 @@ void main() {
     expect(cachedConnection, isNull);
     expect(cacheUpdates, [isNull]);
   });
-
-  test('同步连接优先使用 DatabaseProvider 最新连接', () {
-    final latestConnection = _FakeMySqlConnection();
-    databaseProvider?.connection = latestConnection;
-
-    final result = createService().getSyncConnection();
-
-    expect(result, same(latestConnection));
-    expect(cachedConnection, same(latestConnection));
-  });
-
-  test('同步连接读取最新连接失败时降级使用缓存', () {
-    final originalCache = cachedConnection;
-    databaseProvider?.throwWhenReadingConnection = true;
-
-    final result = createService().getSyncConnection();
-
-    expect(result, same(originalCache));
-    expect(cachedConnection, same(originalCache));
-  });
 }

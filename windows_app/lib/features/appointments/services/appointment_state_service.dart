@@ -30,7 +30,14 @@ class AppointmentStateService extends ChangeNotifier {
   bool isDateRangeFiltering = false;
   String searchQuery = '';
   int currentPage = 1;
-  final int pageSize = 10;
+  int pageSize = 10;
+
+  void setPageSize(int size) {
+    if (size <= 0 || size == pageSize) return;
+    pageSize = size;
+    currentPage = 1;
+    notifyListeners();
+  }
 
   List<Appointment> get paginatedAppointments {
     final totalPages = (filteredAppointments.length / pageSize).ceil();

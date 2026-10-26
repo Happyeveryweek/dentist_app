@@ -6,7 +6,7 @@ import '../utils/log_manager.dart';
 // 材料图片模型
 class MaterialImage {
   final int? id;
-  final int materialId;
+  final int? materialId;
   final Uint8List imageData; // 压缩后的图片二进制数据
   final Uint8List? thumbnailData; // 缩略图数据
   final String imageType; // 图片类型 (jpg, png, gif等)
@@ -30,6 +30,15 @@ class MaterialImage {
     DateTime? createdAt,
     this.hasThumbnail = false,
   }) : createdAt = createdAt ?? DateTime.now();
+
+  String get associationLabel =>
+      materialId == null ? '未关联患者材料' : '患者材料 #$materialId';
+
+  int get requiredMaterialId {
+    final id = materialId;
+    if (id == null) throw StateError('图片未关联患者材料，无法保存到患者材料');
+    return id;
+  }
 
   // 从Map构造MaterialImage对象
   factory MaterialImage.fromMap(Map<String, dynamic> map) {

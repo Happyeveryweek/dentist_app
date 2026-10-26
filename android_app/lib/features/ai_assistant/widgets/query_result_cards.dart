@@ -100,6 +100,8 @@ String queryKindLabel(String kind) => switch (kind) {
   'appointment' => '预约',
   'purchase' => '采购',
   'material' => '材料',
+  'debt' => '欠费',
+  'summary' => '汇总',
   _ => '患者',
 };
 
@@ -154,7 +156,11 @@ class QueryRecordCard extends StatelessWidget {
               children: [
                 if (record.amount != null)
                   Text(
-                    '${record.kind == 'purchase' ? '总金额' : '实收'}：${record.amount}',
+                    '${record.kind == 'purchase'
+                        ? '总金额'
+                        : record.kind == 'debt'
+                        ? '累计欠费'
+                        : '实收'}：${record.amount}',
                     style: const TextStyle(
                       fontSize: 14,
                       color: AssistantVisual.primary,
@@ -302,7 +308,14 @@ Widget _recordOverview(QueryRecord record) => Column(
           record.subtitle!,
         ],
       if (record.amount != null)
-        [record.kind == 'purchase' ? '总金额' : '实收', record.amount!],
+        [
+          record.kind == 'purchase'
+              ? '总金额'
+              : record.kind == 'debt'
+              ? '累计欠费'
+              : '实收',
+          record.amount!,
+        ],
       if (record.badge != null) ['状态', record.badge!],
       ...record.fields,
     ]),
@@ -372,6 +385,11 @@ class _PatientDetail extends StatelessWidget {
               else
                 for (final c in charges)
                   if (c is Map) _ChargeRow(entry: c),
+              if (data['chargesHasMore'] == true)
+                const Text(
+                  '仅展示最近 20 条收费明细，请到财务管理查看全部。',
+                  style: AssistantVisual.detailLabel,
+                ),
             ],
           ),
         ),
@@ -385,6 +403,11 @@ class _PatientDetail extends StatelessWidget {
               else
                 for (final a in appointments)
                   if (a is Map) _AppointmentRow(entry: a),
+              if (data['appointmentsHasMore'] == true)
+                const Text(
+                  '仅展示最近 20 条预约，请到预约管理查看全部。',
+                  style: AssistantVisual.detailLabel,
+                ),
             ],
           ),
         ),

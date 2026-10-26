@@ -7,6 +7,7 @@ import '../models/financial_item.dart';
 import '../models/patient.dart';
 import '../providers/financial_provider.dart';
 import '../providers/patient_provider.dart';
+import '../widgets/data_list/data_list.dart';
 import '../widgets/mysql_connection_warning.dart';
 import '../widgets/success_toast.dart';
 import '../features/financial/widgets/financial_search_bar.dart';
@@ -81,7 +82,10 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
 
   // 分页相关变量
   int _currentPage = 1;
-  final int _recordsPerPage = 10;
+  int _recordsPerPage = 20;
+
+  /// 仅显示欠费（应收 - 已收 > 0）的患者。
+  bool _debtOnly = false;
   int _totalRecords = 0;
   int _totalPages = 0;
 
@@ -454,6 +458,7 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
           patientIds: filterPatientIds,
           startDate: _startDate,
           endDate: _endDate,
+          debtOnly: _debtOnly,
         );
         final int total = (agg['total'] as int? ?? 0);
         final rows =
@@ -575,6 +580,22 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
           // 首次加载时不设置日期范围，显示所有数据
           // 用户可以手动选择日期范围进行过滤
         });
+        // 预热按记录明细缓存，编辑弹窗可首帧直出
+        if (mounted) {
+          final fp = Provider.of<FinancialProvider>(context, listen: false);
+          final byRecord = <int, List<FinancialItem>>{};
+          for (final row in itemsWithDetails) {
+            final item = row['item'];
+            if (item is! FinancialItem) continue;
+            byRecord
+                .putIfAbsent(item.financialRecordId, () => <FinancialItem>[])
+                .add(item);
+          }
+          for (final entry in byRecord.entries) {
+            fp.cacheFinancialItemsForRecord(entry.key, entry.value);
+          }
+          _recordItemsMap = Map<int, List<FinancialItem>>.from(byRecord);
+        }
       }
     } catch (e) {
       LogManager.e('FinancialManagementScreen', '❌ 加载数据失败', error: e);
@@ -691,140 +712,44 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
         foregroundColor: context.colors.onSurface,
         elevation: 0,
         actions: [
-          // 显示模式切换按钮
-          Container(
-            margin: const EdgeInsets.only(right: 8),
-            decoration: BoxDecoration(
-              color: _displayMode == 'patient'
-                  ? context.tokens.primaryAccent.withValues(alpha: 0.1)
-                  : context.tokens.inputBackground,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: _displayMode == 'patient'
-                    ? context.tokens.primaryAccent.withValues(alpha: 0.3)
-                    : context.tokens.border,
-              ),
-            ),
-            child: IconButton(
-              icon: Icon(
-                Icons.people_rounded,
-                color: _displayMode == 'patient'
-                    ? context.tokens.primaryAccent
-                    : context.tokens.textMuted,
-              ),
-              onPressed: () {
-                setState(() {
-                  _displayMode = 'patient';
-                  _currentPage = 1;
-                  _sortBy = 'charge_date';
-                  _sortAscending = false;
-                  // 患者模式允许的排序字段：最近就诊/收费日期/应收费/已收费/欠费
-                  const allowed = [
-                    'updated_at',
-                    'charge_date',
-                    'receivable',
-                    'received',
-                    'debt'
-                  ];
-                  if (!allowed.contains(_sortBy)) {
-                    _sortBy = 'charge_date';
-                  }
-                });
-                _filterFinancialData();
-              },
-              tooltip: '按患者显示',
-            ),
+          SegmentedFilter<String>(
+            options: const [
+              SegmentOption('patient', '按患者'),
+              SegmentOption('record', '按收费记录'),
+            ],
+            value: _displayMode,
+            onChanged: _switchDisplayMode,
           ),
-          Container(
-            margin: const EdgeInsets.only(right: 8),
-            decoration: BoxDecoration(
-              color: _displayMode == 'record'
-                  ? context.tokens.primaryAccent.withValues(alpha: 0.1)
-                  : context.tokens.inputBackground,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: _displayMode == 'record'
-                    ? context.tokens.primaryAccent.withValues(alpha: 0.3)
-                    : context.tokens.border,
+          const SizedBox(width: 12),
+          ListHeaderActions(
+            actions: [
+              ListHeaderAction(
+                icon: Icons.bar_chart_rounded,
+                tooltip: '收费图表统计',
+                onPressed: _showFinancialStatistics,
               ),
-            ),
-            child: IconButton(
-              icon: Icon(
-                Icons.list_alt_rounded,
-                color: _displayMode == 'record'
-                    ? context.tokens.primaryAccent
-                    : context.tokens.textMuted,
-              ),
-              onPressed: () {
-                setState(() {
-                  _displayMode = 'record';
-                  _currentPage = 1;
-                  _sortBy = 'charge_date';
-                  _sortAscending = false;
-                });
-                _filterFinancialData();
-              },
-              tooltip: '按收费记录显示',
-            ),
-          ),
-          // 添加收费记录按钮
-          Container(
-            margin: const EdgeInsets.only(right: 8),
-            decoration: BoxDecoration(
-              gradient: context.tokens.primaryHeaderGradient,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: IconButton(
-              icon: Icon(Icons.add_rounded, color: colors.onPrimary),
-              onPressed: () async {
-                final changed = await _showFinancialRecordDialog();
-                if (changed && mounted) {
+              ListHeaderAction(
+                icon: Icons.refresh_rounded,
+                tooltip: '刷新数据',
+                onPressed: () async {
+                  await syncBeforeRefresh(context);
+                  if (!context.mounted) return;
+                  final financialProvider =
+                      Provider.of<FinancialProvider>(context, listen: false);
+                  financialProvider.clearCache();
                   await _loadData(showLoading: false);
-                }
-              },
-              tooltip: '添加收费记录',
-            ),
-          ),
-          // 收费图表统计按钮
-          Container(
-            margin: const EdgeInsets.only(right: 16),
-            decoration: BoxDecoration(
-              color: context.tokens.success.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: context.tokens.success.withValues(alpha: 0.3),
+                  if (!context.mounted) return;
+                  AppToastManager.showSuccess(context, message: '刷新数据成功');
+                },
               ),
-            ),
-            child: IconButton(
-              icon: Icon(
-                Icons.bar_chart_rounded,
-                color: context.tokens.success,
-              ),
-              onPressed: _showFinancialStatistics,
-              tooltip: '收费图表统计',
-            ),
-          ),
-          // 刷新按钮（移到最右侧）
-          Container(
-            margin: const EdgeInsets.only(right: 16),
-            decoration: BoxDecoration(
-              gradient: context.tokens.primaryHeaderGradient,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: IconButton(
-              icon: Icon(Icons.refresh_rounded, color: colors.onPrimary),
-              onPressed: () async {
-                await syncBeforeRefresh(context);
-                if (!context.mounted) return;
-                final financialProvider =
-                    Provider.of<FinancialProvider>(context, listen: false);
-                financialProvider.clearCache();
+            ],
+            primaryLabel: '新增收费',
+            onPrimary: () async {
+              final changed = await _showFinancialRecordDialog();
+              if (changed && mounted) {
                 await _loadData(showLoading: false);
-                if (!context.mounted) return;
-                AppToastManager.showSuccess(context, message: '刷新数据成功');
-              },
-              tooltip: '刷新数据',
-            ),
+              }
+            },
           ),
         ],
       ),
@@ -901,6 +826,14 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
                   _filterFinancialData();
                 },
                 onAdvancedFilterTap: _showAdvancedFilterDialog,
+                debtOnly: _debtOnly,
+                onDebtOnlyChanged: (value) {
+                  setState(() {
+                    _debtOnly = value;
+                    _currentPage = 1;
+                  });
+                  _loadData(showLoading: false);
+                },
               ),
               // 内容区域
               Expanded(
@@ -1191,6 +1124,26 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
     }
   }
 
+  // 切换显示模式（按患者 / 按收费记录）
+  void _switchDisplayMode(String mode) {
+    if (mode == _displayMode) return;
+    setState(() {
+      _displayMode = mode;
+      _currentPage = 1;
+      _sortBy = 'charge_date';
+      _sortAscending = false;
+    });
+    _filterFinancialData();
+  }
+
+  void _changePageSize(int size) {
+    setState(() {
+      _recordsPerPage = size;
+      _currentPage = 1;
+    });
+    _loadData(showLoading: false);
+  }
+
   // 构建记录列表
   Widget _buildRecordsList() {
     return FinancialRecordsListView(
@@ -1201,6 +1154,7 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
       currentPage: _currentPage,
       pageSize: _recordsPerPage,
       onPageChanged: _goToPage,
+      onPageSizeChanged: _changePageSize,
       getPagedData: _getPagedData,
       getPatientById: _getPatientById,
       getPatientTotalReceivable: _getPatientTotalReceivable,
@@ -1314,11 +1268,32 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
   Future<bool> _showEditFinancialRecordDialog(
       Patient patient, FinancialRecord record) async {
     try {
+      final recordId = record.id;
+      final seed = <FinancialItem>[];
+      if (recordId != null) {
+        final mapped = _recordItemsMap[recordId];
+        if (mapped != null && mapped.isNotEmpty) {
+          seed.addAll(mapped);
+        } else {
+          for (final row in _financialItemsWithDetails) {
+            final item = row['item'];
+            if (item is FinancialItem && item.financialRecordId == recordId) {
+              seed.add(item);
+            }
+          }
+        }
+        if (seed.isEmpty) {
+          final peeked = Provider.of<FinancialProvider>(context, listen: false)
+              .peekFinancialItemsByRecordId(recordId);
+          if (peeked != null) seed.addAll(peeked);
+        }
+      }
       // 显示完整的编辑对话框，包含收费信息列表和备注编辑
       final result = await showFinancialRecordEditDialog(
         context: context,
         patient: patient,
         record: record,
+        initialItems: seed,
       );
 
       return result ?? false;

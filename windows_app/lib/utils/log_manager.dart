@@ -36,42 +36,6 @@ class LogManager {
     await _writeLog(AppPaths.syncLogPath, message, level: level);
   }
 
-  /// 写入结构化同步日志
-  static Future<void> logSyncOperation({
-    required String module,
-    required String action,
-    required String table,
-    required String status,
-    int? recordId,
-    String? summary,
-    String? error,
-  }) async {
-    final payload = <String, dynamic>{
-      'module': module,
-      'action': action,
-      'table': table,
-      'status': status,
-      'direction': 'sqlite_to_mysql',
-    };
-
-    if (recordId != null) {
-      payload['record_id'] = recordId;
-    }
-    if (summary != null && summary.isNotEmpty) {
-      payload['summary'] = summary;
-    }
-    if (error != null && error.isNotEmpty) {
-      payload['error'] = error;
-    }
-
-    final level = status == 'failed'
-        ? 'ERROR'
-        : status == 'skipped'
-            ? 'WARNING'
-            : 'INFO';
-    await writeSyncLog(jsonEncode(payload), level: level);
-  }
-
   /// 写入警告日志
   static Future<void> writeWarningLog(String message) async {
     await _writeLog(AppPaths.appLogPath, message, level: 'WARNING');

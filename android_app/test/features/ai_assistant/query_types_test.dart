@@ -219,7 +219,7 @@ void main() {
     final records = (await query('purchase')).records;
     final record = records.singleWhere((r) => r.title == '本单供应商');
     expect(record.fields, contains(equals(['明细', '53 项'])));
-    expect(record.detailSections, hasLength(maxQueryRows));
-    expect(record.footnote, contains('仅展示前 $maxQueryRows 项'));
+    expect(record.detailSections, hasLength(maxPurchaseDetailRows));
+    expect(record.footnote, contains('仅展示前 $maxPurchaseDetailRows 项'));
   });
 }

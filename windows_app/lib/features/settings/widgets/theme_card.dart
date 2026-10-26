@@ -57,7 +57,7 @@ class _ThemeCardState extends State<ThemeCard> {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           width: widget.compact ? null : 140,
-          padding: EdgeInsets.all(widget.compact ? 10 : 16),
+          padding: EdgeInsets.all(widget.compact ? 6 : 16),
           decoration: BoxDecoration(
             color: _isHovered && !isSelected
                 ? tokens.hoverBackground
@@ -145,7 +145,7 @@ class _ThemeCardState extends State<ThemeCard> {
         children: [
           Container(
             key: ValueKey('theme-swatch-bar-${widget.variant.name}'),
-            height: 30,
+            height: 24,
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(tokens.smallBorderRadius),
@@ -160,27 +160,29 @@ class _ThemeCardState extends State<ThemeCard> {
                             color: color)))
                     .toList()),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 4),
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             Flexible(
                 child: Text(widget.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                        fontSize: 13,
+                        fontSize: 12,
                         fontWeight: FontWeight.w600,
+                        height: 1.1,
                         color: context.colors.onSurface))),
             if (isSelected) ...[
               const SizedBox(width: 4),
-              Icon(Icons.check_circle, size: 14, color: tokens.primaryAccent),
+              Icon(Icons.check_circle, size: 13, color: tokens.primaryAccent),
             ],
           ]),
-          const SizedBox(height: 2),
+          const SizedBox(height: 1),
           Text(widget.subtitle,
               textAlign: TextAlign.center,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 11, color: tokens.textMuted)),
+              style: TextStyle(
+                  fontSize: 10, height: 1.1, color: tokens.textMuted)),
         ]);
   }
 }

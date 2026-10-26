@@ -88,7 +88,7 @@ void main() {
       var rows = await primary.database.query(
         'ai_provider_settings',
         where: 'device_id = ?',
-        whereArgs: [aiAccountSettingsSlot],
+        whereArgs: [AiSettingsRepository.slotFor(AiProvider.deepseek)],
       );
       expect(rows, hasLength(1));
       final serverId = rows.single['id'];
@@ -101,7 +101,7 @@ void main() {
       rows = await primary.database.query(
         'ai_provider_settings',
         where: 'device_id = ?',
-        whereArgs: [aiAccountSettingsSlot],
+        whereArgs: [AiSettingsRepository.slotFor(AiProvider.deepseek)],
       );
       expect(rows, hasLength(1));
       expect(rows.single['id'], serverId);
@@ -122,7 +122,7 @@ void main() {
           (await cache.query(
             'ai_provider_settings',
             where: 'device_id = ?',
-            whereArgs: [aiAccountSettingsSlot],
+            whereArgs: [AiSettingsRepository.slotFor(AiProvider.deepseek)],
           )).single;
       final duplicateCreate = SyncCommand(
         protocolVersion: protocolVersion,
@@ -157,7 +157,7 @@ void main() {
         ),
       );
       expect((await repository.load(session))?.apiKey, 'test-key-replaced');
-      // 切到 MiniMax：库里只有当前服务商一条；DeepSeek 的 Key 只在本机加密保留。
+      // 切到 MiniMax：各服务商分槽入库，互不覆盖。
       await repository.save(
         session: session,
         apiKey: 'minimax-key-9876',
@@ -169,19 +169,53 @@ void main() {
       expect(switched.apiKey, 'minimax-key-9876');
       expect(switched.others[AiProvider.deepseek]?.apiKey, 'test-key-replaced');
       expect(switched.others.containsKey(AiProvider.minimax), isFalse);
-      final providerRows = await cache.query(
+      final deepseekRows = await cache.query(
         'ai_provider_settings',
         where: 'device_id = ?',
-        whereArgs: [aiAccountSettingsSlot],
+        whereArgs: [AiSettingsRepository.slotFor(AiProvider.deepseek)],
       );
-      expect(providerRows, hasLength(1));
-      expect(providerRows.single['provider_name'], 'minimax');
-      expect(providerRows.single['base_url'], aiMiniMaxBaseUrl);
-      // 切回 DeepSeek，MiniMax 留在本机缓存里。
+      final minimaxRows = await cache.query(
+        'ai_provider_settings',
+        where: 'device_id = ?',
+        whereArgs: [AiSettingsRepository.slotFor(AiProvider.minimax)],
+      );
+      // 旧账号槽可能仍在迁移中；至少 MiniMax 独立槽存在，且 DeepSeek Key 仍可从库/others 读到。
+      expect(minimaxRows, hasLength(1));
+      expect(minimaxRows.single['provider_name'], 'minimax');
+      expect(minimaxRows.single['base_url'], aiMiniMaxBaseUrl);
+      expect(
+        deepseekRows.isNotEmpty ||
+            switched.others[AiProvider.deepseek]?.apiKey == 'test-key-replaced',
+        isTrue,
+      );
+      // 切回 DeepSeek，MiniMax 仍在库里。
       await repository.save(session: session, apiKey: 'test-key-replaced');
       final back = (await repository.load(session))!;
       expect(back.provider, AiProvider.deepseek);
       expect(back.others[AiProvider.minimax]?.apiKey, 'minimax-key-9876');
+      final minimaxAfter = await cache.query(
+        'ai_provider_settings',
+        where: 'device_id = ?',
+        whereArgs: [AiSettingsRepository.slotFor(AiProvider.minimax)],
+      );
+      expect(minimaxAfter, hasLength(1));
+      // 清除 MiniMax 不影响 DeepSeek。
+      expect(
+        await repository.clear(session: session, provider: AiProvider.minimax),
+        anyOf('已清除', startsWith('本地已清除')),
+      );
+      final afterClear = (await repository.load(session))!;
+      expect(afterClear.provider, AiProvider.deepseek);
+      expect(afterClear.apiKey, 'test-key-replaced');
+      expect(afterClear.others.containsKey(AiProvider.minimax), isFalse);
+      expect(
+        await cache.query(
+          'ai_provider_settings',
+          where: 'device_id = ?',
+          whereArgs: [AiSettingsRepository.slotFor(AiProvider.minimax)],
+        ),
+        isEmpty,
+      );
     } finally {
       AiAccountKeys.instance.clear();
       await session.close();

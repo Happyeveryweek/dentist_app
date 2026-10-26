@@ -6,8 +6,11 @@ import 'package:intl/intl.dart';
 // import 'package:animated_text_kit/animated_text_kit.dart'; // 暂时注释掉
 // import 'package:shimmer/shimmer.dart'; // 暂时注释掉
 
-import '../features/dashboard/widgets/hoverable_stat_card.dart';
 import '../features/dashboard/services/dashboard_treatment_formatter.dart';
+import 'package:dentist_app_windows/widgets/brand/brand_dashboard_backdrop.dart';
+import 'package:dentist_app_windows/widgets/brand/brand_dashboard_panel.dart';
+import 'package:dentist_app_windows/widgets/brand/brand_dashboard_stat_card.dart';
+import 'package:dentist_app_windows/widgets/brand/brand_appointment_empty.dart';
 import '../features/dashboard/services/dashboard_data_service.dart';
 import '../features/dashboard/helpers/dashboard_status_helper.dart';
 import '../widgets/dental_icons.dart';
@@ -24,6 +27,8 @@ import '../screens/patient_detail_screen.dart';
 import '../utils/permission_utils.dart';
 import '../widgets/success_toast.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
+import 'package:dentist_app_windows/theme/brand_skin.dart';
+import 'package:dentist_app_windows/widgets/brand/dental_decor_painter.dart';
 import 'package:dentist_app_windows/theme/medical_semantic_colors.dart';
 import 'package:dentist_app_windows/utils/refresh_with_sync.dart';
 
@@ -180,7 +185,11 @@ class _ModernDashboardScreenState extends State<ModernDashboardScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: context.tokens.pageBackground,
-      body: _isLoading ? _buildLoadingView() : _buildDashboardContent(),
+      body: _isLoading
+          ? _buildLoadingView()
+          : BrandDashboardBackdrop(
+              child: _buildDashboardContent(),
+            ),
     );
   }
 
@@ -322,14 +331,24 @@ class _ModernDashboardScreenState extends State<ModernDashboardScreen>
                     gradient: LinearGradient(
                       colors: [
                         Color.alphaBlend(
-                            tokens.primaryAccent.withValues(alpha: 0.07),
-                            tokens.cardBackground),
+                            BrandSkinPalette.fromTokens(context.tokens,
+                                    textPrimary:
+                                        Theme.of(context).colorScheme.onSurface)
+                                .orbB
+                                .withValues(alpha: 0.18),
+                            Color.alphaBlend(
+                                tokens.primaryAccent.withValues(alpha: 0.07),
+                                tokens.cardBackground)),
                         Color.alphaBlend(
-                            tokens.primaryAccent.withValues(alpha: 0.03),
+                            BrandSkinPalette.fromTokens(context.tokens,
+                                    textPrimary:
+                                        Theme.of(context).colorScheme.onSurface)
+                                .orbA
+                                .withValues(alpha: 0.10),
                             tokens.cardBackground),
                         tokens.cardBackground,
                       ],
-                      stops: const [0, 0.6, 1],
+                      stops: const [0, 0.55, 1],
                     ),
                     borderRadius: BorderRadius.circular(16),
                     border: Border.all(
@@ -340,12 +359,20 @@ class _ModernDashboardScreenState extends State<ModernDashboardScreen>
                     children: [
                       Positioned.fill(
                         child: IgnorePointer(
-                          child: CustomPaint(
-                            key: const ValueKey('dashboard-banner-decor'),
-                            painter: DentalBannerDecorPainter(
-                              primary: tokens.primaryAccent,
-                              secondary: tokens.secondaryAccent,
-                            ),
+                          child: Builder(
+                            builder: (context) {
+                              final palette = BrandSkinPalette.fromTokens(
+                                  context.tokens,
+                                  textPrimary:
+                                      Theme.of(context).colorScheme.onSurface);
+                              return CustomPaint(
+                                key: const ValueKey('dashboard-banner-decor'),
+                                painter: DentalDecorPainter(
+                                  palette: palette,
+                                  density: DentalDecorDensity.banner,
+                                ),
+                              );
+                            },
                           ),
                         ),
                       ),
@@ -487,6 +514,10 @@ class _ModernDashboardScreenState extends State<ModernDashboardScreen>
   }
 
   Widget _buildStatsGrid() {
+    final palette = BrandSkinPalette.fromTokens(context.tokens,
+        textPrimary: Theme.of(context).colorScheme.onSurface);
+    final btn = palette.buttonColors;
+    final c0 = btn.length >= 2 ? btn : [palette.decorAlt, palette.decor];
     return AnimatedBuilder(
       animation: _animationController,
       builder: (context, child) {
@@ -497,11 +528,13 @@ class _ModernDashboardScreenState extends State<ModernDashboardScreen>
             child: Row(
               children: [
                 Expanded(
-                  child: _buildStatCard(
+                  child: BrandDashboardStatCard(
+                    key: const ValueKey('dashboard-stat-patients'),
                     title: '总患者数',
                     value: _patientCount.toString(),
                     icon: DentalIcons.hospitalUser,
-                    color: context.tokens.primaryAccent,
+                    iconColors: c0,
+                    motif: BrandStatMotif.tooth,
                     onTap: PermissionUtils.hasModulePermission(
                             context, 'patients')
                         ? () {
@@ -519,11 +552,16 @@ class _ModernDashboardScreenState extends State<ModernDashboardScreen>
                 ),
                 const SizedBox(width: 16),
                 Expanded(
-                  child: _buildStatCard(
+                  child: BrandDashboardStatCard(
+                    key: const ValueKey('dashboard-stat-appointments'),
                     title: '总预约数',
                     value: _appointmentCount.toString(),
                     icon: DentalIcons.calendarCheck,
-                    color: context.tokens.secondaryAccent,
+                    iconColors: [
+                      palette.decorAlt,
+                      Color.lerp(palette.decorAlt, palette.decor, 0.55)!,
+                    ],
+                    motif: BrandStatMotif.mirror,
                     onTap: PermissionUtils.hasModulePermission(
                             context, 'appointments')
                         ? () {
@@ -541,20 +579,30 @@ class _ModernDashboardScreenState extends State<ModernDashboardScreen>
                 ),
                 const SizedBox(width: 16),
                 Expanded(
-                  child: _buildStatCard(
+                  child: BrandDashboardStatCard(
+                    key: const ValueKey('dashboard-stat-completed'),
                     title: '已完成',
                     value: _completedAppointments.toString(),
                     icon: DentalIcons.completed,
-                    color: context.tokens.success,
+                    iconColors: [
+                      Color.lerp(palette.decor, context.tokens.success, 0.35)!,
+                      context.tokens.success,
+                    ],
+                    motif: BrandStatMotif.brush,
                   ),
                 ),
                 const SizedBox(width: 16),
                 Expanded(
-                  child: _buildStatCard(
+                  child: BrandDashboardStatCard(
+                    key: const ValueKey('dashboard-stat-upcoming'),
                     title: '即将到来',
                     value: _upcomingAppointments.toString(),
                     icon: DentalIcons.pending,
-                    color: context.tokens.info,
+                    iconColors: [
+                      palette.decor,
+                      Color.lerp(palette.decor, context.tokens.info, 0.4)!,
+                    ],
+                    motif: BrandStatMotif.explorer,
                   ),
                 ),
               ],
@@ -562,67 +610,6 @@ class _ModernDashboardScreenState extends State<ModernDashboardScreen>
           ),
         );
       },
-    );
-  }
-
-  Widget _buildStatCard({
-    required String title,
-    required String value,
-    required IconData icon,
-    required Color color,
-    VoidCallback? onTap,
-  }) {
-    return HoverableStatCard(
-      onTap: onTap,
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(
-              icon,
-              size: 24,
-              color: color,
-            ),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  value,
-                  style: TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                    color: color,
-                    height: 1.2,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: context.tokens.textMuted,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (onTap != null)
-            Icon(
-              Icons.arrow_forward_ios_rounded,
-              size: 14,
-              color: context.tokens.textMuted,
-            ),
-        ],
-      ),
     );
   }
 
@@ -634,35 +621,31 @@ class _ModernDashboardScreenState extends State<ModernDashboardScreen>
           offset: Offset(0, _slideAnimation.value * 0.6),
           child: Opacity(
             opacity: _fadeAnimation.value,
-            child: Container(
-              decoration: BoxDecoration(
-                color: context.tokens.cardBackground,
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: [
-                  BoxShadow(
-                    color: context.tokens.shadow,
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
+            child: BrandDashboardPanel(
+              padding: EdgeInsets.zero,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Padding(
-                    padding: const EdgeInsets.all(20),
+                    padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
                     child: Row(
                       children: [
                         Container(
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
-                            color: context.tokens.primaryAccent
-                                .withValues(alpha: 0.1),
+                            color: BrandSkinPalette.fromTokens(context.tokens,
+                                    textPrimary:
+                                        Theme.of(context).colorScheme.onSurface)
+                                .decor
+                                .withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(10),
                           ),
                           child: Icon(
                             DentalIcons.calendarCheck,
-                            color: context.tokens.primaryAccent,
+                            color: BrandSkinPalette.fromTokens(context.tokens,
+                                    textPrimary:
+                                        Theme.of(context).colorScheme.onSurface)
+                                .decor,
                             size: 20,
                           ),
                         ),
@@ -672,55 +655,27 @@ class _ModernDashboardScreenState extends State<ModernDashboardScreen>
                           style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
-                            color: context.colors.onSurface,
+                            color: BrandSkinPalette.fromTokens(context.tokens,
+                                    textPrimary:
+                                        Theme.of(context).colorScheme.onSurface)
+                                .heroTitle,
                           ),
                         ),
                       ],
                     ),
                   ),
-                  Divider(height: 1, color: context.tokens.divider),
+                  Divider(
+                    height: 1,
+                    color: BrandSkinPalette.fromTokens(context.tokens,
+                            textPrimary:
+                                Theme.of(context).colorScheme.onSurface)
+                        .cardBorder,
+                  ),
                   Expanded(
-                    child: SingleChildScrollView(
-                      child: _todayAppointments.isEmpty
-                          ? Padding(
-                              padding: const EdgeInsets.all(48),
-                              child: Center(
-                                child: Column(
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.all(20),
-                                      decoration: BoxDecoration(
-                                        color: context.tokens.pageBackground,
-                                        shape: BoxShape.circle,
-                                      ),
-                                      child: Icon(
-                                        DentalIcons.calendarCheck,
-                                        size: 48,
-                                        color: context.tokens.textMuted,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 20),
-                                    Text(
-                                      '今天暂无预约',
-                                      style: TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w600,
-                                        color: context.colors.onSurfaceVariant,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Text(
-                                      '享受轻松的一天吧',
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        color: context.tokens.textMuted,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            )
-                          : ListView.separated(
+                    child: _todayAppointments.isEmpty
+                        ? const BrandAppointmentEmpty()
+                        : SingleChildScrollView(
+                            child: ListView.separated(
                               shrinkWrap: true,
                               physics: const NeverScrollableScrollPhysics(),
                               padding: const EdgeInsets.all(16),
@@ -732,7 +687,7 @@ class _ModernDashboardScreenState extends State<ModernDashboardScreen>
                                     _todayAppointments[index]);
                               },
                             ),
-                    ),
+                          ),
                   ),
                 ],
               ),
@@ -801,13 +756,9 @@ class _ModernDashboardScreenState extends State<ModernDashboardScreen>
                 AppToastManager.showError(context, message: '预约 ID 为空');
                 return;
               }
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => AppointmentDetailsScreen(
-                    appointmentId: appointmentId,
-                  ),
-                ),
+              showAppointmentDetailsDialog(
+                context: context,
+                appointmentId: appointmentId,
               );
             }
           : () {
@@ -917,35 +868,31 @@ class _ModernDashboardScreenState extends State<ModernDashboardScreen>
           offset: Offset(0, _slideAnimation.value * 0.4),
           child: Opacity(
             opacity: _fadeAnimation.value,
-            child: Container(
-              decoration: BoxDecoration(
-                color: context.tokens.cardBackground,
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: [
-                  BoxShadow(
-                    color: context.tokens.shadow,
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
+            child: BrandDashboardPanel(
+              padding: EdgeInsets.zero,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Padding(
-                    padding: const EdgeInsets.all(20),
+                    padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
                     child: Row(
                       children: [
                         Container(
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
-                            color: context.tokens.secondaryAccent
-                                .withValues(alpha: 0.1),
+                            color: BrandSkinPalette.fromTokens(context.tokens,
+                                    textPrimary:
+                                        Theme.of(context).colorScheme.onSurface)
+                                .decorAlt
+                                .withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(10),
                           ),
                           child: Icon(
                             DentalIcons.hospitalUser,
-                            color: context.tokens.secondaryAccent,
+                            color: BrandSkinPalette.fromTokens(context.tokens,
+                                    textPrimary:
+                                        Theme.of(context).colorScheme.onSurface)
+                                .decorAlt,
                             size: 20,
                           ),
                         ),
@@ -955,14 +902,22 @@ class _ModernDashboardScreenState extends State<ModernDashboardScreen>
                           style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
-                            color: context.colors.onSurface,
+                            color: BrandSkinPalette.fromTokens(context.tokens,
+                                    textPrimary:
+                                        Theme.of(context).colorScheme.onSurface)
+                                .heroTitle,
                           ),
                         ),
                         const Spacer(),
                         PermissionWrapper(
                           requiredModule: 'patients',
                           fallback: Icon(Icons.lock,
-                              size: 18, color: context.tokens.textMuted),
+                              size: 18,
+                              color: BrandSkinPalette.fromTokens(context.tokens,
+                                      textPrimary: Theme.of(context)
+                                          .colorScheme
+                                          .onSurface)
+                                  .heroMuted),
                           child: TextButton.icon(
                             onPressed: () {
                               final appState =
@@ -973,14 +928,25 @@ class _ModernDashboardScreenState extends State<ModernDashboardScreen>
                                 size: 16),
                             label: const Text('查看全部'),
                             style: TextButton.styleFrom(
-                              foregroundColor: context.tokens.primaryAccent,
+                              foregroundColor: BrandSkinPalette.fromTokens(
+                                      context.tokens,
+                                      textPrimary: Theme.of(context)
+                                          .colorScheme
+                                          .onSurface)
+                                  .accent,
                             ),
                           ),
                         ),
                       ],
                     ),
                   ),
-                  Divider(height: 1, color: context.tokens.divider),
+                  Divider(
+                    height: 1,
+                    color: BrandSkinPalette.fromTokens(context.tokens,
+                            textPrimary:
+                                Theme.of(context).colorScheme.onSurface)
+                        .cardBorder,
+                  ),
                   Expanded(
                     child: SingleChildScrollView(
                       child: _recentPatients.isEmpty
@@ -1081,13 +1047,24 @@ class _ModernDashboardScreenState extends State<ModernDashboardScreen>
             width: 48,
             height: 48,
             decoration: BoxDecoration(
-              color: genderColor.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(12),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  genderColor.withValues(alpha: 0.85),
+                  genderColor.withValues(alpha: 0.55),
+                ],
+              ),
+              borderRadius: BorderRadius.circular(14),
             ),
-            child: Icon(
-              DentalIcons.getGenderIcon(patient.gender),
-              color: genderColor,
-              size: 24,
+            alignment: Alignment.center,
+            child: Text(
+              patient.name.isNotEmpty ? patient.name.substring(0, 1) : '患',
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
           const SizedBox(width: 12),

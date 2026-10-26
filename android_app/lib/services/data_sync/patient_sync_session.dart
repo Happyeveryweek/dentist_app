@@ -2151,7 +2151,7 @@ class PatientSyncSession implements SyncSession {
   }
 }
 
-const _stamp = '2026-10-18 00:00:00';
+String get _stamp => _syncStamp();
 
 Map<String, Object?> _sqliteRow(Map<String, Object?> row) {
   final copy = <String, Object?>{};

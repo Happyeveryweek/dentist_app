@@ -47,6 +47,7 @@ Future<List<SubmitItemResult>> submitEntryDraft({
   required Future<void> Function() persist,
   required Future<List<PatientCandidate>> Function(String name) lookupPatients,
   void Function(String message)? onProgress,
+  Future<bool> Function(DraftItem item)? beforeWrite,
   Future<void> Function(SubmitItemResult result)? onResult,
 }) async {
   if (!plan.allowed) {
@@ -104,6 +105,13 @@ Future<List<SubmitItemResult>> submitEntryDraft({
       purchases.add(item);
       continue;
     }
+    if (beforeWrite != null && !await beforeWrite(item)) {
+      final held = SubmitItemResult(item.label, '未提交', '发现新的疑似重复，请重新核对后选择');
+      results.add(held);
+      await onResult?.call(held);
+      if (item.kind == 'patient' && group != null) failedGroups.add(group);
+      continue;
+    }
     onProgress?.call(
       '正在保存并回查 ${item.label}（已处理 ${results.length}/${plan.ready.length}）…',
     );
@@ -127,6 +135,12 @@ Future<List<SubmitItemResult>> submitEntryDraft({
     if (result.candidates.isNotEmpty && group != null) failedGroups.add(group);
   }
   for (final sheet in sheets) {
+    if (beforeWrite != null && !await beforeWrite(sheet)) {
+      final held = SubmitItemResult(sheet.label, '未提交', '发现新的疑似重复，请重新核对后选择');
+      results.add(held);
+      await onResult?.call(held);
+      continue;
+    }
     final lines = [
       for (final item in purchases)
         if (item.groupKey == sheet.groupKey) item,
@@ -265,9 +279,11 @@ Future<SubmitItemResult> _patient(
       for (final raw in (item.fields['candidates'] as List?) ?? const [])
         if (raw is Map && raw['id'] is int) raw['id'] as int,
     };
-    // 与预览同一套规则：同名或“纸面名字加编号”的相近患者才算候选。
+    // 与预览同一套规则：同名、加编号相近、或 OCR 错字相近才算候选。
     final match = matchPatients(
       name: name.trim(),
+      phone: item.fields['phone']?.toString(),
+      address: item.fields['address']?.toString(),
       sameName: retried ? const [] : await lookupPatients(name.trim()),
     );
     final found = match.candidates;
@@ -290,9 +306,13 @@ Future<SubmitItemResult> _patient(
       gender: item.fields['gender']?.toString(),
       ageText: item.fields['age']?.toString(),
       phone: item.fields['phone']?.toString(),
+      ageUncertain: item.fields['ageUncertain'] == true,
     );
     if (error != null) return SubmitItemResult(item.label, '写入失败', error);
-    final age = int.parse(item.fields['age'].toString());
+    final age = ageForNewPatient(item.fields['age']?.toString());
+    if (age == null) {
+      return SubmitItemResult(item.label, '写入失败', '年龄不是有效整数');
+    }
     final visit = parseDateOnly(item.fields['visitDate']?.toString());
     // 病历号与手动新增同一规则：max+1，保存前查重。号码先记进草稿（随 persist 存档），
     // 重试已写过的患者沿用原号，不再分配；同批多位新患者依次递增。
@@ -358,7 +378,8 @@ Future<SubmitItemResult> _patient(
     'updated_at': DateTimeFormatter.toDbString(DateTime.now()),
   };
   final name = blankToNull(item.fields['name']?.toString());
-  if (name != null && name != current['name']) {
+  // 姓名冲突默认保留库中；仅当用户明确选「更新(用纸上)」时才改库中姓名。
+  if (name != null && name != current['name'] && !keepsDbValue(item, 'name')) {
     fields['name'] = name;
     fields['name_pinyin'] = PinyinUtil.toPinyin(name);
     fields['name_initials'] = PinyinUtil.getInitials(name);
@@ -681,13 +702,8 @@ Future<SubmitItemResult> _appointment(
   if (patientId == null || date == null) {
     return SubmitItemResult(item.label, '因依赖而未执行', '预约还没有患者或日期');
   }
-  final when = DateTime(
-    date.year,
-    date.month,
-    date.day,
-    appointmentDefaultHour,
-    appointmentDefaultMinute,
-  );
+  final (hour, minute) = draftAppointmentTime(item);
+  final when = DateTime(date.year, date.month, date.day, hour, minute);
   final treatmentJson = appointmentTreatmentJson(item);
   final appointment = Appointment(
     patientId: patientId,

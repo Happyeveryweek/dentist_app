@@ -102,6 +102,11 @@ class AppPaths {
     return path.join(dataDirectory, 'dental_clinic.db');
   }
 
+  /// 首次安装默认独立库路径（本机 SQLite）
+  static String get defaultStandaloneSqlitePath {
+    return path.join(dataDirectory, 'clinic_standalone.sqlite');
+  }
+
   /// 获取备份日志文件路径
   static String get backupLogPath {
     return path.join(logDirectory, 'backup_logs.json');

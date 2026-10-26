@@ -539,17 +539,18 @@ class ReplicaPatientDataSource extends SqlitePatientDataSource {
   Future<bool> deletePatientMaterial(int id) =>
       _delete(session, CommandType.patientMaterialDelete, id);
   Future<int> _image(MaterialImage image, MutationKind kind) async {
+    final materialId = image.requiredMaterialId;
     if (kind == MutationKind.create) {
       return _createChild(
           session,
           CommandType.patientMaterialSave,
-          image.materialId,
+          materialId,
           'material_images',
           replicaFields(session, 'material_images', image.toMap()));
     }
     await session.saveAggregate(
         type: CommandType.patientMaterialSave,
-        id: image.materialId,
+        id: materialId,
         fields: const {},
         children: [
           AggregateChildInput(
@@ -566,7 +567,7 @@ class ReplicaPatientDataSource extends SqlitePatientDataSource {
       image.copyWith(
           id: await _image(image, MutationKind.create),
           materialId: await session.resolveRowId(
-              'patient_materials', image.materialId));
+              'patient_materials', image.requiredMaterialId));
   @override
   Future<bool> updateMaterialImage(MaterialImage image) async {
     await _image(image, MutationKind.update);
@@ -579,9 +580,13 @@ class ReplicaPatientDataSource extends SqlitePatientDataSource {
     final rows = await session.cache
         .query('material_images', where: 'id = ?', whereArgs: [actual]);
     if (rows.isEmpty) return false;
+    final materialId = rows.single['material_id'];
+    if (materialId is! int) {
+      throw SyncProtocolException('validation', '图片未关联患者材料，无法通过患者材料删除图片');
+    }
     await session.saveAggregate(
         type: CommandType.patientMaterialSave,
-        id: rows.single['material_id'] as int,
+        id: materialId,
         fields: const {},
         children: [
           AggregateChildInput(

@@ -28,7 +28,7 @@ class AiProviderConfig {
   /// 当前选用的服务商（由服务地址判断）。
   AiProvider get provider => aiProviderOf(baseUrl);
 
-  /// 其他服务商在本机保存过的配置（Key 加密后只存在这台设备，不进数据库）。
+  /// 其他服务商已保存的配置（优先来自账号库；本机缓存仅作过渡）。
   final Map<AiProvider, AiSavedProvider> others;
   final String baseUrl;
   final String modelId;
@@ -49,7 +49,7 @@ class AiSavedProvider {
   final String modelId;
   final String? hint;
 
-  /// 本机解不开时为 null（需要重新输入）。
+  /// 解不开时为 null（需要重新输入）。
   final String? apiKey;
 }
 
@@ -57,6 +57,22 @@ class AiSettingsRepository {
   AiSettingsRepository(this.cipher);
 
   final AiKeyCipher cipher;
+
+  /// 各服务商在账号库中的独立槽位（复用 device_id 列，不改表结构）。
+  /// 旧版单一账号槽 [aiAccountSettingsSlot] 仍可读，保存时迁到对应服务商槽。
+  static String slotFor(AiProvider provider) => switch (provider) {
+    AiProvider.deepseek => '00000000000000000000000000000001',
+    AiProvider.minimax => '00000000000000000000000000000002',
+    AiProvider.doubao => '00000000000000000000000000000003',
+    AiProvider.custom => '00000000000000000000000000000004',
+  };
+
+  static AiProvider? providerOfSlot(String deviceId) {
+    for (final provider in AiProvider.values) {
+      if (slotFor(provider) == deviceId) return provider;
+    }
+    return null;
+  }
 
   Future<AiKeyCipher> _accountCipher(PatientSyncSession session) async {
     final users = await session.cache.query(
@@ -81,66 +97,240 @@ class AiSettingsRepository {
       'ai_provider_settings',
       where: 'account_user_id = ? AND database_uuid = ?',
       whereArgs: [session.actorUserId, session.databaseUuid],
-      orderBy: 'encryption_version DESC, updated_at DESC, id DESC',
+      orderBy: 'updated_at DESC, id DESC',
     );
-    if (rows.isEmpty) return null;
-    final row = rows.firstWhere(
-      (row) => row['encryption_version'] == aiAccountEncryptionVersion,
-      orElse:
-          () => rows.firstWhere(
-            (row) => row['device_id'] == session.deviceId,
-            orElse: () => rows.first,
-          ),
+    final byProvider = <AiProvider, _DecodedRow>{};
+    var statusLabel = '账号配置已解锁，同一账号同步后可用';
+    var sawLocked = false;
+    var sawLegacyLocked = false;
+
+    for (final row in rows) {
+      final decoded = await _decodeRow(session, row);
+      if (decoded == null) {
+        final version = row['encryption_version'];
+        if (version == aiAccountEncryptionVersion) {
+          sawLocked = true;
+        } else {
+          sawLegacyLocked = true;
+        }
+        continue;
+      }
+      if (decoded.apiKey != null &&
+          row['encryption_version'] == aiEncryptionVersion) {
+        try {
+          statusLabel = await save(
+            session: session,
+            apiKey: decoded.apiKey!,
+            baseUrl: decoded.baseUrl,
+            modelId: decoded.modelId,
+          );
+          final slotRows = await session.cache.query(
+            'ai_provider_settings',
+            where: 'account_user_id = ? AND device_id = ?',
+            whereArgs: [session.actorUserId, slotFor(decoded.provider)],
+          );
+          final refreshed = await _decodeRow(
+            session,
+            slotRows.isEmpty ? row : slotRows.first,
+          );
+          if (refreshed != null) {
+            byProvider[refreshed.provider] = refreshed;
+          } else {
+            byProvider[decoded.provider] = decoded;
+          }
+          continue;
+        } on AiKeyException {
+          statusLabel = '旧配置本机可用，请重新登录后转换为账号配置';
+        }
+      }
+      final existing = byProvider[decoded.provider];
+      if (existing == null ||
+          decoded.updatedAt.compareTo(existing.updatedAt) > 0) {
+        byProvider[decoded.provider] = decoded;
+      }
+    }
+
+    final locals = await _loadOthers(session);
+    for (final entry in locals.entries) {
+      byProvider.putIfAbsent(
+        entry.key,
+        () => _DecodedRow(
+          provider: entry.key,
+          baseUrl:
+              entry.value.baseUrl.isEmpty
+                  ? aiPresetOf(entry.key).baseUrl
+                  : entry.value.baseUrl,
+          modelId:
+              entry.value.modelId.isEmpty
+                  ? aiPresetOf(entry.key).modelId
+                  : entry.value.modelId,
+          hint: entry.value.hint,
+          apiKey: entry.value.apiKey,
+          updatedAt: '1970-01-01 00:00:00',
+          rowId: null,
+          deviceId: slotFor(entry.key),
+        ),
+      );
+    }
+
+    await _promoteLocalsMissingInDb(session, byProvider, locals);
+
+    if (byProvider.isEmpty) {
+      if (sawLocked) {
+        return const AiProviderConfig(
+          baseUrl: aiDefaultBaseUrl,
+          modelId: aiDefaultModel,
+          hint: null,
+          statusLabel: '账号配置未解锁，请重新登录；若登录密码被重置，请重新配置 API Key',
+          apiKey: null,
+        );
+      }
+      if (sawLegacyLocked) {
+        return const AiProviderConfig(
+          baseUrl: aiDefaultBaseUrl,
+          modelId: aiDefaultModel,
+          hint: null,
+          statusLabel: '旧配置需在原设备打开 AI 助手后同步转换，或重新输入 API Key',
+          apiKey: null,
+        );
+      }
+      return null;
+    }
+
+    if (sawLocked && byProvider.values.every((row) => row.apiKey == null)) {
+      statusLabel = '账号配置未解锁，请重新登录；若登录密码被重置，请重新配置 API Key';
+    } else if (sawLegacyLocked &&
+        byProvider.values.every((row) => row.apiKey == null)) {
+      statusLabel = '旧配置需在原设备打开 AI 助手后同步转换，或重新输入 API Key';
+    }
+
+    final active = byProvider.values.reduce(
+      (a, b) => a.updatedAt.compareTo(b.updatedAt) >= 0 ? a : b,
     );
+    final others = <AiProvider, AiSavedProvider>{};
+    for (final entry in byProvider.entries) {
+      if (entry.key == active.provider) continue;
+      others[entry.key] = AiSavedProvider(
+        baseUrl: entry.value.baseUrl,
+        modelId: entry.value.modelId,
+        hint: entry.value.hint,
+        apiKey: entry.value.apiKey,
+      );
+    }
+    return AiProviderConfig(
+      baseUrl: active.baseUrl,
+      modelId: active.modelId,
+      hint: active.hint,
+      statusLabel: statusLabel,
+      apiKey: active.apiKey,
+      others: others,
+    );
+  }
+
+  Future<_DecodedRow?> _decodeRow(
+    PatientSyncSession session,
+    Map<String, Object?> row,
+  ) async {
     final ciphertext = row['key_ciphertext'];
     final nonce = row['key_nonce'];
     if (ciphertext is! String || nonce is! String) return null;
+    final baseUrl = row['base_url']?.toString() ?? aiDefaultBaseUrl;
+    final deviceId = row['device_id']?.toString() ?? '';
+    final provider = providerOfSlot(deviceId) ?? aiProviderOf(baseUrl);
     String? apiKey;
-    var label = '旧配置需在原设备打开 AI 助手后同步转换，或重新输入 API Key';
     try {
       final version = row['encryption_version'];
-      final reader = switch (version) {
+      final AiKeyCipher reader = switch (version) {
         aiAccountEncryptionVersion => await _accountCipher(session),
-        aiEncryptionVersion when row['device_id'] == session.deviceId => cipher,
+        aiEncryptionVersion when deviceId == session.deviceId => cipher,
         _ => throw AiKeyException('当前设备无法解密这份旧配置'),
       };
       apiKey = await reader.open(
         AiKeySeal(ciphertext: ciphertext, nonce: nonce, hint: null),
       );
-      label = '账号配置已解锁，同一账号同步后可用';
     } on AiKeyException {
-      if (row['encryption_version'] == aiAccountEncryptionVersion) {
-        label = '账号配置未解锁，请重新登录；若登录密码被重置，请重新配置 API Key';
-      }
       apiKey = null;
     }
-    final baseUrl = row['base_url']?.toString() ?? aiDefaultBaseUrl;
-    if (apiKey != null && row['encryption_version'] == aiEncryptionVersion) {
-      try {
-        label = await save(
-          session: session,
-          apiKey: apiKey,
-          baseUrl: baseUrl,
-          modelId: row['model_id']?.toString(),
-        );
-      } on AiKeyException {
-        label = '旧配置本机可用，请重新登录后转换为账号配置';
-      }
-    }
-    final others = await _loadOthers(session);
-    others.remove(aiProviderOf(baseUrl));
-    return AiProviderConfig(
+    return _DecodedRow(
+      provider: provider,
       baseUrl: baseUrl,
       modelId: row['model_id']?.toString() ?? aiDefaultModel,
       hint: row['key_hint']?.toString(),
-      statusLabel: label,
       apiKey: apiKey,
-      others: others,
+      updatedAt: row['updated_at']?.toString() ?? '',
+      rowId: row['id'] is int ? row['id'] as int : null,
+      deviceId: deviceId.isEmpty ? slotFor(provider) : deviceId,
     );
   }
 
-  /// 本机的各服务商 Key 缓存：{provider: {baseUrl, modelId, hint, ciphertext, nonce}}。
-  /// 只在这台设备，切换回来不用重输；数据库里仍只有当前选用的那一条。
+  /// 本机曾保存、库里还没有的服务商：晋升到账号库，便于多设备同步。
+  /// updated_at 用较早时间，避免抢占当前选用的服务商。
+  Future<void> _promoteLocalsMissingInDb(
+    PatientSyncSession session,
+    Map<AiProvider, _DecodedRow> byProvider,
+    Map<AiProvider, AiSavedProvider> locals,
+  ) async {
+    for (final entry in locals.entries) {
+      final key = entry.value.apiKey?.trim();
+      if (key == null || key.isEmpty) continue;
+      final existing = await _findRow(session, entry.key);
+      if (existing != null) continue;
+      try {
+        await save(
+          session: session,
+          apiKey: key,
+          baseUrl:
+              entry.value.baseUrl.isEmpty
+                  ? aiPresetOf(entry.key).baseUrl
+                  : entry.value.baseUrl,
+          modelId:
+              entry.value.modelId.isEmpty
+                  ? aiPresetOf(entry.key).modelId
+                  : entry.value.modelId,
+          touchActive: false,
+        );
+        final row = await _findRow(session, entry.key);
+        final decoded = row == null ? null : await _decodeRow(session, row);
+        if (decoded != null) {
+          byProvider[entry.key] = decoded;
+        }
+      } on AiKeyException {
+        // 账号未解锁时保留本机缓存，下次登录再晋升。
+      } catch (_) {
+        // 晋升失败不阻断读取；本机缓存仍可用。
+      }
+    }
+  }
+
+  Future<Map<String, Object?>?> _findRow(
+    PatientSyncSession session,
+    AiProvider provider,
+  ) async {
+    final slot = slotFor(provider);
+    final bySlot = await session.cache.query(
+      'ai_provider_settings',
+      where: 'account_user_id = ? AND device_id = ?',
+      whereArgs: [session.actorUserId, slot],
+      orderBy: 'updated_at DESC, id DESC',
+      limit: 1,
+    );
+    if (bySlot.isNotEmpty) return bySlot.single;
+    final legacy = await session.cache.query(
+      'ai_provider_settings',
+      where: 'account_user_id = ? AND device_id = ?',
+      whereArgs: [session.actorUserId, aiAccountSettingsSlot],
+      orderBy: 'updated_at DESC, id DESC',
+      limit: 1,
+    );
+    if (legacy.isEmpty) return null;
+    final row = legacy.single;
+    final name = row['provider_name']?.toString();
+    final url = row['base_url']?.toString() ?? '';
+    final matches = name == provider.name || aiProviderOf(url) == provider;
+    return matches ? row : null;
+  }
+
+  /// 本机的各服务商 Key 缓存（过渡；库中按服务商分槽后多设备可读）。
   Future<File> _othersFile(PatientSyncSession session) async {
     final app = await AppPaths.appDataPath;
     final file = File(
@@ -217,11 +407,21 @@ class AiSettingsRepository {
     await AtomicFileWriter.write(await _othersFile(session), jsonEncode(raw));
   }
 
+  Future<void> _forgetLocally(
+    PatientSyncSession session,
+    AiProvider provider,
+  ) async {
+    final raw = await _readOthers(session);
+    if (raw.remove(provider.name) == null) return;
+    await AtomicFileWriter.write(await _othersFile(session), jsonEncode(raw));
+  }
+
   Future<String> save({
     required PatientSyncSession session,
     required String apiKey,
     String? baseUrl,
     String? modelId,
+    bool touchActive = true,
   }) async {
     final seal = await (await _accountCipher(session)).seal(apiKey.trim());
     final now = DateTimeFormatter.toDbString(DateTime.now());
@@ -233,20 +433,36 @@ class AiSettingsRepository {
         (modelId == null || modelId.trim().isEmpty)
             ? aiDefaultModel
             : modelId.trim();
+    final provider = aiProviderOf(url);
+    final slot = slotFor(provider);
+    var updatedAt = touchActive ? now : '2020-01-01 00:00:00';
+    if (touchActive) {
+      final siblings = await session.cache.query(
+        'ai_provider_settings',
+        columns: ['updated_at', 'device_id', 'id'],
+        where: 'account_user_id = ? AND database_uuid = ?',
+        whereArgs: [session.actorUserId, session.databaseUuid],
+      );
+      for (final row in siblings) {
+        if (row['device_id'] == slot) continue;
+        final ts = row['updated_at']?.toString() ?? '';
+        if (ts.compareTo(updatedAt) >= 0) {
+          updatedAt = DateTimeFormatter.toDbString(
+            DateTimeFormatter.fromDbString(ts).add(const Duration(seconds: 1)),
+          );
+        }
+      }
+    }
     await _rememberLocally(
       session,
       baseUrl: url,
       modelId: model,
       seal: await cipher.seal(apiKey.trim()),
     );
-    final existing = await session.cache.query(
-      'ai_provider_settings',
-      where: 'account_user_id = ? AND device_id = ?',
-      whereArgs: [session.actorUserId, aiAccountSettingsSlot],
-    );
+    final existing = await _findRow(session, provider);
     final fields = <String, Object?>{
       'account_user_id': session.actorUserId,
-      'device_id': aiAccountSettingsSlot,
+      'device_id': slot,
       'database_uuid': session.databaseUuid,
       'provider_name': providerNameFor(url),
       'base_url': url,
@@ -255,24 +471,24 @@ class AiSettingsRepository {
       'key_nonce': seal.nonce,
       'encryption_version': aiAccountEncryptionVersion,
       'key_hint': seal.hint,
-      'updated_at': now,
+      'updated_at': updatedAt,
     };
-    if (existing.isEmpty) {
+    if (existing == null) {
       fields['created_at'] = now;
       await session.cache.insert('ai_provider_settings', fields);
     } else {
       await session.cache.update(
         'ai_provider_settings',
         fields,
-        where: 'account_user_id = ? AND device_id = ?',
-        whereArgs: [session.actorUserId, aiAccountSettingsSlot],
+        where: 'id = ?',
+        whereArgs: [existing['id']],
       );
     }
     final primary = await _primaryReady(session);
     if (primary == false) return '本地已保存，主库尚未建表';
-    final operationId = await _operationId(session);
+    final operationId = await _operationId(session, provider);
     final capture = SavedOperationCapture();
-    final localId = existing.isEmpty ? null : existing.single['id'] as int?;
+    final localId = existing == null ? null : existing['id'] as int?;
     final versions =
         localId == null
             ? const <Map<String, Object?>>[]
@@ -284,8 +500,7 @@ class AiSettingsRepository {
     // 建表前保存的配置只是本机草稿，自增 ID 不代表主库已有记录。
     final id = versions.isEmpty ? null : localId;
     if (id == null) {
-      fields['created_at'] =
-          existing.isEmpty ? now : existing.single['created_at'];
+      fields['created_at'] = existing == null ? now : existing['created_at'];
     }
     try {
       await session.saveAggregate(
@@ -307,9 +522,89 @@ class AiSettingsRepository {
       localApplied: capture.localApplied,
     );
     if (label == '主库已确认' || label == '写入失败') {
-      await _clearOperation(session);
+      await _clearOperation(session, provider);
     }
     return label == '写入失败' ? '本地已保存，主库保存失败' : label;
+  }
+
+  /// 只清除当前服务商的 Key，不影响其他服务商。
+  Future<String> clear({
+    required PatientSyncSession session,
+    required AiProvider provider,
+  }) async {
+    await _forgetLocally(session, provider);
+    final existing = await _findRow(session, provider);
+    if (existing == null) return '已清除';
+    final localId = existing['id'];
+    if (localId is! int) {
+      await session.cache.delete(
+        'ai_provider_settings',
+        where: 'id = ?',
+        whereArgs: [existing['id']],
+      );
+      return '已清除';
+    }
+    final versions = await session.cache.query(
+      'app_local_row_state',
+      where: 'table_name = ? AND record_id = ? AND is_deleted = 0',
+      whereArgs: ['ai_provider_settings', localId],
+    );
+    if (versions.isEmpty) {
+      await session.cache.delete(
+        'ai_provider_settings',
+        where: 'id = ?',
+        whereArgs: [localId],
+      );
+      return '已清除';
+    }
+    final primary = await _primaryReady(session);
+    if (primary == false) {
+      await session.cache.delete(
+        'ai_provider_settings',
+        where: 'id = ?',
+        whereArgs: [localId],
+      );
+      return '本地已清除，主库尚未建表';
+    }
+    final operationId = await _operationId(session, provider);
+    final capture = SavedOperationCapture();
+    try {
+      await session.saveAggregate(
+        type: CommandType.aiProviderSettingsSave,
+        id: localId,
+        fields: const {},
+        mutation: MutationKind.delete,
+        operationId: operationId,
+        capture: capture,
+      );
+    } on SyncProtocolException catch (error) {
+      if (error.code == 'uncertain') return '清除结果待核实';
+      return '主库清除失败（${error.code}），本地已去掉';
+    }
+    final outcome = await _receiptOutcome(session.cache, operationId);
+    final label = describeSyncResult(
+      status: capture.status,
+      offline: session.offline,
+      receiptOutcome: outcome,
+      localApplied: capture.localApplied,
+    );
+    if (label == '主库已确认' || label == '写入失败') {
+      await _clearOperation(session, provider);
+    }
+    // 确保本机行已不在；同步失败时也去掉本地以免继续展示。
+    final still = await session.cache.query(
+      'ai_provider_settings',
+      where: 'id = ?',
+      whereArgs: [localId],
+    );
+    if (still.isNotEmpty) {
+      await session.cache.delete(
+        'ai_provider_settings',
+        where: 'id = ?',
+        whereArgs: [localId],
+      );
+    }
+    return label == '写入失败' ? '本地已清除，主库清除失败' : '已清除';
   }
 
   Future<bool?> _primaryReady(PatientSyncSession session) async {
@@ -365,8 +660,11 @@ class AiSettingsRepository {
     return children;
   }
 
-  Future<String> _operationId(PatientSyncSession session) async {
-    final file = await _operationFile(session);
+  Future<String> _operationId(
+    PatientSyncSession session,
+    AiProvider provider,
+  ) async {
+    final file = await _operationFile(session, provider);
     if (await file.exists()) {
       final decoded = jsonDecode(await file.readAsString());
       if (decoded is Map && decoded['operationId'] is String) {
@@ -389,12 +687,18 @@ class AiSettingsRepository {
     return created;
   }
 
-  Future<void> _clearOperation(PatientSyncSession session) async {
-    final file = await _operationFile(session);
+  Future<void> _clearOperation(
+    PatientSyncSession session,
+    AiProvider provider,
+  ) async {
+    final file = await _operationFile(session, provider);
     if (await file.exists()) await file.delete();
   }
 
-  Future<File> _operationFile(PatientSyncSession session) async {
+  Future<File> _operationFile(
+    PatientSyncSession session,
+    AiProvider provider,
+  ) async {
     final app = await AppPaths.appDataPath;
     final file = File(
       path.join(
@@ -402,7 +706,7 @@ class AiSettingsRepository {
         'ai_assistant',
         'settings',
         '${session.actorUserId}',
-        '${session.deviceId}.json',
+        '${session.deviceId}.${provider.name}.json',
       ),
     );
     await file.parent.create(recursive: true);
@@ -424,4 +728,26 @@ class AiSettingsRepository {
     final outcome = decoded['outcome'];
     return outcome is String ? outcome : null;
   }
+}
+
+class _DecodedRow {
+  const _DecodedRow({
+    required this.provider,
+    required this.baseUrl,
+    required this.modelId,
+    required this.hint,
+    required this.apiKey,
+    required this.updatedAt,
+    required this.rowId,
+    required this.deviceId,
+  });
+
+  final AiProvider provider;
+  final String baseUrl;
+  final String modelId;
+  final String? hint;
+  final String? apiKey;
+  final String updatedAt;
+  final int? rowId;
+  final String deviceId;
 }

@@ -9,7 +9,7 @@ import '../models/purchase_item.dart';
 import '../providers/purchase_provider.dart';
 import '../widgets/mysql_connection_warning.dart';
 import '../widgets/dental_icons.dart';
-import '../widgets/hoverable_list_card.dart';
+import '../widgets/data_list/data_list.dart';
 import '../widgets/unified_search_field.dart';
 import '../widgets/success_toast.dart';
 import '../features/purchases/widgets/purchase_statistics_dialog.dart';
@@ -44,7 +44,7 @@ class _PurchaseRecordsScreenState extends State<PurchaseRecordsScreen> {
 
   // 分页状态
   int _currentPage = 1;
-  final int _recordsPerPage = 10;
+  int _recordsPerPage = 10;
   int _totalRecords = 0;
 
   // 统计信息
@@ -196,18 +196,26 @@ class _PurchaseRecordsScreenState extends State<PurchaseRecordsScreen> {
   }
 
   Future<void> _showPurchaseDetail(PurchaseRecord record) async {
-    // 获取该采购记录的所有采购项目
-    List<PurchaseItem> purchaseItems = [];
+    final recordId = record.id;
+    if (recordId == null) {
+      AppToastManager.showError(context, message: '采购记录 ID 为空');
+      return;
+    }
+
+    final purchaseProvider =
+        Provider.of<PurchaseProvider>(context, listen: false);
+
+    // 先 peek 内存；没有再走本地优先的 get（SQLite），避免打开前干等 MySQL。
+    List<PurchaseItem> purchaseItems =
+        purchaseProvider.peekPurchaseItemsByRecordId(recordId) ?? [];
     try {
-      final recordId = record.id;
-      if (recordId == null) {
-        AppToastManager.showError(context, message: '采购记录 ID 为空');
-        return;
+      if (purchaseItems.isEmpty) {
+        purchaseItems =
+            await purchaseProvider.getPurchaseItemsByRecordId(recordId);
+      } else {
+        // 已有本地缓存：后台软刷新，不挡弹窗。
+        unawaited(purchaseProvider.getPurchaseItemsByRecordId(recordId));
       }
-      final purchaseProvider =
-          Provider.of<PurchaseProvider>(context, listen: false);
-      purchaseItems =
-          await purchaseProvider.getPurchaseItemsByRecordId(recordId);
     } catch (e) {
       LogManager.e('PurchaseRecordsScreen', '加载采购项目失败', error: e);
     }
@@ -222,6 +230,7 @@ class _PurchaseRecordsScreenState extends State<PurchaseRecordsScreen> {
         await showPurchaseFormDialog(
           context: context,
           record: record,
+          initialItems: purchaseItems,
           onSaved: () {
             _loadData(showLoading: false);
             _showPurchaseDetail(record);
@@ -281,291 +290,60 @@ class _PurchaseRecordsScreenState extends State<PurchaseRecordsScreen> {
     }
   }
 
+  static const List<DataListColumn> purchaseListColumns = [
+    DataListColumn('采购日期', flex: 2),
+    DataListColumn('供应商', flex: 2),
+    DataListColumn('经手医生', flex: 2, minTableWidth: 760),
+    // 文本左 / 数字右：采购总数=totalQuantity，采购项目数=itemCount
+    DataListColumn('采购总数', width: 88, alignEnd: true),
+    DataListColumn('采购项目数', width: 96, alignEnd: true, minTableWidth: 900),
+    DataListColumn('金额', width: 108, alignEnd: true),
+    DataListColumn('备注', flex: 3, minTableWidth: 980),
+  ];
+
   Widget _buildPurchaseRecordCard(PurchaseRecord record) {
-    return HoverableListCard(
+    final tokens = context.tokens;
+    final supplier = record.supplier;
+    final notes = record.notes;
+    return DataListRow(
       onTap: () => _showPurchaseDetail(record),
-      child: Row(
-        children: [
-          // 采购图标
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: context.tokens.primaryAccent,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(
-              DentalIcons.shoppingCart,
-              color: context.colors.onPrimary,
-              size: 20,
-            ),
-          ),
-
-          const SizedBox(width: 12),
-
-          // 采购信息
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // 第一行：日期和供应商
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: context.tokens.info.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.calendar_today,
-                              size: 11, color: context.tokens.info),
-                          const SizedBox(width: 3),
-                          Text(
-                            '采购：${DateFormat('yyyy-MM-dd').format(record.purchaseDate)}',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w500,
-                              color: context.tokens.info,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (record.supplier != null) ...[
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color:
-                                context.tokens.warning.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.business,
-                                  size: 11, color: context.tokens.warning),
-                              const SizedBox(width: 3),
-                              Flexible(
-                                child: Text(
-                                  record.supplier ?? '',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w500,
-                                    color: context.tokens.warning,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                    if (record.doctor != null) ...[
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: context.tokens.primaryAccent
-                                .withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.person,
-                                  size: 11,
-                                  color: context.tokens.primaryAccent),
-                              const SizedBox(width: 3),
-                              Flexible(
-                                child: Text(
-                                  record.doctor ?? '',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w500,
-                                    color: context.tokens.primaryAccent,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-
-                const SizedBox(height: 6),
-
-                // 第二行：数量和金额
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: context.tokens.success.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.inventory,
-                              size: 11, color: context.tokens.success),
-                          const SizedBox(width: 3),
-                          Text(
-                            '数量: ${record.totalQuantity}',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w500,
-                              color: context.tokens.success,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: context.tokens.error.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.attach_money,
-                              size: 11, color: context.tokens.error),
-                          const SizedBox(width: 3),
-                          Text(
-                            '¥${record.totalAmount.toStringAsFixed(2)}',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: context.tokens.error,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (record.notes != null) ...[
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: context.tokens.inputBackground,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.note,
-                                  size: 11, color: context.tokens.textMuted),
-                              const SizedBox(width: 3),
-                              Flexible(
-                                child: Text(
-                                  record.notes ?? '',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w500,
-                                    color: context.tokens.textMuted,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(width: 8),
-
-          // 操作按钮
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _buildCompactActionButton(
-                icon: Icons.visibility,
-                color: context.tokens.info,
-                tooltip: '查看',
-                onPressed: () => _showPurchaseDetail(record),
-              ),
-              const SizedBox(width: 6),
-              _buildCompactActionButton(
-                icon: Icons.edit,
-                color: context.tokens.warning,
-                tooltip: '编辑',
-                onPressed: () => showPurchaseFormDialog(
-                  context: context,
-                  record: record,
-                  onSaved: () => _loadData(showLoading: false),
-                ),
-              ),
-              const SizedBox(width: 6),
-              _buildCompactActionButton(
-                icon: Icons.delete,
-                color: context.tokens.error,
-                tooltip: '删除',
-                onPressed: () => _deletePurchaseRecord(record),
-              ),
-            ],
-          ),
-        ],
+      cells: [
+        AvatarNameCell(
+          name: DateFormat('yyyy-MM-dd').format(record.purchaseDate),
+          color: tokens.primaryAccent,
+          square: true,
+          icon: DentalIcons.shoppingCart,
+        ),
+        (supplier != null && supplier.isNotEmpty)
+            ? SoftChip(label: supplier, color: tokens.info)
+            : const CellText('—', muted: true),
+        CellText(record.doctor ?? '—', muted: record.doctor == null),
+        CellText('${record.totalQuantity}', tabular: true),
+        CellText('${record.itemCount}', tabular: true),
+        CellText('¥${record.totalAmount.toStringAsFixed(2)}',
+            bold: true, tabular: true),
+        CellText((notes != null && notes.isNotEmpty) ? notes : '—',
+            muted: true),
+      ],
+      actions: DataListActions(
+        onView: () => _showPurchaseDetail(record),
+        onEdit: () => showPurchaseFormDialog(
+          context: context,
+          record: record,
+          onSaved: () => _loadData(showLoading: false),
+        ),
+        onDelete: () => _deletePurchaseRecord(record),
       ),
     );
   }
 
-  // 紧凑型操作按钮
-  Widget _buildCompactActionButton({
-    required IconData icon,
-    required Color color,
-    required String tooltip,
-    required VoidCallback onPressed,
-  }) {
-    return Container(
-      width: 40,
-      height: 40,
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: color.withValues(alpha: 0.3),
-          width: 1,
-        ),
-      ),
-      child: IconButton(
-        onPressed: onPressed,
-        icon: Icon(icon, size: 20, color: color),
-        tooltip: tooltip,
-        padding: EdgeInsets.zero,
-        constraints: const BoxConstraints(),
-        style: IconButton.styleFrom(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-          ),
-        ),
-      ),
-    );
+  void _changePageSize(int size) {
+    if (size == _recordsPerPage) return;
+    setState(() {
+      _recordsPerPage = size;
+      _currentPage = 1;
+    });
+    _loadData(showLoading: false);
   }
 
   @override
@@ -601,58 +379,29 @@ class _PurchaseRecordsScreenState extends State<PurchaseRecordsScreen> {
         foregroundColor: context.colors.onSurface,
         elevation: 0,
         actions: [
-          // 刷新按钮
-          Container(
-            margin: const EdgeInsets.only(right: 8),
-            decoration: BoxDecoration(
-              gradient: context.tokens.primaryHeaderGradient,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: IconButton(
-              icon: Icon(Icons.refresh_rounded, color: colors.onPrimary),
-              onPressed: () async {
-                await syncBeforeRefresh(context);
-                if (!context.mounted) return;
-                await _loadData(showLoading: false);
-                if (!context.mounted) return;
-                // 使用公用成功提示组件
-                AppToastManager.showSuccess(context, message: '数据已刷新');
-              },
-              tooltip: '刷新数据',
-            ),
-          ),
-          // 添加按钮
-          Container(
-            margin: const EdgeInsets.only(right: 8),
-            decoration: BoxDecoration(
-              gradient: context.tokens.primaryHeaderGradient,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: IconButton(
-              icon: Icon(Icons.add_rounded, color: colors.onPrimary),
-              onPressed: () => showPurchaseFormDialog(
-                context: context,
-                onSaved: () => _loadData(showLoading: false),
+          ListHeaderActions(
+            actions: [
+              ListHeaderAction(
+                icon: Icons.bar_chart_rounded,
+                tooltip: '采购图表统计',
+                onPressed: _showPurchaseChart,
               ),
-              tooltip: '添加采购记录',
-            ),
-          ),
-          Container(
-            margin: const EdgeInsets.only(right: 16),
-            decoration: BoxDecoration(
-              color: context.tokens.success.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: context.tokens.success.withValues(alpha: 0.3),
+              ListHeaderAction(
+                icon: Icons.refresh_rounded,
+                tooltip: '刷新数据',
+                onPressed: () async {
+                  await syncBeforeRefresh(context);
+                  if (!context.mounted) return;
+                  await _loadData(showLoading: false);
+                  if (!context.mounted) return;
+                  AppToastManager.showSuccess(context, message: '数据已刷新');
+                },
               ),
-            ),
-            child: IconButton(
-              icon: Icon(
-                Icons.bar_chart_rounded,
-                color: context.tokens.success,
-              ),
-              onPressed: _showPurchaseChart,
-              tooltip: '采购图表统计',
+            ],
+            primaryLabel: '新增采购',
+            onPrimary: () => showPurchaseFormDialog(
+              context: context,
+              onSaved: () => _loadData(showLoading: false),
             ),
           ),
         ],
@@ -831,31 +580,24 @@ class _PurchaseRecordsScreenState extends State<PurchaseRecordsScreen> {
                               ),
                             ),
                           )
-                        : Column(
-                            children: [
-                              Expanded(
-                                child: ListView.builder(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 16),
-                                  itemCount: _purchaseRecords.length,
-                                  itemBuilder: (context, index) {
-                                    return _buildPurchaseRecordCard(
-                                        _purchaseRecords[index]);
-                                  },
-                                ),
-                              ),
-                              PaginationControl(
-                                currentPage: _currentPage,
-                                pageSize: _recordsPerPage,
-                                totalRecords: _totalRecords,
-                                onPageChanged: (page) {
-                                  setState(() {
-                                    _currentPage = page;
-                                  });
-                                  _loadData(showLoading: false);
-                                },
-                              ),
-                            ],
+                        : DataListCard(
+                            columns: purchaseListColumns,
+                            itemCount: _purchaseRecords.length,
+                            itemBuilder: (context, index) =>
+                                _buildPurchaseRecordCard(
+                                    _purchaseRecords[index]),
+                            footer: PaginationControl(
+                              currentPage: _currentPage,
+                              pageSize: _recordsPerPage,
+                              totalRecords: _totalRecords,
+                              onPageChanged: (page) {
+                                setState(() {
+                                  _currentPage = page;
+                                });
+                                _loadData(showLoading: false);
+                              },
+                              onPageSizeChanged: _changePageSize,
+                            ),
                           ),
           ),
         ],

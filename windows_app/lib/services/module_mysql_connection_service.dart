@@ -4,7 +4,6 @@ import 'package:mysql1/mysql1.dart';
 
 import '../providers/database_provider.dart';
 import '../utils/log_manager.dart';
-import '../utils/mysql_sync_connection_helper.dart';
 import '../config/app_defaults.dart';
 import '../models/data_source.dart';
 
@@ -82,14 +81,6 @@ class ModuleMysqlConnectionService {
       LogManager.e(logTag, 'MySQL连接验证失败', error: e);
       return false;
     }
-  }
-
-  MySqlConnection? getSyncConnection() {
-    return MySqlSyncConnectionHelper.getSyncConnection(
-      databaseProvider: _getDatabaseProvider(),
-      cachedConnection: _getCachedConnection(),
-      onConnectionUpdate: _setCachedConnection,
-    );
   }
 
   Future<bool> testCurrentConnection() async {

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/services.dart';
 import '../providers/database_provider.dart';
+import '../services/data_sync/sync_runtime.dart';
 import './app_logger.dart';
 
 /// 连接管理器
@@ -43,7 +44,7 @@ class ConnectionManager {
 
     // 如果数据库初始化完成且还没有启动网络监控
     if (_databaseProvider!.isInitialized && _connectivitySubscription == null) {
-      AppLogger.info('🔧 数据库初始化完成，现在启动网络监控');
+      AppLogger.info('🔧 数据源已就绪，现在检查是否需要旧连接管理器的网络监控');
       _databaseProvider!.removeListener(_onDatabaseProviderChanged);
       _startNetworkMonitoringIfNeeded();
     }
@@ -54,7 +55,7 @@ class ConnectionManager {
     if (_databaseProvider == null) return;
 
     final dbType = _databaseProvider!.dbType;
-    AppLogger.info('🔧 根据数据库类型启动网络监控: $dbType');
+    AppLogger.info('🔧 检查连接管理方式，当前数据源: ${_databaseProvider!.dataSourceLabel}');
 
     // 只有在使用 MySQL 时才启动网络监控
     if (dbType == 'mysql') {
@@ -84,7 +85,11 @@ class ConnectionManager {
         // 不抛出异常，让应用继续运行
       }
     } else if (dbType == 'sqlite') {
-      AppLogger.info('📱 SQLite模式：本地数据库无需网络监控');
+      AppLogger.info(
+        SyncRuntime.instance.session != null
+            ? '🔄 本地副本的主库连接、重连与同步由 SyncRuntime 管理，旧连接管理器不启动网络监控'
+            : '📱 独立 SQLite 数据源：旧连接管理器不启动网络监控',
+      );
     } else {
       AppLogger.info('❓ 未知数据库类型: $dbType');
     }
@@ -176,7 +181,9 @@ class ConnectionManager {
   void _scheduleConnectionCheck(String reason) {
     // 只对 MySQL 连接进行检查，SQLite 不需要网络
     if (_databaseProvider?.dbType != 'mysql') {
-      AppLogger.info('📱 SQLite模式，跳过网络连接检查');
+      AppLogger.info(
+        '🔧 跳过旧连接管理器的网络连接检查；当前数据源: ${_databaseProvider?.dataSourceLabel ?? '未绑定'}',
+      );
       return;
     }
 

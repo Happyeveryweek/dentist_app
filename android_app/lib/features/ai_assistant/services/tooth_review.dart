@@ -4,8 +4,7 @@ import '../ai_rules.dart';
 
 const toothCheckLone = '只有一个象限有数字，请对照原图确认';
 
-String _compact(String? text) =>
-    (text ?? '').replaceAll(RegExp(r'[\s,，。.、:：;；/|·\-]'), '');
+String _compact(String? text) => compactToothQuadrant(text);
 
 List<String> _quadrants(ToothCross tooth) => [
   _compact(tooth.topLeft),

@@ -6,6 +6,7 @@ import '../../../models/purchase_item.dart';
 import '../../../providers/purchase_provider.dart';
 import '../../../utils/datetime_formatter.dart';
 import '../../../widgets/modern_date_range_picker.dart';
+import '../../../widgets/stats_mobile_chrome.dart';
 import '../services/purchase_date_range_service.dart';
 import '../services/purchase_data_filter.dart';
 import 'purchase_date_range_selector.dart';
@@ -122,7 +123,6 @@ class _PurchaseStatisticsDialogState extends State<PurchaseStatisticsDialog>
     );
   }
 
-  /// 应用预设时间范围
   void _applyPreset(String preset) {
     final newRange = PurchaseDateRangeService.applyPreset(
       preset,
@@ -139,7 +139,6 @@ class _PurchaseStatisticsDialogState extends State<PurchaseStatisticsDialog>
     });
   }
 
-  /// 显示自定义日期选择器
   Future<void> _showCustomDatePicker() async {
     await showDialog(
       context: context,
@@ -161,7 +160,6 @@ class _PurchaseStatisticsDialogState extends State<PurchaseStatisticsDialog>
     );
   }
 
-  /// 获取过滤后的记录
   List<PurchaseRecord> _getFilteredRecords() {
     return PurchaseDataFilter.getFilteredRecords(
       widget.purchaseRecords,
@@ -170,7 +168,6 @@ class _PurchaseStatisticsDialogState extends State<PurchaseStatisticsDialog>
     );
   }
 
-  /// 获取过滤后的采购项目
   List<PurchaseItem> _getFilteredItems() {
     return PurchaseDataFilter.getFilteredItems(
       _getFilteredRecords(),
@@ -182,97 +179,64 @@ class _PurchaseStatisticsDialogState extends State<PurchaseStatisticsDialog>
   Widget build(BuildContext context) {
     return Dialog(
       backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.all(16),
+      insetPadding: const EdgeInsets.all(12),
       child: Container(
         width: MediaQuery.of(context).size.width,
-        height: MediaQuery.of(context).size.height * 0.9,
+        height: MediaQuery.of(context).size.height * 0.92,
         decoration: BoxDecoration(
-          color: Colors.grey[50],
-          borderRadius: BorderRadius.circular(16),
+          color: StatsMobileTheme.bg,
+          borderRadius: BorderRadius.circular(20),
         ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(20),
           child: Scaffold(
-            backgroundColor: Colors.transparent,
-            appBar: AppBar(
-              title: const Text('采购统计图表'),
-              backgroundColor: Colors.green[600],
-              foregroundColor: Colors.white,
-              elevation: 0,
+            backgroundColor: StatsMobileTheme.bg,
+            appBar: StatsGradientAppBar(
+              title: '采购统计图表',
+              gradient: StatsMobileTheme.purchaseGradient,
+              accent: StatsMobileTheme.purchaseAccent,
+              tabController: _tabController,
+              showBack: false,
               actions: [
-                IconButton(
-                  icon: const Icon(Icons.close),
+                StatsGlassIconButton(
+                  icon: Icons.refresh_rounded,
+                  tooltip: '刷新',
+                  onTap: () => setState(() {}),
+                ),
+                StatsGlassIconButton(
+                  icon: Icons.close_rounded,
                   tooltip: '关闭',
-                  onPressed: () => Navigator.of(context).pop(),
+                  onTap: () => Navigator.of(context).pop(),
                 ),
+                const SizedBox(width: 4),
               ],
-              shape: const RoundedRectangleBorder(
-                borderRadius: BorderRadius.only(
-                  topLeft: Radius.circular(16),
-                  topRight: Radius.circular(16),
-                ),
-              ),
-              bottom: PreferredSize(
-                preferredSize: const Size.fromHeight(48),
-                child: Container(
-                  color: Colors.green[600],
-                  child: TabBar(
-                    controller: _tabController,
-                    indicatorColor: Colors.white,
-                    indicatorWeight: 3,
-                    labelColor: Colors.white,
-                    unselectedLabelColor: Colors.white70,
-                    tabs: const [
-                      Tab(text: '概览'),
-                      Tab(text: '趋势'),
-                      Tab(text: '排行'),
-                    ],
-                  ),
-                ),
-              ),
             ),
             body: Column(
               children: [
                 if (widget.isLoading)
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
-                    color: Colors.green.shade50,
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.insights_outlined,
-                          size: 16,
-                          color: Colors.green.shade800,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            '统计图表正在加载采购明细：${widget.loadedRecordCount} / ${widget.totalRecordCount}',
-                            style: TextStyle(
-                              color: Colors.green.shade800,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
-                      ],
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+                    child: StatsProgressiveLoadCard(
+                      accent: StatsMobileTheme.purchaseAccent,
+                      loaded: widget.loadedRecordCount,
+                      total: widget.totalRecordCount,
                     ),
                   ),
-                // 时间范围选择器
                 if (widget.failedRecordIds.isNotEmpty)
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
-                    color: Colors.orange.shade50,
-                    child: Text(
-                      '${widget.failedRecordIds.length} 条采购记录的明细加载失败，材料种类与排行可能不完整。',
-                      style: TextStyle(color: Colors.orange.shade900),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+                    child: StatsSectionCard(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      child: Text(
+                        '${widget.failedRecordIds.length} 条采购记录的明细加载失败，材料种类与排行可能不完整。',
+                        style: TextStyle(
+                          color: Colors.orange.shade900,
+                          fontSize: 12,
+                        ),
+                      ),
                     ),
                   ),
                 PurchaseDateRangeSelector(
@@ -282,8 +246,6 @@ class _PurchaseStatisticsDialogState extends State<PurchaseStatisticsDialog>
                   onPresetApplied: _applyPreset,
                   onCustomDatePicker: _showCustomDatePicker,
                 ),
-
-                // 内容区域
                 Expanded(
                   child: TabBarView(
                     controller: _tabController,
@@ -291,6 +253,7 @@ class _PurchaseStatisticsDialogState extends State<PurchaseStatisticsDialog>
                       PurchaseOverviewTab(
                         filteredRecords: _getFilteredRecords(),
                         filteredItems: _getFilteredItems(),
+                        onOpenRanking: () => _tabController?.animateTo(2),
                       ),
                       PurchaseTrendTab(
                         filteredRecords: _getFilteredRecords(),

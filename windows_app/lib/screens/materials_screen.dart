@@ -6,12 +6,11 @@ import '../providers/material_provider.dart';
 import '../widgets/dental_icons.dart';
 import '../widgets/unified_search_field.dart';
 import '../widgets/success_toast.dart';
-import '../widgets/hoverable_list_card.dart';
+import '../widgets/data_list/data_list.dart';
 import '../widgets/mysql_connection_warning.dart';
 import '../features/materials/widgets/material_stat_card.dart';
 import '../features/materials/widgets/material_type_filter_dropdown.dart';
 import '../widgets/pagination_control.dart';
-import '../features/materials/widgets/compact_material_action_button.dart';
 import '../features/materials/widgets/dental_material_initialize_dialog.dart';
 import '../features/materials/widgets/material_detail_dialog.dart';
 import '../features/materials/widgets/material_form_dialog.dart';
@@ -41,7 +40,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
 
   // 分页相关变量
   int _currentPage = 1;
-  final int _materialsPerPage = 10;
+  int _materialsPerPage = 10;
   int _totalMaterials = 0;
   int _totalPages = 0;
 
@@ -392,59 +391,27 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
         foregroundColor: context.colors.onSurface,
         elevation: 0,
         actions: [
-          // 刷新按钮
-          Container(
-            margin: const EdgeInsets.only(right: 8),
-            decoration: BoxDecoration(
-              gradient: tokens.primaryHeaderGradient,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: IconButton(
-              icon: Icon(Icons.refresh_rounded, color: tokens.cardBackground),
-              onPressed: () async {
-                await syncBeforeRefresh(context);
-                if (!context.mounted) return;
-                await _loadData(showLoading: false, forceRefresh: true);
-                if (!context.mounted) return;
-                // 使用公用成功提示组件
-                AppToastManager.showSuccess(context, message: '数据已刷新');
-              },
-              tooltip: '刷新数据',
-            ),
-          ),
-          // 初始化按钮
-          Container(
-            margin: const EdgeInsets.only(right: 8),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  tokens.warning.withValues(alpha: 0.85),
-                  tokens.warning,
-                ],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
+          ListHeaderActions(
+            actions: [
+              ListHeaderAction(
+                icon: Icons.refresh_rounded,
+                tooltip: '刷新数据',
+                onPressed: () async {
+                  await syncBeforeRefresh(context);
+                  if (!context.mounted) return;
+                  await _loadData(showLoading: false, forceRefresh: true);
+                  if (!context.mounted) return;
+                  AppToastManager.showSuccess(context, message: '数据已刷新');
+                },
               ),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: IconButton(
-              icon: Icon(Icons.settings_backup_restore_rounded,
-                  color: tokens.cardBackground),
-              onPressed: () => _showInitializeDialog(),
-              tooltip: '初始化默认材料',
-            ),
-          ),
-          // 添加按钮
-          Container(
-            margin: const EdgeInsets.only(right: 8),
-            decoration: BoxDecoration(
-              gradient: tokens.primaryHeaderGradient,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: IconButton(
-              icon: Icon(Icons.add_rounded, color: tokens.cardBackground),
-              onPressed: () => _showMaterialDialog(),
-              tooltip: '添加材料',
-            ),
+              ListHeaderAction(
+                icon: Icons.settings_backup_restore_rounded,
+                tooltip: '初始化默认材料',
+                onPressed: () => _showInitializeDialog(),
+              ),
+            ],
+            primaryLabel: '新增材料',
+            onPrimary: () => _showMaterialDialog(),
           ),
         ],
       ),
@@ -667,24 +634,12 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
                               ],
                             ),
                           )
-                        : Column(
-                            children: [
-                              // 材料列表
-                              Expanded(
-                                child: ListView.builder(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 16),
-                                  itemCount: _displayedMaterials.length,
-                                  itemBuilder: (context, index) {
-                                    return _buildMaterialCard(
-                                        _displayedMaterials[index]);
-                                  },
-                                ),
-                              ),
-
-                              // 分页控件
-                              if (_totalPages > 1) _buildPagination(),
-                            ],
+                        : DataListCard(
+                            columns: materialListColumns,
+                            itemCount: _displayedMaterials.length,
+                            itemBuilder: (context, index) =>
+                                _buildMaterialCard(_displayedMaterials[index]),
+                            footer: _buildPagination(),
                           ),
           ),
         ],
@@ -692,187 +647,48 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
     );
   }
 
+  static const List<DataListColumn> materialListColumns = [
+    DataListColumn('材料名称', flex: 3),
+    DataListColumn('类型', flex: 2),
+    DataListColumn('单位', width: 56, minTableWidth: 760),
+    DataListColumn('单价', width: 88, alignEnd: true),
+    DataListColumn('供应商', flex: 2, minTableWidth: 900),
+  ];
+
   Widget _buildMaterialCard(material_models.MaterialInfo material) {
-    return HoverableListCard(
+    final tokens = context.tokens;
+    final code = material.materialCode;
+    return DataListRow(
       onTap: () => _showMaterialDetail(material),
-      child: Row(
-        children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: context.tokens.primaryAccent,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(
-              DentalIcons.pills,
-              color: context.tokens.cardBackground,
-              size: 20,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  material.materialName,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: context.tokens.success.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.attach_money,
-                              size: 11, color: context.tokens.success),
-                          const SizedBox(width: 3),
-                          Text(
-                            '¥${material.defaultPrice.toStringAsFixed(0)}',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w500,
-                              color: context.tokens.success,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: context.tokens.info.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.inventory,
-                              size: 11, color: context.tokens.info),
-                          const SizedBox(width: 3),
-                          Text(
-                            material.unit,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w500,
-                              color: context.tokens.info,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: context.tokens.primaryAccent
-                              .withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.category_rounded,
-                                size: 11, color: context.tokens.primaryAccent),
-                            const SizedBox(width: 3),
-                            Flexible(
-                              child: Text(
-                                material.materialType,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w500,
-                                  color: context.tokens.primaryAccent,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    if (material.supplier != null) ...[
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color:
-                                context.tokens.warning.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.business,
-                                  size: 11, color: context.tokens.warning),
-                              const SizedBox(width: 3),
-                              Flexible(
-                                child: Text(
-                                  material.supplier ?? '',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w500,
-                                    color: context.tokens.warning,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CompactMaterialActionButton(
-                icon: Icons.visibility,
-                color: context.tokens.info,
-                tooltip: '查看',
-                onPressed: () => _showMaterialDetail(material),
-              ),
-              const SizedBox(width: 6),
-              CompactMaterialActionButton(
-                icon: Icons.edit,
-                color: context.tokens.warning,
-                tooltip: '编辑',
-                onPressed: () => _showMaterialDialog(material),
-              ),
-              const SizedBox(width: 6),
-              CompactMaterialActionButton(
-                icon: Icons.delete,
-                color: context.tokens.error,
-                tooltip: '删除',
-                onPressed: () => _deleteMaterial(material),
-              ),
-            ],
-          ),
-        ],
+      cells: [
+        AvatarNameCell(
+          name: material.materialName,
+          color: tokens.primaryAccent,
+          square: true,
+          icon: DentalIcons.pills,
+          subtitle: (code != null && code.isNotEmpty) ? code : null,
+        ),
+        SoftChip(label: material.materialType, color: tokens.primaryAccent),
+        CellText(material.unit ?? '未设置', muted: material.unit == null),
+        CellText('¥${material.defaultPrice.toStringAsFixed(2)}', tabular: true),
+        CellText(material.supplier ?? '—', muted: true),
+      ],
+      actions: DataListActions(
+        onView: () => _showMaterialDetail(material),
+        onEdit: () => _showMaterialDialog(material),
+        onDelete: () => _deleteMaterial(material),
       ),
     );
+  }
+
+  void _changePageSize(int size) {
+    if (size == _materialsPerPage) return;
+    setState(() {
+      _materialsPerPage = size;
+      _filterPaginationService =
+          MaterialFilterPaginationService(materialsPerPage: size);
+    });
+    _filterMaterials(resetPage: true);
   }
 
   Widget _buildPagination() {
@@ -881,6 +697,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
       pageSize: _materialsPerPage,
       totalRecords: _totalMaterials,
       onPageChanged: _goToPage,
+      onPageSizeChanged: _changePageSize,
     );
   }
 

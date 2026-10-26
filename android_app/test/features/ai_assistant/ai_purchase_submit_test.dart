@@ -2,6 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dentist_app/features/ai_assistant/ai_rules.dart';
+import 'package:dentist_app/features/ai_assistant/ai_assistant_controller.dart';
+import 'package:dentist_app/features/ai_assistant/services/ai_key_cipher.dart';
+import 'package:dentist_app/features/ai_assistant/widgets/submit_receipt.dart';
 import 'package:dentist_app/features/ai_assistant/services/ai_query_executor.dart';
 import 'package:dentist_app/features/ai_assistant/services/ai_session_store.dart';
 import 'package:dentist_app/features/ai_assistant/services/ai_submitter.dart';
@@ -18,6 +21,21 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 const _actor = ClinicActor(userId: 1, role: 'admin', doctor: '王医生');
+
+class _MemoryStore extends AiSessionStore {
+  String snapshot = '';
+  @override
+  Future<void> save(AiSessionDocument document) async {
+    snapshot = jsonEncode(document.toJson());
+  }
+
+  @override
+  Future<AiSessionDocument?> load(
+    int accountUserId,
+    String databaseUuid,
+    String sessionId,
+  ) async => parseAiSession(snapshot);
+}
 
 Future<(PatientSyncSession, Directory)> _open() async {
   final root = await Directory.systemTemp.createTemp('ai-purchase-');
@@ -128,6 +146,84 @@ void main() {
     databaseFactory = databaseFactoryFfi;
   });
   tearDown(() async => SyncRuntime.instance.releaseSession());
+
+  test('控制器跨会话采购查重：先拦截，确认后只新增一次，恢复后回执反映已同步', () async {
+    final (session, root) = await _open();
+    final store = _MemoryStore();
+    final controller = AiAssistantController(
+      store: store,
+      cipher: AiKeyCipher(MemoryDeviceKeyStore()),
+    );
+    try {
+      final rows = [
+        const PaperRow(
+          imageId: 'new-paper',
+          rowIndex: 1,
+          materialName: '阿替卡因',
+          quantityText: '2',
+          unit: '盒',
+          unitPriceText: '10',
+        ),
+      ];
+      Future<EntryDraft> build() async => buildPurchaseDraft(
+        rows: rows,
+        imageIds: ['new-paper'],
+        sheets: [
+          const PurchaseSheet(
+            imageId: 'new-paper',
+            purchaseDate: '2026-10-20',
+            supplier: '测试供应商',
+          ),
+        ],
+        materials: await _catalog(session),
+      );
+      final (first, _) = await _run(session, _doc(await build()));
+      expect(first.join(), contains('本地已保存／待同步'));
+      final doc = AiSessionDocument(
+        sessionId: '1' * 32,
+        accountUserId: 1,
+        databaseUuid: session.databaseUuid,
+        mode: AiSessionMode.purchase,
+        scopes: {},
+        anchorDate: DateTime(2026, 10, 20),
+        draft: await build(),
+      );
+      controller
+        ..document = doc
+        ..boundSession = session
+        ..actor = _actor;
+      await controller.confirm(refresh: () async {});
+      expect(await _count(session, 'purchase_records'), 1);
+      expect(controller.banner, contains('疑似重复'));
+      await controller.chooseDuplicate('采购单 1', keep: true);
+      expect(
+        parseAiSession(
+          store.snapshot,
+        )!.draft!.byLabel('采购单 1')!.fields['duplicateApproval'],
+        isNotNull,
+      );
+      await controller.confirm(refresh: () async {});
+      expect(await _count(session, 'purchase_records'), 2);
+      expect(ReceiptSummary(doc.draft, doc.results).purchases, 1);
+      expect(doc.entryCompleted, isTrue);
+      await controller.confirm(refresh: () async {});
+      expect(await _count(session, 'purchase_records'), 2);
+      final synced = await session.synchronize();
+      expect(synced.ok, isTrue, reason: synced.message);
+      await controller.resume(doc.sessionId);
+      expect(
+        ReceiptSummary(
+          controller.document!.draft,
+          controller.document!.results,
+        ).local,
+        0,
+      );
+    } finally {
+      controller.dispose();
+      await SyncRuntime.instance.releaseSession();
+      await root.delete(recursive: true);
+    }
+  });
 
   test('采购单录入：关联已有、新增材料（名称+单位+分类，数量 1），单头备注医生，回查通过；中断后重试不重复', () async {
     final (session, root) = await _open();

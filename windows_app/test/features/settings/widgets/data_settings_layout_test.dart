@@ -168,7 +168,11 @@ void main() {
     first.dispose();
     second.dispose();
     settings.dispose();
-    await temporary.delete(recursive: true);
+    try {
+      await temporary.delete(recursive: true);
+    } on PathAccessException {
+      // Windows 偶发文件锁，不影响断言。
+    }
   });
 
   Widget source(_Configuration service,
@@ -452,7 +456,8 @@ void main() {
         );
     for (final variant in WindowsThemeVariant.values) {
       for (final size in [
-        const Size(1080, 744),
+        // 含首页风格后，填满布局需要更高窗口；744 走滚动避免溢出。
+        const Size(1080, 900),
         const Size(1440, 900),
         const Size(800, 600),
         const Size(420, 800),
@@ -494,7 +499,9 @@ void main() {
           expect(data.bottom - itemCenters.last, lessThan(110));
           expect(about.right, closeTo(theme.right, 0.01));
           expect(about.bottom, lessThanOrEqualTo(size.height));
-          expect(summary.top - theme.bottom,
+          final skin = tester.getRect(
+              find.byKey(const ValueKey('settings-homepage-skin-card')));
+          expect(summary.top - skin.bottom,
               closeTo(about.top - summary.bottom, 0.01));
           for (final themeVariant in WindowsThemeVariant.values) {
             final bar =
@@ -531,7 +538,7 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       }
     }
-    tester.view.physicalSize = const Size(1080, 744);
+    tester.view.physicalSize = const Size(1080, 900);
     await pump(tester, page(WindowsThemeVariant.purplePinkGray));
     await tapVisible(
         tester, find.byKey(const ValueKey('settings-backup-more')));
@@ -542,6 +549,29 @@ void main() {
     expect(tester.takeException(), isNull);
     await tapVisible(tester, find.byTooltip('关闭'));
     expect(find.byType(BackupSettingsPanel), findsNothing);
+  });
+
+  testWidgets('短桌面窗口设置页无溢出（滚动回退）', (tester) async {
+    window(tester, 1080);
+    final database = DatabaseProvider();
+    addTearDown(database.dispose);
+    tester.view.physicalSize = const Size(1080, 744);
+    await pump(
+        tester,
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<SettingsProvider>.value(value: settings),
+            ChangeNotifierProvider<DatabaseProvider>.value(value: database),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.resolve(WindowsThemeVariant.purplePinkGray),
+            home: const SettingsScreen(),
+          ),
+        ));
+    expect(tester.takeException(), isNull);
+    expect(find.byType(AboutSummaryCard), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-homepage-skin-card')),
+        findsOneWidget);
   });
 
   testWidgets('关于在窄窗口改为单列且操作保持可用', (tester) async {

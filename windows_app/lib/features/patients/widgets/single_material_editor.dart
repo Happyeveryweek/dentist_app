@@ -797,7 +797,9 @@ class _SingleMaterialEditorState extends State<SingleMaterialEditor>
                   ),
                 ),
                 child: Text(
-                  _getImageDisplayName(image, index),
+                  image.materialId == null
+                      ? image.associationLabel
+                      : _getImageDisplayName(image, index),
                   style: TextStyle(
                     color: context.colors.onPrimary,
                     fontSize: 8,
@@ -974,7 +976,9 @@ class _SingleMaterialEditorState extends State<SingleMaterialEditor>
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        _getImageDisplayName(fullImage, index),
+                        fullImage.materialId == null
+                            ? '${_getImageDisplayName(fullImage, index)} · ${fullImage.associationLabel}'
+                            : _getImageDisplayName(fullImage, index),
                         style: TextStyle(
                           color: context.colors.onPrimary,
                           fontSize: 16,

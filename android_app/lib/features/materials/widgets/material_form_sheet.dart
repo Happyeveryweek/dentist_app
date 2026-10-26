@@ -62,7 +62,7 @@ class _MaterialFormPageState extends State<MaterialFormPage>
       text: fixMaybeDecoded(material?.description),
     );
     _selectedType = material?.materialType ?? '其他';
-    _selectedUnit = material?.unit ?? '个';
+    _selectedUnit = material == null ? '个' : material.unit ?? '';
     _typeItems = [
       for (final type in materialTypeOptions)
         if (type != '全部') type,
@@ -71,7 +71,7 @@ class _MaterialFormPageState extends State<MaterialFormPage>
       _typeItems.add(_selectedType);
     }
     _unitItems = List<String>.from(materialUnitOptions);
-    if (!_unitItems.contains(_selectedUnit)) {
+    if (_selectedUnit.isNotEmpty && !_unitItems.contains(_selectedUnit)) {
       _unitItems.add(_selectedUnit);
     }
     if (material == null) {
@@ -250,7 +250,7 @@ class _MaterialFormPageState extends State<MaterialFormPage>
                 MaterialChoiceTile(
                   icon: Icons.straighten_rounded,
                   label: '单位',
-                  value: _selectedUnit,
+                  value: _selectedUnit.isEmpty ? '未设置' : _selectedUnit,
                   onTap: () {
                     _pickValue(
                       title: '单位',

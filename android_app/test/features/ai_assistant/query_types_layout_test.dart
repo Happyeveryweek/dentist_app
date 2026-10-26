@@ -4,7 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  for (final kind in ['purchase', 'appointment', 'charge', 'material']) {
+  for (final kind in [
+    'purchase',
+    'appointment',
+    'charge',
+    'material',
+    'debt',
+    'summary',
+  ]) {
     for (final scale in [1.0, 2.0]) {
       for (final width in [320.0, 400.0]) {
         testWidgets('$kind 卡片及详情 $width 宽、$scale 倍字号：长文本和金额完整可读', (
@@ -13,14 +20,15 @@ void main() {
           tester.view.physicalSize = Size(width, 1000);
           tester.view.devicePixelRatio = 1;
           addTearDown(tester.view.reset);
-          final patientRelated = kind == 'appointment' || kind == 'charge';
+          final patientRelated =
+              kind == 'appointment' || kind == 'charge' || kind == 'debt';
           final record = QueryRecord(
             kind: kind,
             title: '很长的供应商或患者材料名称需要自动换行完整展示',
             patientId: patientRelated ? 1 : null,
             subtitle: '2026-10-22',
             amount:
-                kind == 'purchase' || kind == 'charge'
+                kind == 'purchase' || kind == 'charge' || kind == 'debt'
                     ? '¥123456789012345.67'
                     : null,
             badge: kind == 'appointment' ? '已取消' : null,

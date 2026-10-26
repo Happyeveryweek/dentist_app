@@ -26,7 +26,9 @@ class AboutSummaryCard extends StatelessWidget {
     final tokens = context.tokens;
     return DataSettingsCard(
       key: const ValueKey('settings-about-card'),
-      child: Column(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      child: LayoutBuilder(builder: (context, outer) {
+        final body = Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -34,17 +36,21 @@ class AboutSummaryCard extends StatelessWidget {
                 title: '关于',
                 icon: Icons.info_outline,
                 trailing: TextButton(
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
                     onPressed: () => Navigator.of(context).push(
                         MaterialPageRoute(
                             builder: (context) => const AppInfoScreen())),
                     child: const Text('v1.0.0 · 详细信息'))),
-            const SizedBox(height: 8),
+            const SizedBox(height: 4),
             Text(
                 '${settings.appName} · Dr. Dentist Software 牙医软件团队 · © ${DateTime.now().year} 版权所有',
-                maxLines: 1,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 13)),
-            const SizedBox(height: 12),
+                style: const TextStyle(fontSize: 12, height: 1.25)),
+            const SizedBox(height: 6),
             LayoutBuilder(builder: (context, constraints) {
               final edit = <Widget>[
                 OutlinedButton.icon(
@@ -78,7 +84,16 @@ class AboutSummaryCard extends StatelessWidget {
                 reset,
               ]);
             }),
-          ]),
+          ],
+        );
+        if (outer.maxHeight.isFinite) {
+          return SingleChildScrollView(
+            primary: false,
+            child: body,
+          );
+        }
+        return body;
+      }),
     );
   }
 }

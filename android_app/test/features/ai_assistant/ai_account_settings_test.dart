@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:dentist_app/features/ai_assistant/services/ai_account_keys.dart';
 import 'package:dentist_app/features/ai_assistant/services/ai_key_cipher.dart';
 import 'package:dentist_app/features/ai_assistant/services/ai_settings_repository.dart';
+import 'package:dentist_app/features/ai_assistant/services/ai_responses.dart';
 import 'package:dentist_app/services/data_sync/patient_sync_session.dart';
 import 'package:dentist_app/services/data_sync/replica_database_factory.dart';
 import 'package:dentist_app/services/data_sync/sqlite_primary_store.dart';
@@ -99,7 +100,10 @@ void main() {
       await remote.save(session: other, apiKey: 'fake-updated-key');
       final rows = await primary.database.query('ai_provider_settings');
       expect(rows, hasLength(1));
-      expect(rows.single['device_id'], aiAccountSettingsSlot);
+      expect(
+        rows.single['device_id'],
+        AiSettingsRepository.slotFor(AiProvider.deepseek),
+      );
       expect(rows.single['encryption_version'], aiAccountEncryptionVersion);
       await session.synchronize();
       expect((await repository.load(session))?.apiKey, 'fake-updated-key');

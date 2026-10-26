@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
 import '../../../models/patient.dart';
+import '../../../widgets/themed_dialog_shell.dart';
 
 class AppointmentPatientSelectionSection extends StatelessWidget {
   final Patient? selectedPatient;
@@ -20,122 +21,92 @@ class AppointmentPatientSelectionSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final patient = selectedPatient;
     final tokens = context.tokens;
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: tokens.mutedBackground,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: tokens.border),
-      ),
+    return ThemedDialogSection(
+      icon: Icons.person_rounded,
+      title: '患者信息',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(
-                Icons.person,
-                color: tokens.primaryAccent,
-                size: 18,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                '患者信息',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: tokens.primaryAccent,
+          if (patient != null) ...[
+            ThemedPatientIdentityCard(
+              name: patient.name,
+              medicalRecordNumber: patient.medicalRecordNumber?.toString(),
+              firstVisitLabel: [
+                if (patient.age > 0) '${patient.age}岁',
+                if (patient.gender.isNotEmpty) patient.gender,
+                if (patient.mainPhone.isNotEmpty) patient.mainPhone,
+              ].where((e) => e.isNotEmpty).join(' · '),
+              gender: patient.gender.isNotEmpty ? patient.gender : null,
+              trailing: hasPreselectedPatient
+                  ? null
+                  : IconButton(
+                      tooltip: '重新选择',
+                      onPressed: onSelectPatient,
+                      icon: Icon(Icons.swap_horiz_rounded,
+                          size: 18, color: tokens.primaryAccent),
+                    ),
+            ),
+          ] else ...[
+            Row(
+              children: [
+                Text(
+                  '选择患者',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: context.colors.onSurface,
+                  ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          if (hasPreselectedPatient)
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: tokens.primaryAccent.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                    color: tokens.primaryAccent.withValues(alpha: 0.3)),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.person, color: tokens.primaryAccent),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      '患者: ${patient?.name ?? '未选择'}',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w600,
-                        color: tokens.primaryAccent,
-                        fontSize: 16,
-                      ),
+                Text(' *',
+                    style: TextStyle(color: tokens.error, fontSize: 11.5)),
+              ],
+            ),
+            const SizedBox(height: 5),
+            if (isLoadingPatients)
+              const SizedBox(
+                height: 36,
+                child: Center(
+                    child: SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2))),
+              )
+            else
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  mouseCursor: SystemMouseCursors.click,
+                  onTap: onSelectPatient,
+                  borderRadius: BorderRadius.circular(10),
+                  child: Ink(
+                    height: 36,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    decoration: BoxDecoration(
+                      color: tokens.inputBackground,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: tokens.border),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.search, color: tokens.textMuted, size: 18),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '搜索姓名 / 病历号…',
+                            style: TextStyle(
+                              color: tokens.textMuted,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                        Icon(Icons.expand_more_rounded,
+                            color: tokens.textMuted, size: 18),
+                      ],
                     ),
                   ),
-                ],
-              ),
-            )
-          else if (isLoadingPatients)
-            const Center(child: CircularProgressIndicator())
-          else
-            Material(
-              color: Colors.transparent,
-              child: InkWell(
-                mouseCursor: SystemMouseCursors.click,
-                onTap: onSelectPatient,
-                borderRadius: BorderRadius.circular(8),
-                child: Ink(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: tokens.cardBackground,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: tokens.border),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(Icons.person, color: tokens.primaryAccent, size: 18),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: patient == null
-                            ? Text(
-                                '请选择患者',
-                                style: TextStyle(
-                                  color: tokens.iconMuted,
-                                  fontSize: 14,
-                                ),
-                              )
-                            : Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    patient.name,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 14,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    '最近就诊: ${patient.updatedAt.year.toString().padLeft(4, '0')}-${patient.updatedAt.month.toString().padLeft(2, '0')}-${patient.updatedAt.day.toString().padLeft(2, '0')}',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: tokens.iconMuted,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                      ),
-                      const SizedBox(width: 12),
-                      Icon(
-                        Icons.search,
-                        color: tokens.primaryAccent,
-                        size: 22,
-                      ),
-                    ],
-                  ),
                 ),
               ),
-            ),
+          ],
         ],
       ),
     );

@@ -8,7 +8,6 @@ import '../models/patient_form_state.dart';
 
 class PatientFormDentalSection extends StatelessWidget {
   final List<DentalChartRow> rows;
-  final VoidCallback onAddRow;
   final ValueChanged<DentalChartRow> onSelectDate;
   final ValueChanged<DentalChartRow> onDeleteRow;
   final bool Function(DentalChartRow row) canEditRow;
@@ -25,7 +24,6 @@ class PatientFormDentalSection extends StatelessWidget {
   const PatientFormDentalSection({
     Key? key,
     required this.rows,
-    required this.onAddRow,
     required this.onSelectDate,
     required this.onDeleteRow,
     required this.canEditRow,
@@ -41,88 +39,38 @@ class PatientFormDentalSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: context.tokens.mutedBackground,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: context.tokens.border),
-      ),
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
-                children: [
-                  Icon(
-                    Icons.medical_services,
-                    color: context.tokens.primaryAccent,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    '牙齿状况',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      color: context.tokens.primaryAccent,
-                    ),
-                  ),
-                ],
-              ),
-              ElevatedButton.icon(
-                icon: const Icon(Icons.add, size: 18),
-                label: const Text('添加记录', style: TextStyle(fontSize: 14)),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: context.tokens.primaryAccent,
-                  foregroundColor: context.colors.onPrimary,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+    // 标题与「添加记录」已上移到 ThemedDialogSection；此处只渲染十字牙位行。
+    // 十字组件 PatientFormSimpleCrossChart 保持原样（十字+下横线）。
+    final hasAppt = rows.any((row) => appointmentDraftFor(row).enabled);
+    return SizedBox(
+      height: rows.length > 1
+          ? 420
+          : hasAppt
+              ? 330
+              : 260,
+      child: SingleChildScrollView(
+        child: Column(
+          children: rows
+              .map(
+                (row) => PatientFormDentalChartRow(
+                  row: row,
+                  rowCount: rows.length,
+                  canEdit: canEditRow(row),
+                  canDelete: canDeleteRow(row),
+                  onSelectDate: () => onSelectDate(row),
+                  onDelete: () => onDeleteRow(row),
+                  appointmentDraft: appointmentDraftFor(row),
+                  treatmentSuggestions: treatmentSuggestions,
+                  onToggleAppointment: () => onToggleAppointment(row),
+                  onSelectAppointmentDate: () => onSelectAppointmentDate(row),
+                  onSelectAppointmentTime: () => onSelectAppointmentTime(row),
+                  onTreatmentChanged: (value) => onTreatmentChanged(row, value),
+                  onChartSelectionChanged: (chartIndex, selected) =>
+                      onChartSelectionChanged(row, chartIndex, selected),
                 ),
-                onPressed: onAddRow,
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          const Divider(),
-          const SizedBox(height: 2),
-          SizedBox(
-            height: rows.length > 1
-                ? 420
-                : rows.any((row) => appointmentDraftFor(row).enabled)
-                    ? 330
-                    : 260,
-            child: SingleChildScrollView(
-              child: Column(
-                children: rows
-                    .map(
-                      (row) => PatientFormDentalChartRow(
-                        row: row,
-                        rowCount: rows.length,
-                        canEdit: canEditRow(row),
-                        canDelete: canDeleteRow(row),
-                        onSelectDate: () => onSelectDate(row),
-                        onDelete: () => onDeleteRow(row),
-                        appointmentDraft: appointmentDraftFor(row),
-                        treatmentSuggestions: treatmentSuggestions,
-                        onToggleAppointment: () => onToggleAppointment(row),
-                        onSelectAppointmentDate: () =>
-                            onSelectAppointmentDate(row),
-                        onSelectAppointmentTime: () =>
-                            onSelectAppointmentTime(row),
-                        onTreatmentChanged: (value) =>
-                            onTreatmentChanged(row, value),
-                        onChartSelectionChanged: (chartIndex, selected) =>
-                            onChartSelectionChanged(row, chartIndex, selected),
-                      ),
-                    )
-                    .toList(),
-              ),
-            ),
-          ),
-        ],
+              )
+              .toList(),
+        ),
       ),
     );
   }
@@ -164,37 +112,35 @@ class PatientFormDentalChartRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final createdByDoctor = row.createdByDoctor;
     return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
       decoration: BoxDecoration(
         color: context.tokens.cardBackground,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: canEdit
-              ? context.tokens.success.withValues(alpha: 0.3)
-              : context.tokens.border.withValues(alpha: 0.3),
-          width: 1.5,
+              ? context.tokens.border
+              : context.tokens.border.withValues(alpha: 0.85),
         ),
-        boxShadow: [
-          BoxShadow(
-            color: context.tokens.shadow,
-            blurRadius: 3,
-            offset: const Offset(0, 1),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (createdByDoctor != null && createdByDoctor.isNotEmpty)
             Container(
-              margin: const EdgeInsets.only(bottom: 6),
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
-                color: canEdit
-                    ? context.tokens.successContainer
-                    : context.tokens.mutedBackground,
-                borderRadius: BorderRadius.circular(4),
+                gradient: LinearGradient(
+                  colors: [
+                    (canEdit
+                            ? context.tokens.success
+                            : context.tokens.textMuted)
+                        .withValues(alpha: 0.10),
+                    Colors.transparent,
+                  ],
+                ),
+                borderRadius: BorderRadius.circular(8),
               ),
               child: Row(
                 children: [

@@ -14,6 +14,7 @@ class FinancialSearchBar extends StatelessWidget {
   final Function() onDateFilterPressed;
   final Function(String) onPresetDateFilter;
   final Function() onClearDateFilter;
+  final VoidCallback onShowStatistics;
 
   const FinancialSearchBar({
     super.key,
@@ -28,6 +29,7 @@ class FinancialSearchBar extends StatelessWidget {
     required this.onDateFilterPressed,
     required this.onPresetDateFilter,
     required this.onClearDateFilter,
+    required this.onShowStatistics,
   });
 
   @override
@@ -63,6 +65,14 @@ class FinancialSearchBar extends StatelessWidget {
                   onChanged: onSearchChanged,
                   onSubmitted: onSearchSubmitted,
                 ),
+              ),
+              const SizedBox(width: 8),
+              _StatsChip(
+                label: '统计',
+                color: Colors.blue,
+                icon: Icons.bar_chart_rounded,
+                onTap: onShowStatistics,
+                tooltip: '财务统计图表',
               ),
               const SizedBox(width: 8),
               Container(
@@ -239,5 +249,59 @@ class FinancialSearchBar extends StatelessWidget {
     return date1.year == date2.year &&
         date1.month == date2.month &&
         date1.day == date2.day;
+  }
+}
+
+class _StatsChip extends StatelessWidget {
+  const _StatsChip({
+    required this.label,
+    required this.color,
+    required this.icon,
+    required this.onTap,
+    required this.tooltip,
+  });
+
+  final String label;
+  final MaterialColor color;
+  final IconData icon;
+  final VoidCallback onTap;
+  final String tooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = color.shade700;
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: color.shade50,
+        borderRadius: BorderRadius.circular(20),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(20),
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: color.shade200),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 18, color: fg),
+                const SizedBox(width: 4),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: fg,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }

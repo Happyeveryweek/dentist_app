@@ -353,7 +353,7 @@ class _TestAppState extends State<SyncTestApp> with WidgetsBindingObserver {
         Padding(
             padding: const EdgeInsets.all(12),
             child: SelectableText(
-                '${notice ?? _message}\n${session == null ? '' : '当前：${session.offline ? '本地 SQLite（尽量暂停录入）' : 'MySQL 主库'}；待回传：$_pending；自动重连：5 分钟'}')),
+                '${notice ?? _message}\n${session == null ? '' : '当前：${session.offline ? '专属 SQLite 副本（离线修改自动排队）' : 'MySQL 主库'}；待回传：$_pending；自动重连：${session.reconnectSeconds} 秒'}')),
         if (!_loggedIn)
           Padding(
               padding: const EdgeInsets.all(24),

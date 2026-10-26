@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:image/image.dart' as img;
 
 AiSessionDocument _document({bool completed = false}) {
   final head =
@@ -44,9 +45,20 @@ AiSessionDocument _document({bool completed = false}) {
   );
 }
 
+class _HistoryStore extends AiSessionStore {
+  @override
+  Future<List<int>> readImage(
+    AiSessionDocument document,
+    AiSessionImage image,
+  ) async => img.encodePng(img.Image(width: 2, height: 2));
+}
+
 class _HistoryController extends AiAssistantController {
   _HistoryController(AiSessionDocument saved)
-    : super(cipher: AiKeyCipher(MemoryDeviceKeyStore())) {
+    : super(
+        cipher: AiKeyCipher(MemoryDeviceKeyStore()),
+        store: _HistoryStore(),
+      ) {
     history = [saved];
     showSetup = true;
   }
@@ -98,7 +110,16 @@ void main() {
   });
 
   testWidgets('重新打开完成会话先显示全过程，仍可切换查看结果并返回', (tester) async {
-    final controller = _HistoryController(_document(completed: true));
+    final doc = _document(completed: true);
+    doc.images = [
+      const AiSessionImage(
+        id: 'paper-1',
+        sha256: 'test-paper',
+        relativePath: 'images/test.png',
+        mimeType: 'image/png',
+      ),
+    ];
+    final controller = _HistoryController(doc);
     await tester.pumpWidget(
       ChangeNotifierProvider(
         create: (_) => UserProvider(),
@@ -112,17 +133,114 @@ void main() {
     expect(find.text('识别和修改过程'), findsOneWidget);
     expect(find.textContaining('本次录入已结束'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
-    await tester.ensureVisible(find.text('查看录入结果'));
+    await tester.scrollUntilVisible(find.text('最终确认内容（只读）'), 200);
+    expect(find.byKey(const ValueKey('chat-image-test-paper')), findsOneWidget);
+    expect(find.textContaining('测试患者'), findsWidgets);
+    await tester.scrollUntilVisible(find.text('查看录入结果'), 200);
     await tester.tap(find.text('查看录入结果'));
     await tester.pumpAndSettle();
     expect(find.text('录入结果'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('返回本次对话'), 250);
     await tester.tap(find.text('返回本次对话'));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('识别和修改过程'), -200);
     expect(find.text('识别和修改过程'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
     controller.dispose();
   });
+
+  testWidgets('部分成功历史会话显示全部沟通，可查看结果并继续处理未完成项', (tester) async {
+    final doc = _document();
+    doc.results = ['患者 1：已关联。病历号 1'];
+    doc.messages = [
+      ...doc.messages,
+      const AiChatLine('user', '逐条补充的原话'),
+      const AiChatLine('assistant', '逐条补充的完整解析'),
+    ];
+    final controller = _HistoryController(doc);
+    await tester.pumpWidget(
+      ChangeNotifierProvider(
+        create: (_) => UserProvider(),
+        child: MaterialApp(home: AssistantScreen(controller: controller)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('最初的录入请求'), 200);
+    await tester.tap(find.text('最初的录入请求'));
+    await tester.pumpAndSettle();
+    expect(find.text('逐条补充的完整解析'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    await tester.scrollUntilVisible(find.text('继续处理未完成项'), 200);
+    await tester.tap(find.text('继续处理未完成项'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsWidgets);
+    controller.dispose();
+  });
+
+  for (final purchase in [false, true]) {
+    testWidgets('${purchase ? '采购' : '患者'}完成内容在 320 宽／2 倍字体下可回看且无写入入口', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(320, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final head =
+          DraftItem(
+              id: 'h1',
+              label: purchase ? '采购单 1' : '患者 1',
+              kind: purchase ? 'purchaseSheet' : 'patient',
+              action: DraftAction.skip,
+              source: 'img-1 第 1 行',
+              fields:
+                  purchase
+                      ? {'date': '2026-10-20', 'supplier': '需要完整换行展示的采购供应商名称'}
+                      : {'name': '需要完整换行展示的患者姓名', 'age': 30, 'gender': '男'},
+            )
+            ..skipped = true
+            ..blockReason = recordSubmittedReason;
+      final doc = AiSessionDocument(
+        sessionId: 's',
+        accountUserId: 1,
+        databaseUuid: 'db',
+        mode: purchase ? AiSessionMode.purchase : AiSessionMode.patient,
+        scopes: {},
+        anchorDate: DateTime(2026, 10, 20),
+        messages: const [AiChatLine('user', '查看完整录入过程')],
+        results: ['${head.label}：主库已确认。已保存'],
+        draft: EntryDraft(
+          version: 1,
+          mode: purchase ? AiSessionMode.purchase : AiSessionMode.patient,
+          scopes: {},
+          items: [head],
+        ),
+      );
+      final controller =
+          _HistoryController(doc)
+            ..document = doc
+            ..showSetup = false;
+      await tester.pumpWidget(
+        ChangeNotifierProvider(
+          create: (_) => UserProvider(),
+          child: MaterialApp(
+            builder:
+                (context, child) => MediaQuery(
+                  data: MediaQuery.of(
+                    context,
+                  ).copyWith(textScaler: const TextScaler.linear(2)),
+                  child: child ?? const SizedBox.shrink(),
+                ),
+            home: AssistantScreen(controller: controller),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('最终确认内容（只读）'), 200);
+      expect(find.byType(TextField), findsNothing);
+      await tester.scrollUntilVisible(find.text('查看录入结果'), 200);
+      expect(tester.takeException(), isNull);
+      controller.dispose();
+    });
+  }
 
   for (final systemBack in [false, true]) {
     testWidgets('${systemBack ? '系统' : '标题栏'}返回先到助手首页，再退出到业务页', (tester) async {

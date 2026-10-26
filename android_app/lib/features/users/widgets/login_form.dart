@@ -13,6 +13,7 @@ class LoginForm extends StatelessWidget {
   final bool obscurePassword;
   final bool rememberPassword;
   final bool isInitializing;
+  final bool isLoggingIn;
   final bool isSmallScreen;
   final ValueChanged<bool> onObscurePasswordChanged;
   final ValueChanged<bool> onRememberPasswordChanged;
@@ -26,6 +27,7 @@ class LoginForm extends StatelessWidget {
     required this.obscurePassword,
     required this.rememberPassword,
     required this.isInitializing,
+    this.isLoggingIn = false,
     required this.isSmallScreen,
     required this.onObscurePasswordChanged,
     required this.onRememberPasswordChanged,
@@ -141,6 +143,7 @@ class LoginForm extends StatelessWidget {
                 SizedBox(height: fieldSpacing * 1.2),
                 LoginButton(
                   isInitializing: isInitializing,
+                  isLoggingIn: isLoggingIn,
                   onPressed: onLogin,
                   isSmallScreen: isSmallScreen,
                 ),

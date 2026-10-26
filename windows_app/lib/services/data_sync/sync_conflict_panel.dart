@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
 
 import 'patient_sync_session.dart';
-
-const _masterColor = Color(0xFFE8F0FE);
-const _localColor = Color(0xFFFEF7E0);
 
 /// 同步页「需要处理」卡片内容：冲突逐条中文说明，二选一。两端共用，Windows 为准。
 /// [compact] 为 true（手机）时只列摘要，点「逐条处理」进入处理页；否则直接展开对比与按钮。
@@ -115,7 +113,7 @@ class _SyncConflictPanelState extends State<SyncConflictPanel> {
       }
       return Row(children: [
         Icon(Icons.check_circle_outline,
-            color: Colors.green.shade700, size: 20),
+            color: context.tokens.success, size: 20),
         const SizedBox(width: 8),
         const Expanded(child: Text('当前没有待处理的数据冲突')),
       ]);
@@ -142,7 +140,7 @@ class _SyncConflictPanelState extends State<SyncConflictPanel> {
                       margin: const EdgeInsets.only(top: 8),
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        border: Border.all(color: const Color(0xFFE3E6EA)),
+                        border: Border.all(color: context.tokens.border),
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Column(
@@ -215,6 +213,7 @@ class ConflictDiffTable extends StatelessWidget {
             style: TextStyle(fontSize: 12, color: muted)),
       );
     }
+    final tokens = context.tokens;
     Widget cell(String text, Color? color) => Container(
           margin: const EdgeInsets.symmetric(vertical: 2, horizontal: 3),
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
@@ -240,8 +239,9 @@ class ConflictDiffTable extends StatelessWidget {
           for (final d in rows)
             TableRow(children: [
               cell(d.label, null),
-              cell(item.remoteMissing ? '（未取得业务行）' : d.master, _masterColor),
-              cell(d.local, _localColor),
+              cell(item.remoteMissing ? '（未取得业务行）' : d.master,
+                  tokens.infoContainer),
+              cell(d.local, tokens.warningContainer),
             ]),
         ],
       ),

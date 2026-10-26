@@ -10,6 +10,7 @@ import 'package:dentist_app_windows/features/settings/services/database_structur
 import 'package:dentist_app_windows/models/database_structure_log.dart';
 import 'package:dentist_app_windows/utils/datetime_formatter.dart';
 import 'package:dentist_app_windows/theme/app_theme.dart';
+import 'package:dentist_app_windows/widgets/brand/brand_skin_window_icon.dart';
 import 'package:dentist_app_windows/config/app_defaults.dart';
 import 'package:dentist_app_windows/models/data_source.dart';
 import '../utils/log_manager.dart';
@@ -36,6 +37,7 @@ class SettingsProvider extends ChangeNotifier {
     await _saveSettings();
     notifyListeners();
   }
+
   Future<void> recordBackupSuccess(String identity, DateTime time) async {
     backupLastSuccessV2[identity] = time;
     await updateLastBackupDate(time);
@@ -73,6 +75,7 @@ class SettingsProvider extends ChangeNotifier {
     }
     return _dataSourceManagementService.dataSourceType;
   }
+
   String get dataSourceMode => DataSourceMode.global.storageValue;
   String get sqliteDbPath => _dataSourceManagementService.sqliteDbPath;
   String get customSqliteDbPath =>
@@ -189,8 +192,8 @@ class SettingsProvider extends ChangeNotifier {
   Future<void> _loadSettings() async {
     final settings = await _configStorageService.loadSettings();
     _applyLoadedSettings(settings);
-
     notifyListeners();
+    await applyAppWindowIcon();
   }
 
   Future<void> _saveSettings() async {
@@ -198,7 +201,8 @@ class SettingsProvider extends ChangeNotifier {
       'windowsThemeVariant': _windowsThemeVariant.storageValue,
       'appName': _appName,
       'backupTargetV2': backupTargetV2?.value,
-      'backupLastSuccessV2': backupLastSuccessV2.map((key, value) => MapEntry(key, value.toIso8601String())),
+      'backupLastSuccessV2': backupLastSuccessV2
+          .map((key, value) => MapEntry(key, value.toIso8601String())),
       'backupPath': _backupManagementService.backupPath,
       'backupPath2': _backupManagementService.backupPath2,
       'autoBackup': _backupManagementService.autoBackup,

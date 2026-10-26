@@ -24,12 +24,14 @@ import 'providers/appointments_provider.dart';
 import 'screens/home_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/settings_screen.dart';
-import 'models/sync_config.dart';
 import 'utils/app_lifecycle_manager.dart';
 import 'utils/connection_manager.dart';
 import 'utils/app_logger.dart';
 import 'utils/app_paths.dart';
 import 'services/data_sync/sync_session_factory.dart';
+import 'services/data_sync/sync_runtime.dart';
+import 'services/data_sync/first_run_datasource_page.dart';
+import 'services/data_sync/database_diagnostics_page.dart';
 
 // 临时声明的加载和错误页面
 class SplashScreen extends StatelessWidget {
@@ -37,7 +39,11 @@ class SplashScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    // 冷启动占位：浅色底，避免 MySQL 未就绪时出现黑屏。
+    return const Scaffold(
+      backgroundColor: Color(0xFFF8F9FA),
+      body: Center(child: CircularProgressIndicator()),
+    );
   }
 }
 
@@ -101,6 +107,7 @@ class _MyAppState extends State<MyApp> {
 
     // 监听数据库提供者的初始化状态
     widget.databaseProvider.addListener(_onDatabaseProviderChanged);
+    _onDatabaseProviderChanged();
 
     AppLogger.info('🚀 应用启动完成，等待数据库初始化后启动连接管理器');
   }
@@ -125,17 +132,15 @@ class _MyAppState extends State<MyApp> {
 
       // 延迟启动连接管理器，确保数据库类型已经确定
       Future.delayed(const Duration(milliseconds: 100), () {
-        final finalDbType = widget.databaseProvider.dbType;
-        AppLogger.info('🔧 延迟启动连接管理器，确认数据库类型: $finalDbType');
+        if (!mounted) return;
+        AppLogger.info(
+          '🔧 延迟启动连接管理器，当前数据源: ${widget.databaseProvider.dataSourceLabel}',
+        );
 
         // 根据最终确定的数据库类型启动连接管理器
         ConnectionManager.instance.startMonitoring(widget.databaseProvider);
 
-        if (finalDbType == 'mysql') {
-          AppLogger.info('🌐 MySQL模式：连接管理器已启动');
-        } else {
-          AppLogger.info('📱 SQLite模式：连接管理器已启动（无网络监控）');
-        }
+        AppLogger.info('🔧 连接管理器启动流程已完成');
       });
     }
   }
@@ -149,8 +154,7 @@ class _MyAppState extends State<MyApp> {
         return AppLifecycleManager(
           child: MaterialApp(
             builder:
-                (context, child) =>
-                    SyncStatusBanner(
+                (context, child) => SyncStatusBanner(
                   navigatorKey: appState.navigatorKey,
                   child: child ?? const SizedBox.shrink(),
                 ),
@@ -170,9 +174,21 @@ class _MyAppState extends State<MyApp> {
             // 添加命名路由
             initialRoute: '/',
             routes: {
-              '/': (context) => const LoginScreen(), // 直接显示登录页面，不等待数据库初始化
+              '/':
+                  (context) =>
+                      SyncSessionFactory.firstRunRequired
+                          ? const FirstRunDatasourcePage()
+                          : SyncSessionFactory.diagnosticRequired
+                          ? const DatabaseDiagnosticsPage()
+                          : const LoginScreen(),
               '/home': (context) => const HomeScreen(),
-              '/login': (context) => const LoginScreen(),
+              '/login':
+                  (context) =>
+                      SyncSessionFactory.firstRunRequired
+                          ? const FirstRunDatasourcePage()
+                          : SyncSessionFactory.diagnosticRequired
+                          ? const DatabaseDiagnosticsPage()
+                          : const LoginScreen(),
               '/settings': (context) => const SettingsScreen(),
             },
             // 移除home属性，使用initialRoute和routes
@@ -194,87 +210,29 @@ void main() async {
   // 初始化中文日期格式
   await initializeDateFormatting('zh_CN', null);
 
-  // 检查并执行自动同步
-  Future<void> checkAndPerformAutoSync(
-    DatabaseProvider dbProvider,
-    SettingsProvider settingsProvider,
-  ) async {
-    try {
-      // 检查是否启用自动同步
-      final syncConfig = await SyncConfig.loadSyncConfig();
-      if (!syncConfig.syncEnabled) {
-        AppLogger.info('自动同步已禁用，跳过启动时同步检查');
-        return;
-      }
-
-      // 检查数据源类型
-      if (dbProvider.dbType != 'mysql') {
-        AppLogger.info('当前数据源不是MySQL，跳过启动时同步检查');
-        return;
-      }
-
-      AppLogger.info('检测到MySQL数据源且启用自动同步，检查是否需要执行启动时同步...');
-
-      // 检查是否需要同步
-      if (syncConfig.shouldSync()) {
-        AppLogger.info('需要执行启动时同步，开始同步数据...');
-
-        // 执行同步
-        final syncResult = await dbProvider.forceDataSync();
-        if (syncResult) {
-          AppLogger.info('启动时自动同步成功完成');
-        } else {
-          AppLogger.info('启动时自动同步失败');
-        }
-      } else {
-        AppLogger.info('距离上次同步时间不足，跳过启动时同步');
-      }
-    } catch (e) {
-      AppLogger.info('检查启动时自动同步时出错: $e');
-    }
-  }
-
-  // 在后台异步初始化数据库和自动同步
-  Future<void> initializeDatabaseInBackground(
-    DatabaseProvider dbProvider,
-    SettingsProvider settingsProvider,
-  ) async {
-    try {
-      AppLogger.info('🔄 开始在后台初始化数据库...');
-      await dbProvider.initDatabase();
-      AppLogger.info('✅ 数据库初始化完成');
-
-      // 数据库初始化完成后，执行自动同步检查
-      await checkAndPerformAutoSync(dbProvider, settingsProvider);
-    } catch (e) {
-      AppLogger.info('❌ 后台数据库初始化失败: $e');
-      // 不抛出异常，让应用继续运行，错误将在登录界面处理
-    }
-  }
-
-  // 初始化数据库提供者（异步执行，不阻塞UI）
   final databaseProvider = DatabaseProvider();
 
   // 立即初始化设置提供者（不依赖数据库）
   final settingsProvider = SettingsProvider();
   await settingsProvider.init();
   SyncSessionFactory.readCredential = readMysqlSyncCredential;
-  await SyncSessionFactory.attachFromConfigDirectory(
-    await AppPaths.configDirectory,
-    openMysql: SyncSessionFactory.connectExplicitMysql,
-  );
 
-  // 在后台异步初始化数据库和自动同步
-  unawaited(initializeDatabaseInBackground(databaseProvider, settingsProvider));
+  // 仅探测配置文件是否存在，不连接 MySQL，避免冷启动黑屏。
+  try {
+    await SyncSessionFactory.probeConfigPresence(
+      await AppPaths.configDirectory,
+    );
+  } catch (_) {
+    SyncSessionFactory.firstRunRequired = false;
+    SyncSessionFactory.diagnosticRequired = true;
+    SyncRuntime.instance.requiresConfiguredSession = true;
+    SyncSessionFactory.configurationWarning =
+        '所选数据源无法打开。请检查数据源配置；原数据库和副本保留，不会自动切换旧库。';
+  }
 
-  // 在线时按保存的周期（默认 1 分钟）自动增量同步；回到前台由生命周期管理器触发。
-  unawaited(AutoSyncSettings.loadAndApply());
-  unawaited(SnapshotBudgetSettings.load());
-
-  // 创建应用状态
   final appState = AppState();
 
-  // 运行应用
+  // 先画出登录/引导页，再在后台连接主库。
   runApp(
     MultiProvider(
       providers: [
@@ -397,4 +355,62 @@ void main() async {
       ),
     ),
   );
+
+  unawaited(_bootstrapDataSource(databaseProvider, appState));
+}
+
+/// 首帧后再连接 MySQL / 打开副本，失败也要尽快落到登录或诊断页。
+Future<void> _bootstrapDataSource(
+  DatabaseProvider databaseProvider,
+  AppState appState,
+) async {
+  if (SyncSessionFactory.firstRunRequired) {
+    unawaited(AutoSyncSettings.loadAndApply());
+    unawaited(SnapshotBudgetSettings.load());
+    return;
+  }
+
+  try {
+    await SyncSessionFactory.attachFromConfigDirectory(
+      await AppPaths.configDirectory,
+      openMysql: SyncSessionFactory.connectExplicitMysql,
+    );
+  } catch (_) {
+    SyncSessionFactory.firstRunRequired = false;
+    SyncSessionFactory.diagnosticRequired = true;
+    SyncRuntime.instance.requiresConfiguredSession = true;
+    SyncSessionFactory.configurationWarning =
+        '所选数据源无法打开。请检查数据源配置；原数据库和副本保留，不会自动切换旧库。';
+  }
+
+  if (!SyncSessionFactory.diagnosticRequired &&
+      !SyncSessionFactory.firstRunRequired) {
+    try {
+      await databaseProvider.initDatabase();
+    } catch (_) {
+      SyncSessionFactory.firstRunRequired = false;
+      SyncSessionFactory.diagnosticRequired = true;
+      SyncRuntime.instance.requiresConfiguredSession = true;
+      SyncSessionFactory.configurationWarning =
+          '所选数据源初始化失败。请检查数据源配置；未切换到默认 SQLite，也未创建应急数据库。';
+    }
+  }
+
+  // 在线时按保存的周期（默认 1 分钟）自动增量同步；回到前台由生命周期管理器触发。
+  unawaited(AutoSyncSettings.loadAndApply());
+  unawaited(SnapshotBudgetSettings.load());
+
+  if (SyncSessionFactory.diagnosticRequired) {
+    // 路由工厂会按新标志构建诊断页；替换当前入口避免停在未就绪的登录等待态。
+    unawaited(() async {
+      for (var i = 0; i < 40; i++) {
+        final nav = appState.navigatorKey.currentState;
+        if (nav != null) {
+          nav.pushReplacementNamed('/login');
+          return;
+        }
+        await Future.delayed(const Duration(milliseconds: 50));
+      }
+    }());
+  }
 }

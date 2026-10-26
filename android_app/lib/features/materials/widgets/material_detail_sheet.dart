@@ -59,7 +59,7 @@ class MaterialDetailPage extends StatelessWidget {
                 MaterialInfoLine(
                   icon: Icons.straighten_rounded,
                   label: '单位',
-                  value: material.unit,
+                  value: material.unit ?? '未设置',
                 ),
                 MaterialInfoLine(
                   icon: Icons.numbers_rounded,
@@ -227,7 +227,7 @@ class _SummaryCard extends StatelessWidget {
                     ),
                     _Chip(
                       icon: Icons.straighten_rounded,
-                      text: material.unit,
+                      text: material.unit ?? '未设置',
                       color: AppTheme.infoColor,
                     ),
                     _Chip(
@@ -294,7 +294,7 @@ Future<bool> confirmDeleteMaterial(
     material.materialName,
     if (code != null && code.isNotEmpty) code,
     material.materialType,
-    material.unit,
+    material.unit ?? '未设置',
   ].join(' · ');
   return ModernDeleteDialogManager.show(
     context,

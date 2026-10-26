@@ -3,15 +3,12 @@ import '../../../models/financial_record.dart';
 import '../../../models/financial_item.dart';
 import '../../../features/financial/services/financial_calculator.dart';
 import 'financial_search_bar.dart';
-import 'financial_statistics_card.dart';
 import 'financial_record_card.dart';
 
 class FinancialManagementScreenBody extends StatelessWidget {
   final bool isLoading;
   final bool hasError;
   final String errorMessage;
-  final Map<String, dynamic> globalStats;
-  final bool isStatsLoading;
   final TextEditingController searchController;
   final String searchQuery;
   final DateTime? startDate;
@@ -43,8 +40,6 @@ class FinancialManagementScreenBody extends StatelessWidget {
     required this.isLoading,
     required this.hasError,
     required this.errorMessage,
-    required this.globalStats,
-    required this.isStatsLoading,
     required this.searchController,
     required this.searchQuery,
     required this.startDate,
@@ -76,11 +71,6 @@ class FinancialManagementScreenBody extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        FinancialStatisticsCard(
-          globalStats: globalStats,
-          isStatsLoading: isStatsLoading,
-          onTap: onShowStatistics,
-        ),
         FinancialSearchBar(
           searchController: searchController,
           searchQuery: searchQuery,
@@ -93,6 +83,7 @@ class FinancialManagementScreenBody extends StatelessWidget {
           onDateFilterPressed: onDateFilterPressed,
           onPresetDateFilter: onPresetDateFilter,
           onClearDateFilter: onClearDateFilter,
+          onShowStatistics: onShowStatistics,
         ),
         Expanded(
           child:

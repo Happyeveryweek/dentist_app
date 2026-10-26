@@ -21,6 +21,7 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
     required this.warningAccent,
     required this.iconMuted,
     required this.textMuted,
+    required this.textPrimary,
     required this.success,
     required this.warning,
     required this.error,
@@ -65,6 +66,7 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
   final Color warningAccent;
   final Color iconMuted;
   final Color textMuted;
+  final Color textPrimary;
   final Color success;
   final Color warning;
   final Color error;
@@ -94,52 +96,54 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
   factory AppThemeTokens.standard() => AppThemeTokens.medicalBlue();
 
   factory AppThemeTokens.medicalBlue() {
-    const primary = Color(0xFF2E7DB8);
-    const secondary = Color(0xFF5BA8D6);
-    const success = Color(0xFF36B37E);
-    const warning = Color(0xFFF5A623);
-    const error = Color(0xFFE85D75);
-    const info = Color(0xFF5B8DEF);
+    const primary = Color(0xFF2B7CB5);
+    const secondary = Color(0xFF4FA3D1);
+    const success = Color(0xFF2F9E6E);
+    const warning = Color(0xFFE5A01A);
+    const error = Color(0xFFD94F66);
+    const info = Color(0xFF3E8FC4);
+    const textPrimary = Color(0xFF1A2B3A);
 
     return AppThemeTokens(
-      pageBackground: const Color(0xFFF4F7FA),
-      shellBackground: const Color(0xFFF8FAFC),
+      pageBackground: const Color(0xFFF2F6FA),
+      shellBackground: const Color(0xFFF7FAFC),
       panelBackground: const Color(0xFFFEFEFE),
       cardBackground: const Color(0xFFFEFEFE),
       elevatedCardBackground: const Color(0xFFFFFFFF),
-      mutedBackground: const Color(0xFFEEF4F8),
-      inputBackground: const Color(0xFFF6F9FC),
-      border: const Color(0xFFE1EAF5),
-      divider: const Color(0xFFEEF3F8),
+      mutedBackground: const Color(0xFFE8F0F7),
+      inputBackground: const Color(0xFFF5F9FC),
+      border: const Color(0xFFD5E3F0),
+      divider: const Color(0xFFE8F0F6),
       shadow: primary.withValues(alpha: 0.08),
       focusRing: primary.withValues(alpha: 0.20),
       primaryAccent: primary,
       secondaryAccent: secondary,
       dangerAccent: error,
       warningAccent: warning,
-      iconMuted: const Color(0xFF667085),
-      textMuted: const Color(0xFF7A8796),
+      iconMuted: const Color(0xFF6B7C8C),
+      textMuted: const Color(0xFF6B7C8C),
+      textPrimary: textPrimary,
       success: success,
       warning: warning,
       error: error,
       info: info,
-      successContainer: const Color(0xFFEAF7F1),
-      warningContainer: const Color(0xFFFFF4E0),
-      errorContainer: const Color(0xFFFDECEF),
-      infoContainer: const Color(0xFFEAF2FF),
+      successContainer: const Color(0xFFE3F5EC),
+      warningContainer: const Color(0xFFFFF3DC),
+      errorContainer: const Color(0xFFFCE8EB),
+      infoContainer: const Color(0xFFE5F1F9),
       hoverBackground: primary.withValues(alpha: 0.08),
       menuItemHoverBackground: primary.withValues(alpha: 0.10),
       menuItemSelectedHoverBackground: primary.withValues(alpha: 0.18),
       selectedBackground: primary.withValues(alpha: 0.14),
       disabledBackground: const Color(0xFFE8ECF1),
       disabledText: const Color(0xFF98A2B3),
-      tableHeaderBackground: const Color(0xFFF0F5FA),
+      tableHeaderBackground: const Color(0xFFEDF3F8),
       listItemHoverBackground: primary.withValues(alpha: 0.08),
       overlayScrim: const Color(0x59000000),
       primaryHeaderGradient: const LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: [Color(0xFF2E7DB8), Color(0xFF5BA8D6)],
+        colors: [Color(0xFF1F6FA8), Color(0xFF3E92C4), Color(0xFF6BB3D9)],
       ),
       subtleHeaderGradient: LinearGradient(
         begin: Alignment.topLeft,
@@ -150,11 +154,11 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
         ],
       ),
       chartPalette: const [
-        Color(0xFF2E7DB8),
-        Color(0xFF5BA8D6),
-        Color(0xFF7DA7C7),
-        Color(0xFFF5A623),
-        Color(0xFFE85D75),
+        Color(0xFF2B7CB5),
+        Color(0xFF4FA3D1),
+        Color(0xFF6BB3D9),
+        Color(0xFFE5A01A),
+        Color(0xFFD94F66),
       ],
       cardShadow: [
         BoxShadow(
@@ -177,52 +181,54 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
   }
 
   factory AppThemeTokens.slateBlue() {
-    const primary = Color(0xFF4F7CAC);
-    const secondary = Color(0xFF6A9A8B);
-    const success = Color(0xFF36B37E);
-    const warning = Color(0xFFF5A623);
-    const error = Color(0xFFE85D75);
-    const info = Color(0xFF5B8DEF);
+    const primary = Color(0xFF5B7390);
+    const secondary = Color(0xFF8AA0B5);
+    const success = Color(0xFF4A8F72);
+    const warning = Color(0xFFD49A2A);
+    const error = Color(0xFFC75A68);
+    const info = Color(0xFF5B7390);
+    const textPrimary = Color(0xFF243040);
 
     return AppThemeTokens(
-      pageBackground: const Color(0xFFF3F5F7),
-      shellBackground: const Color(0xFFF6F8FA),
+      pageBackground: const Color(0xFFF4F5F7),
+      shellBackground: const Color(0xFFF7F8FA),
       panelBackground: const Color(0xFFFEFEFE),
       cardBackground: const Color(0xFFFEFEFE),
       elevatedCardBackground: const Color(0xFFFFFFFF),
-      mutedBackground: const Color(0xFFEEF2F6),
-      inputBackground: const Color(0xFFF8FAFC),
-      border: const Color(0xFFDFE7EF),
-      divider: const Color(0xFFE9EEF3),
-      shadow: const Color(0xFF263238).withValues(alpha: 0.07),
+      mutedBackground: const Color(0xFFEBEEF2),
+      inputBackground: const Color(0xFFF8F9FB),
+      border: const Color(0xFFD5DCE5),
+      divider: const Color(0xFFE6EAF0),
+      shadow: const Color(0xFF243040).withValues(alpha: 0.07),
       focusRing: primary.withValues(alpha: 0.20),
       primaryAccent: primary,
       secondaryAccent: secondary,
       dangerAccent: error,
       warningAccent: warning,
-      iconMuted: const Color(0xFF657484),
-      textMuted: const Color(0xFF6B7A88),
+      iconMuted: const Color(0xFF6A7686),
+      textMuted: const Color(0xFF6A7686),
+      textPrimary: textPrimary,
       success: success,
       warning: warning,
       error: error,
       info: info,
-      successContainer: const Color(0xFFEAF7F1),
-      warningContainer: const Color(0xFFFFF4E0),
-      errorContainer: const Color(0xFFFDECEF),
-      infoContainer: const Color(0xFFEAF2FF),
+      successContainer: const Color(0xFFE6F2EC),
+      warningContainer: const Color(0xFFFFF2DC),
+      errorContainer: const Color(0xFFF9E8EB),
+      infoContainer: const Color(0xFFE8EEF4),
       hoverBackground: primary.withValues(alpha: 0.08),
       menuItemHoverBackground: primary.withValues(alpha: 0.10),
       menuItemSelectedHoverBackground: primary.withValues(alpha: 0.18),
       selectedBackground: primary.withValues(alpha: 0.14),
       disabledBackground: const Color(0xFFE6EAEE),
       disabledText: const Color(0xFF9AA6B2),
-      tableHeaderBackground: const Color(0xFFEEF2F6),
+      tableHeaderBackground: const Color(0xFFEEF1F5),
       listItemHoverBackground: primary.withValues(alpha: 0.08),
       overlayScrim: const Color(0x59000000),
       primaryHeaderGradient: const LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: [Color(0xFF4F7CAC), Color(0xFF7DA7C7)],
+        colors: [Color(0xFF4A617A), Color(0xFF6B849C), Color(0xFF8FA5B8)],
       ),
       subtleHeaderGradient: LinearGradient(
         begin: Alignment.topLeft,
@@ -233,22 +239,22 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
         ],
       ),
       chartPalette: const [
-        Color(0xFF4F7CAC),
-        Color(0xFF6A9A8B),
-        Color(0xFF7DA7C7),
-        Color(0xFFF5A623),
-        Color(0xFFE85D75),
+        Color(0xFF5B7390),
+        Color(0xFF8AA0B5),
+        Color(0xFF8FA5B8),
+        Color(0xFFD49A2A),
+        Color(0xFFC75A68),
       ],
       cardShadow: [
         BoxShadow(
-          color: const Color(0xFF263238).withValues(alpha: 0.07),
+          color: const Color(0xFF243040).withValues(alpha: 0.07),
           blurRadius: 22,
           offset: const Offset(0, 8),
         ),
       ],
       elevatedShadow: [
         BoxShadow(
-          color: const Color(0xFF263238).withValues(alpha: 0.10),
+          color: const Color(0xFF243040).withValues(alpha: 0.10),
           blurRadius: 28,
           offset: const Offset(0, 12),
         ),
@@ -262,10 +268,11 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
   factory AppThemeTokens.purplePinkGray() {
     const primary = Color(0xFF9A78A8);
     const secondary = Color(0xFFC99AAD);
-    const success = Color(0xFF36B37E);
-    const warning = Color(0xFFF5A623);
-    const error = Color(0xFFE85D75);
-    const info = Color(0xFF5B8DEF);
+    const success = Color(0xFF3FA87A);
+    const warning = Color(0xFFE0A020);
+    const error = Color(0xFFD45A72);
+    const info = Color(0xFF8F76A3);
+    const textPrimary = Color(0xFF332B38);
 
     return AppThemeTokens(
       pageBackground: const Color(0xFFF8F5F9),
@@ -285,14 +292,15 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
       warningAccent: warning,
       iconMuted: const Color(0xFF7D7185),
       textMuted: const Color(0xFF7D7185),
+      textPrimary: textPrimary,
       success: success,
       warning: warning,
       error: error,
       info: info,
-      successContainer: const Color(0xFFEAF7F1),
+      successContainer: const Color(0xFFE8F5EE),
       warningContainer: const Color(0xFFFFF4E0),
       errorContainer: const Color(0xFFFDECEF),
-      infoContainer: const Color(0xFFEAF2FF),
+      infoContainer: const Color(0xFFF3ECF6),
       hoverBackground: primary.withValues(alpha: 0.08),
       menuItemHoverBackground: primary.withValues(alpha: 0.10),
       menuItemSelectedHoverBackground: primary.withValues(alpha: 0.18),
@@ -318,9 +326,9 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
       chartPalette: const [
         Color(0xFF9A78A8),
         Color(0xFFC99AAD),
-        Color(0xFF7DA7C7),
-        Color(0xFFF5A623),
-        Color(0xFFE85D75),
+        Color(0xFFB48AA8),
+        Color(0xFFE0A020),
+        Color(0xFFD45A72),
       ],
       cardShadow: [
         BoxShadow(
@@ -344,51 +352,53 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
 
   factory AppThemeTokens.freshGreen() {
     const primary = Color(0xFF2F8F72);
-    const secondary = Color(0xFF2E7DB8);
-    const success = Color(0xFF36B37E);
-    const warning = Color(0xFFF5A623);
-    const error = Color(0xFFE85D75);
-    const info = Color(0xFF5B8DEF);
+    const secondary = Color(0xFF6BB89A);
+    const success = Color(0xFF2F8F72);
+    const warning = Color(0xFFD49A2A);
+    const error = Color(0xFFD45A66);
+    const info = Color(0xFF3D9E7E);
+    const textPrimary = Color(0xFF1E3228);
 
     return AppThemeTokens(
-      pageBackground: const Color(0xFFF5F8F6),
-      shellBackground: const Color(0xFFFAFBFA),
+      pageBackground: const Color(0xFFF3F9F6),
+      shellBackground: const Color(0xFFF6FBF8),
       panelBackground: const Color(0xFFFEFEFD),
       cardBackground: const Color(0xFFFEFEFD),
       elevatedCardBackground: const Color(0xFFFFFFFF),
-      mutedBackground: const Color(0xFFEEF6F2),
-      inputBackground: const Color(0xFFF8FAF8),
-      border: const Color(0xFFDDECE4),
-      divider: const Color(0xFFEAF1ED),
+      mutedBackground: const Color(0xFFE6F3EC),
+      inputBackground: const Color(0xFFF5FAF7),
+      border: const Color(0xFFCDE5D8),
+      divider: const Color(0xFFE3F0E9),
       shadow: primary.withValues(alpha: 0.08),
       focusRing: primary.withValues(alpha: 0.20),
       primaryAccent: primary,
       secondaryAccent: secondary,
       dangerAccent: error,
       warningAccent: warning,
-      iconMuted: const Color(0xFF6D7F73),
-      textMuted: const Color(0xFF6D7F73),
+      iconMuted: const Color(0xFF5F7368),
+      textMuted: const Color(0xFF5F7368),
+      textPrimary: textPrimary,
       success: success,
       warning: warning,
       error: error,
       info: info,
-      successContainer: const Color(0xFFEAF7F1),
-      warningContainer: const Color(0xFFFFF4E0),
-      errorContainer: const Color(0xFFFDECEF),
-      infoContainer: const Color(0xFFEAF2FF),
+      successContainer: const Color(0xFFE0F3EA),
+      warningContainer: const Color(0xFFFFF2DC),
+      errorContainer: const Color(0xFFF9E8EA),
+      infoContainer: const Color(0xFFE6F3EC),
       hoverBackground: primary.withValues(alpha: 0.08),
       menuItemHoverBackground: primary.withValues(alpha: 0.10),
       menuItemSelectedHoverBackground: primary.withValues(alpha: 0.18),
       selectedBackground: primary.withValues(alpha: 0.14),
       disabledBackground: const Color(0xFFE5ECE8),
       disabledText: const Color(0xFF9EABA3),
-      tableHeaderBackground: const Color(0xFFEFF6F2),
+      tableHeaderBackground: const Color(0xFFECF6F1),
       listItemHoverBackground: primary.withValues(alpha: 0.08),
       overlayScrim: const Color(0x59000000),
       primaryHeaderGradient: const LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: [Color(0xFF2E7DB8), Color(0xFF2F8F72)],
+        colors: [Color(0xFF247A60), Color(0xFF3D9E7E), Color(0xFF6BB89A)],
       ),
       subtleHeaderGradient: LinearGradient(
         begin: Alignment.topLeft,
@@ -400,10 +410,10 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
       ),
       chartPalette: const [
         Color(0xFF2F8F72),
-        Color(0xFF2E7DB8),
-        Color(0xFF76A66F),
-        Color(0xFFF5A623),
-        Color(0xFFE85D75),
+        Color(0xFF6BB89A),
+        Color(0xFF3D9E7E),
+        Color(0xFFD49A2A),
+        Color(0xFFD45A66),
       ],
       cardShadow: [
         BoxShadow(
@@ -426,52 +436,54 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
   }
 
   factory AppThemeTokens.peachPink() {
-    const primary = Color(0xFFC97888);
-    const secondary = Color(0xFF8FA7A0);
-    const success = Color(0xFF36B37E);
-    const warning = Color(0xFFF5A623);
-    const error = Color(0xFFE85D75);
-    const info = Color(0xFF5B8DEF);
+    const primary = Color(0xFFD17A88);
+    const secondary = Color(0xFFE5B08A);
+    const success = Color(0xFF4A9E72);
+    const warning = Color(0xFFE0A05A);
+    const error = Color(0xFFD45A66);
+    const info = Color(0xFFC98A70);
+    const textPrimary = Color(0xFF3A2E30);
 
     return AppThemeTokens(
-      pageBackground: const Color(0xFFF9F6F4),
-      shellBackground: const Color(0xFFFCFAF9),
+      pageBackground: const Color(0xFFFAF6F3),
+      shellBackground: const Color(0xFFFCFAF8),
       panelBackground: const Color(0xFFFEFDFC),
       cardBackground: const Color(0xFFFEFDFC),
       elevatedCardBackground: const Color(0xFFFFFFFF),
-      mutedBackground: const Color(0xFFF6EFEC),
+      mutedBackground: const Color(0xFFF6EEEA),
       inputBackground: const Color(0xFFFCFAF8),
-      border: const Color(0xFFEADDE0),
-      divider: const Color(0xFFF0E6E8),
-      shadow: const Color(0xFF3A2F33).withValues(alpha: 0.07),
+      border: const Color(0xFFECD9D4),
+      divider: const Color(0xFFF2E6E2),
+      shadow: const Color(0xFF3A2E30).withValues(alpha: 0.07),
       focusRing: primary.withValues(alpha: 0.20),
       primaryAccent: primary,
       secondaryAccent: secondary,
       dangerAccent: error,
       warningAccent: warning,
-      iconMuted: const Color(0xFF7D6F73),
-      textMuted: const Color(0xFF7D6F73),
+      iconMuted: const Color(0xFF7A6A68),
+      textMuted: const Color(0xFF7A6A68),
+      textPrimary: textPrimary,
       success: success,
       warning: warning,
       error: error,
       info: info,
-      successContainer: const Color(0xFFEAF7F1),
-      warningContainer: const Color(0xFFFFF4E0),
-      errorContainer: const Color(0xFFFDECEF),
-      infoContainer: const Color(0xFFEAF2FF),
+      successContainer: const Color(0xFFEAF5EE),
+      warningContainer: const Color(0xFFFFF0E0),
+      errorContainer: const Color(0xFFF9E8EA),
+      infoContainer: const Color(0xFFF8EDE8),
       hoverBackground: primary.withValues(alpha: 0.08),
       menuItemHoverBackground: primary.withValues(alpha: 0.10),
       menuItemSelectedHoverBackground: primary.withValues(alpha: 0.18),
       selectedBackground: primary.withValues(alpha: 0.14),
       disabledBackground: const Color(0xFFEEE7E5),
       disabledText: const Color(0xFFA99EA1),
-      tableHeaderBackground: const Color(0xFFF6EEF0),
+      tableHeaderBackground: const Color(0xFFF6EEEA),
       listItemHoverBackground: primary.withValues(alpha: 0.08),
       overlayScrim: const Color(0x59000000),
       primaryHeaderGradient: const LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: [Color(0xFFC97888), Color(0xFFDDA0AA), Color(0xFFE8C4C0)],
+        colors: [Color(0xFFC97888), Color(0xFFE09A90), Color(0xFFE8C4B0)],
       ),
       subtleHeaderGradient: LinearGradient(
         begin: Alignment.topLeft,
@@ -482,22 +494,22 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
         ],
       ),
       chartPalette: const [
-        Color(0xFFC97888),
-        Color(0xFF8FA7A0),
-        Color(0xFF7DA7C7),
-        Color(0xFFF5A623),
-        Color(0xFFE85D75),
+        Color(0xFFD17A88),
+        Color(0xFFE5B08A),
+        Color(0xFFE09A90),
+        Color(0xFFE0A05A),
+        Color(0xFFD45A66),
       ],
       cardShadow: [
         BoxShadow(
-          color: const Color(0xFF3A2F33).withValues(alpha: 0.07),
+          color: const Color(0xFF3A2E30).withValues(alpha: 0.07),
           blurRadius: 24,
           offset: const Offset(0, 8),
         ),
       ],
       elevatedShadow: [
         BoxShadow(
-          color: const Color(0xFF3A2F33).withValues(alpha: 0.10),
+          color: const Color(0xFF3A2E30).withValues(alpha: 0.10),
           blurRadius: 28,
           offset: const Offset(0, 12),
         ),
@@ -527,6 +539,7 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
     Color? warningAccent,
     Color? iconMuted,
     Color? textMuted,
+    Color? textPrimary,
     Color? success,
     Color? warning,
     Color? error,
@@ -572,6 +585,7 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
       warningAccent: warningAccent ?? this.warningAccent,
       iconMuted: iconMuted ?? this.iconMuted,
       textMuted: textMuted ?? this.textMuted,
+      textPrimary: textPrimary ?? this.textPrimary,
       success: success ?? this.success,
       warning: warning ?? this.warning,
       error: error ?? this.error,
@@ -633,6 +647,7 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
       warningAccent: Color.lerp(warningAccent, other.warningAccent, t)!,
       iconMuted: Color.lerp(iconMuted, other.iconMuted, t)!,
       textMuted: Color.lerp(textMuted, other.textMuted, t)!,
+      textPrimary: Color.lerp(textPrimary, other.textPrimary, t)!,
       success: Color.lerp(success, other.success, t)!,
       warning: Color.lerp(warning, other.warning, t)!,
       error: Color.lerp(error, other.error, t)!,

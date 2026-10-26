@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
+import '../widgets/themed_dialog_shell.dart';
 
 import '../models/financial_record.dart';
 import '../models/financial_item.dart';
@@ -16,12 +17,10 @@ import '../features/financial/helpers/financial_payment_method_helper.dart';
 import '../features/financial/widgets/financial_patient_info_section.dart';
 import '../features/financial/widgets/financial_detail_stats_section.dart';
 import '../features/financial/widgets/financial_detail_table_header.dart';
-import '../features/financial/widgets/financial_records_list_header.dart';
 import '../features/financial/widgets/financial_detail_record_card.dart';
 import '../features/financial/widgets/financial_detail_editing_item_row.dart';
 import '../features/financial/widgets/financial_record_edit_dialog.dart';
 import '../features/financial/services/financial_detail_service.dart';
-import 'patient_detail_screen.dart';
 import '../utils/log_manager.dart';
 
 class FinancialDetailScreen extends StatefulWidget {
@@ -50,30 +49,16 @@ Future<bool?> showFinancialDetailDialog({
     context: context,
     barrierDismissible: true,
     builder: (context) {
-      final availableHeight = MediaQuery.of(context).size.height * 0.9;
-      return Dialog(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: SizedBox(
-          width: 800,
-          height: availableHeight > 720 ? 720 : availableHeight,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(20),
-            child: MultiProvider(
-              providers: [
-                ChangeNotifierProvider<FinancialProvider>.value(
-                    value: financialProvider),
-                ChangeNotifierProvider<PatientProvider>.value(
-                    value: patientProvider),
-                ChangeNotifierProvider<UserProvider>.value(value: userProvider),
-              ],
-              child: FinancialDetailScreen(
-                patient: patient,
-                initialRecordId: initialRecordId,
-              ),
-            ),
-          ),
+      return MultiProvider(
+        providers: [
+          ChangeNotifierProvider<FinancialProvider>.value(
+              value: financialProvider),
+          ChangeNotifierProvider<PatientProvider>.value(value: patientProvider),
+          ChangeNotifierProvider<UserProvider>.value(value: userProvider),
+        ],
+        child: FinancialDetailScreen(
+          patient: patient,
+          initialRecordId: initialRecordId,
         ),
       );
     },
@@ -222,115 +207,27 @@ class _FinancialDetailScreenState extends State<FinancialDetailScreen> {
     }
   }
 
-  Future<void> _openPatientDetail() async {
-    final result = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
-        builder: (context) => PatientDetailScreen(patient: widget.patient),
-      ),
-    );
-
-    if (result == true) {
-      _hasDataChanged = true;
-      await _loadPatientRecords();
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    final colors = context.colors;
-    // 检查是否在弹窗中显示
-    final isInDialog = ModalRoute.of(context)?.settings.name == null;
-
-    if (isInDialog) {
-      // 弹窗模式：不显示AppBar，直接显示内容
-      return Scaffold(
-        backgroundColor: tokens.cardBackground,
-        body: Column(
-          children: [
-            // 自定义标题栏
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                gradient: tokens.primaryHeaderGradient,
-                borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(20),
-                  topRight: Radius.circular(20),
-                ),
-              ),
-              child: Row(
-                children: [
-                  IconButton(
-                    onPressed: () => Navigator.of(context).pop(_hasDataChanged),
-                    icon: Icon(Icons.arrow_back, color: tokens.cardBackground),
-                    tooltip: '返回',
-                  ),
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: tokens.cardBackground.withValues(alpha: 0.2),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(
-                      Icons.account_balance_wallet,
-                      color: tokens.cardBackground,
-                      size: 20,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      '${widget.patient.name} - 财务详情',
-                      style: TextStyle(
-                        color: tokens.cardBackground,
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: _openPatientDetail,
-                    icon:
-                        Icon(Icons.person_search, color: tokens.cardBackground),
-                    tooltip: '查看患者详情',
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.of(context).pop(_hasDataChanged),
-                    icon: Icon(Icons.close, color: tokens.cardBackground),
-                    tooltip: '关闭',
-                  ),
-                ],
-              ),
-            ),
-            // 内容区域
-            Expanded(child: _buildBody()),
-          ],
-        ),
-      );
-    } else {
-      // 页面模式：显示完整的AppBar
-      return Scaffold(
-        appBar: AppBar(
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back),
-            onPressed: () => Navigator.of(context).pop(_hasDataChanged),
-            tooltip: '返回',
-          ),
-          title: Text('${widget.patient.name} - 财务详情'),
-          backgroundColor: tokens.cardBackground,
-          foregroundColor: colors.onSurface,
-          elevation: 0,
-          actions: [
-            IconButton(
-              onPressed: _openPatientDetail,
-              icon: const Icon(Icons.person_search),
-              tooltip: '查看患者详情',
-            ),
-          ],
-        ),
-        body: _buildBody(),
-      );
-    }
+    return ThemedDialogShell(
+      width: 720,
+      maxHeight: MediaQuery.of(context).size.height * 0.9,
+      header: ThemedDialogHeader(
+        icon: Icons.visibility_rounded,
+        title: '财务详情',
+        subtitle: '${widget.patient.name} · 汇总与收费历史',
+        badge: '查看',
+        onClose: () => Navigator.of(context).pop(_hasDataChanged),
+      ),
+      body: _buildBody(),
+      footer: ThemedDialogFooter(
+        cancelLabel: '关闭',
+        onCancel: () => Navigator.of(context).pop(_hasDataChanged),
+        primaryLabel: '编辑',
+        onPrimary: _patientRecords.isEmpty ? null : _editCurrentFinancialRecord,
+        primaryEnabled: _patientRecords.isNotEmpty && !_isLoading,
+      ),
+    );
   }
 
   Widget _buildBody() {
@@ -338,7 +235,19 @@ class _FinancialDetailScreenState extends State<FinancialDetailScreen> {
     final colors = context.colors;
 
     if (_isLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const CircularProgressIndicator(),
+            const SizedBox(height: 14),
+            Text(
+              '正在加载收费信息…',
+              style: TextStyle(color: context.tokens.textMuted, fontSize: 13.5),
+            ),
+          ],
+        ),
+      );
     }
 
     if (_errorMessage.isNotEmpty) {
@@ -399,56 +308,72 @@ class _FinancialDetailScreenState extends State<FinancialDetailScreen> {
       );
     }
 
-    return Column(
-      children: [
-        // 患者基本信息
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: FinancialPatientInfoSection(
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+      child: Column(
+        children: [
+          FinancialPatientInfoSection(
             patient: widget.patient,
             notes: _getPatientNotes(),
           ),
-        ),
-
-        // 财务统计信息
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: FinancialDetailStatsSection(
+          const SizedBox(height: 12),
+          FinancialDetailStatsSection(
             totalReceivable: _totalReceivable,
             totalPaid: _totalPaid,
             totalOutstanding: _totalOutstanding,
           ),
-        ),
-
-        // 财务记录列表标题
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Padding(
-            padding: const EdgeInsets.only(top: 16, bottom: 8),
-            child: FinancialRecordsListHeader(
-              recordCount: _detailedRecords.length,
-              showProcessingFee: _showProcessingFee,
-              onToggleProcessingFee: () {
-                setState(() {
-                  _showProcessingFee = !_showProcessingFee;
-                });
-              },
-              onAddRecord: _addFinancialRecord,
-            ),
-          ),
-        ),
-
-        // 收费记录面板占满中间剩余区域，超出后在面板内滚动
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Container(
-              decoration: BoxDecoration(
-                color: tokens.cardBackground,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: tokens.border),
+          const SizedBox(height: 12),
+          Expanded(
+            child: ThemedDialogSection(
+              expandChild: true,
+              icon: Icons.receipt_long_rounded,
+              iconColor: tokens.warning,
+              title: '收费记录历史',
+              hint: '${_detailedRecords.length} 条',
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextButton(
+                    onPressed: () {
+                      setState(() {
+                        _showProcessingFee = !_showProcessingFee;
+                      });
+                    },
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(0, 28),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    child: Text(
+                      _showProcessingFee ? '隐藏加工费' : '显示加工费',
+                      style: TextStyle(fontSize: 11.5, color: tokens.textMuted),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  TextButton(
+                    onPressed: _addFinancialRecord,
+                    style: TextButton.styleFrom(
+                      foregroundColor: tokens.primaryAccent,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 6),
+                      minimumSize: const Size(0, 28),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                        side: BorderSide(
+                            color:
+                                tokens.primaryAccent.withValues(alpha: 0.35)),
+                      ),
+                      backgroundColor:
+                          tokens.primaryAccent.withValues(alpha: 0.08),
+                    ),
+                    child: const Text('+ 添加记录',
+                        style: TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w600)),
+                  ),
+                ],
               ),
-              clipBehavior: Clip.antiAlias,
+              padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
               child: Column(
                 children: [
                   const FinancialDetailTableHeader(),
@@ -463,48 +388,21 @@ class _FinancialDetailScreenState extends State<FinancialDetailScreen> {
               ),
             ),
           ),
-        ),
-
-        // 成功消息显示区域（在底部）
-        if (_showSuccessMessage)
-          Padding(
-            padding:
-                const EdgeInsets.only(left: 16, right: 16, bottom: 16, top: 8),
-            child: InlineSuccessMessage(
-              message: _successMessage ?? '',
-              isDelete: _isDeleteMessage,
-              onDismiss: () {
-                setState(() {
-                  _showSuccessMessage = false;
-                });
-              },
+          if (_showSuccessMessage)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: InlineSuccessMessage(
+                message: _successMessage ?? '',
+                isDelete: _isDeleteMessage,
+                onDismiss: () {
+                  setState(() {
+                    _showSuccessMessage = false;
+                  });
+                },
+              ),
             ),
-          ),
-
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              ElevatedButton.icon(
-                onPressed: _editCurrentFinancialRecord,
-                icon: const Icon(Icons.edit, size: 18),
-                label: const Text('编辑'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: tokens.primaryAccent,
-                  foregroundColor: colors.onPrimary,
-                ),
-              ),
-              const SizedBox(width: 12),
-              OutlinedButton.icon(
-                onPressed: () => Navigator.of(context).pop(_hasDataChanged),
-                icon: const Icon(Icons.close, size: 18),
-                label: const Text('取消'),
-              ),
-            ],
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -522,10 +420,18 @@ class _FinancialDetailScreenState extends State<FinancialDetailScreen> {
       }
     }
 
+    final targetId = targetRecord.id;
+    final seed = <FinancialItem>[
+      for (final dr in _detailedRecords)
+        if (dr['item'] is FinancialItem &&
+            (dr['item'] as FinancialItem).financialRecordId == targetId)
+          dr['item'] as FinancialItem,
+    ];
     final changed = await showFinancialRecordEditDialog(
       context: context,
       patient: widget.patient,
       record: targetRecord,
+      initialItems: seed,
     );
     if (changed == true && mounted) {
       _hasDataChanged = true;
@@ -543,7 +449,7 @@ class _FinancialDetailScreenState extends State<FinancialDetailScreen> {
         return notes;
       }
     }
-    return '暂无备注信息';
+    return '暂无备注';
   }
 
   // 获取或创建财务记录

@@ -40,7 +40,7 @@ class _BackupSummaryCardState extends State<BackupSummaryCard> {
 
   Widget _tile(String label, String value, String detail, {Key? valueKey}) =>
       Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
           color: context.tokens.mutedBackground,
           borderRadius: BorderRadius.circular(context.tokens.smallBorderRadius),
@@ -93,6 +93,7 @@ class _BackupSummaryCardState extends State<BackupSummaryCard> {
         ].where((value) => value.isNotEmpty).join(' · ');
         return DataSettingsCard(
           key: const ValueKey('settings-backup-summary'),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             DataSettingsHeading(
@@ -106,7 +107,7 @@ class _BackupSummaryCardState extends State<BackupSummaryCard> {
                     color: settings.autoBackup
                         ? context.tokens.success
                         : context.tokens.iconMuted)),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
             Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Expanded(
                   child: _tile('备份对象', confirmed ? selected.label : '尚未确认',
@@ -123,10 +124,10 @@ class _BackupSummaryCardState extends State<BackupSummaryCard> {
                       valueKey: const ValueKey('backup-summary-last'))),
             ]),
             if (widget.isBackingUp) ...[
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               const LinearProgressIndicator(),
             ],
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
             LayoutBuilder(builder: (context, constraints) {
               final actions = [
                 FilledButton.icon(

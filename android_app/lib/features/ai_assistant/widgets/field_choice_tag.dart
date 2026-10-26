@@ -21,7 +21,7 @@ class FieldChoiceTag extends StatelessWidget {
       'keep' => ('保留', const Color(0xFF2E7D32)),
       'nofill' => ('不补', const Color(0xFF2E7D32)),
       'update' => ('更新', const Color(0xFF1565C0)),
-      'fill' => ('补充', const Color(0xFFE65100)),
+      'fill' => ('补上', const Color(0xFFE65100)),
       _ => ('待选', const Color(0xFF9B6200)),
     };
     return Container(

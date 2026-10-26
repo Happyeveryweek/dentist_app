@@ -87,6 +87,27 @@ void main() {
       expect(explicitVisitScope('应收改成10.5', today: _today), isNull);
       expect(explicitVisitScope('全部数据都录入', today: _today)!.allDates, isTrue);
       expect(explicitVisitScope('识别所有记录', today: _today)!.allDates, isTrue);
+      // 整页／本页等明确全页说法，不要求带“日期”
+      for (final phrase in [
+        '录入整页',
+        '录入整页内容',
+        '录入这一页',
+        '把整页都录进去',
+        '录入本页',
+        '录入此页',
+        '录入该页',
+        '录入整张表',
+        '录入整张纸',
+        '录入整表',
+        '录入全部内容',
+        '录入全部日期',
+      ]) {
+        expect(
+          explicitVisitScope(phrase, today: _today)!.allDates,
+          isTrue,
+          reason: phrase,
+        );
+      }
       expect(
         explicitVisitScope('录入10月19日的', today: _today)!.explicitStart,
         DateTime(2026, 10, 19),
@@ -106,6 +127,24 @@ void main() {
       final todayOnly = explicitVisitScope('只要今天的', today: _today)!;
       expect(todayOnly.allDates, isFalse);
       expect(todayOnly.explicitStart, isNull);
+    });
+  });
+
+  group('整页范围不拦对话修订', () {
+    test('applyDraftCommand 不吞掉整页说法，留给 _recognize', () {
+      final draft = EntryDraft(
+        version: 1,
+        mode: AiSessionMode.patient,
+        scopes: const {},
+        items: [
+          _item('患者 1', {'name': '王新客'}),
+        ],
+      );
+      for (final phrase in ['录入整页', '录入这一页', '把整页都录进去', '应收改成300']) {
+        final outcome = applyDraftCommand(draft, phrase);
+        expect(outcome.changed, isFalse, reason: phrase);
+        expect(outcome.asksSubmit, isFalse, reason: phrase);
+      }
     });
   });
 

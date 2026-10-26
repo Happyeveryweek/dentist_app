@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
+import 'package:dentist_app_windows/widgets/stats/soft_stats_chrome.dart';
 import '../../../models/patient.dart';
 import 'interactable_pie_chart.dart';
 import '../../../widgets/reusable_date_range_picker.dart';
@@ -362,31 +363,16 @@ class PatientStatisticsDialogState extends State<PatientStatisticsDialog> {
   }
 
   Widget _buildPresetButton(String label, String key) {
-    final tokens = context.tokens;
-    final colors = context.colors;
-    final active = _isPresetActive(key);
-    return ElevatedButton(
-      onPressed: () => _applyPreset(key),
-      style: ElevatedButton.styleFrom(
-        backgroundColor: active ? tokens.primaryAccent : tokens.cardBackground,
-        foregroundColor: active ? tokens.cardBackground : colors.onSurface,
-        elevation: active ? 3 : 0,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        side: BorderSide(color: active ? Colors.transparent : tokens.border),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      ),
-      child: Text(label,
-          style: TextStyle(
-              fontSize: 13,
-              color: active ? tokens.cardBackground : colors.onSurface)),
+    return SoftStatsPresetPill(
+      label: label,
+      active: _isPresetActive(key),
+      onTap: () => _applyPreset(key),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    final colors = context.colors;
-
     final totalPatients = _calculateTotalPatients();
     final malePatients = _calculateMalePatients();
     final femalePatients = _calculateFemalePatients();
@@ -400,296 +386,181 @@ class PatientStatisticsDialogState extends State<PatientStatisticsDialog> {
     final sortedNewMonths = monthlyNewData.keys.toList()..sort();
     final sortedVisitMonths = monthlyVisitData.keys.toList()..sort();
     final searchQuery = widget.searchQuery;
+    final malePct =
+        totalPatients == 0 ? 0.0 : malePatients * 100.0 / totalPatients;
+    final femalePct =
+        totalPatients == 0 ? 0.0 : femalePatients * 100.0 / totalPatients;
 
     return Scaffold(
-      appBar: AppBar(
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                gradient: tokens.primaryHeaderGradient,
-                borderRadius: BorderRadius.circular(12),
+      backgroundColor: tokens.pageBackground,
+      body: Column(
+        children: [
+          SoftStatsHeader(
+            title: '患者统计图表',
+            subtitle: 'Patient Statistics · 筛选范围内初诊与分布',
+            actions: [
+              SoftStatsIconBtn(
+                icon: Icons.close,
+                tooltip: '关闭',
+                onTap: () => Navigator.of(context).pop(),
               ),
-              child: Icon(
-                Icons.bar_chart_rounded,
-                color: tokens.cardBackground,
-                size: 24,
-              ),
-            ),
-            const SizedBox(width: 12),
-            const Text(
-              '患者统计图表',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 20,
-              ),
-            ),
-          ],
-        ),
-        backgroundColor: tokens.cardBackground,
-        foregroundColor: colors.onSurface,
-        elevation: 0,
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 4.0),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _buildPresetButton('本月', 'this_month'),
-                const SizedBox(width: 4),
-                _buildPresetButton('上个月', 'last_month'),
-                const SizedBox(width: 4),
-                _buildPresetButton('今年', 'this_year'),
-                const SizedBox(width: 4),
-                _buildPresetButton('上一年', 'last_year'),
-                const SizedBox(width: 4),
-                _buildPresetButton('30天', '30d'),
-                const SizedBox(width: 4),
-                _buildPresetButton('90天', '90d'),
-                const SizedBox(width: 4),
-                _buildPresetButton('半年', '6m'),
-                const SizedBox(width: 4),
-                _buildPresetButton('一年', '12m'),
-                const SizedBox(width: 4),
-                _buildPresetButton('全部', 'all'),
-              ],
-            ),
+            ],
           ),
-          MouseRegion(
-            cursor: SystemMouseCursors.click,
-            child: SizedBox(
-              height: 36,
-              child: Material(
-                color: tokens.cardBackground,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  side: BorderSide(color: tokens.border),
-                ),
-                child: InkWell(
-                  mouseCursor: SystemMouseCursors.click,
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: () async {
-                    await _showCustomDateRangePicker();
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.calendar_today,
-                            size: 16, color: tokens.textMuted),
-                        const SizedBox(width: 6),
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(
-                              minWidth: 140, maxWidth: 180),
-                          child: Text(
-                            '${DateFormat('yyyy-MM-dd').format(_startDate)} - ${DateFormat('yyyy-MM-dd').format(_endDate)}',
-                            style: TextStyle(
-                                color: colors.onSurface, fontSize: 11),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
+          SoftStatsFilterDock(
+            presets: [
+              _buildPresetButton('本月', 'this_month'),
+              _buildPresetButton('上个月', 'last_month'),
+              _buildPresetButton('今年', 'this_year'),
+              _buildPresetButton('上一年', 'last_year'),
+              _buildPresetButton('30天', '30d'),
+              _buildPresetButton('90天', '90d'),
+              _buildPresetButton('半年', '6m'),
+              _buildPresetButton('一年', '12m'),
+              _buildPresetButton('全部', 'all'),
+            ],
+            dateLabel:
+                '${DateFormat('yyyy-MM-dd').format(_startDate)} — ${DateFormat('yyyy-MM-dd').format(_endDate)}',
+            onPickDate: () async {
+              await _showCustomDateRangePicker();
+            },
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (searchQuery != null && searchQuery.isNotEmpty) ...[
+                    SoftStatsInfoBanner(
+                      text:
+                          '当前显示搜索结果的统计数据：$searchQuery${widget.dateFilterType != null ? " (按${widget.dateFilterType == 'first_visit_date' ? '首诊时间' : '最后就诊时间'}筛选)" : ""}',
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  _buildSummaryCards(
+                      totalPatients, malePatients, femalePatients, averageAge,
+                      malePct: malePct, femalePct: femalePct),
+                  const SizedBox(height: 14),
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final totalW = constraints.maxWidth;
+                        final totalH = constraints.maxHeight;
+                        const gap = 12.0;
+                        double rightW = (totalW / 3) < 400 ? 400 : (totalW / 3);
+                        if (rightW > totalW - 300) rightW = totalW - 300;
+                        final double leftW = totalW - rightW - gap;
+
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            SizedBox(
+                              width: leftW,
+                              height: totalH,
+                              child: Column(
+                                children: [
+                                  Expanded(
+                                    child: SoftStatsSectionCard(
+                                      title: '月度初诊患者趋势',
+                                      badge: '按月',
+                                      child: _buildMonthlyNewPatientsChart(
+                                          sortedNewMonths, monthlyNewData),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Expanded(
+                                    child: SoftStatsSectionCard(
+                                      title: '月度就诊患者趋势（含复诊）',
+                                      badge: '含复诊',
+                                      child: _buildMonthlyVisitPatientsChart(
+                                          sortedVisitMonths, monthlyVisitData),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: gap),
+                            SizedBox(
+                              width: rightW,
+                              height: totalH,
+                              child: Column(
+                                children: [
+                                  Expanded(
+                                      child: _buildPieChartCard(
+                                          '地址分布', addressData,
+                                          badge: '可下钻')),
+                                  const SizedBox(height: 12),
+                                  Expanded(
+                                      child: _buildPieChartCard('年龄分布', ageData,
+                                          badge: '5 段')),
+                                  const SizedBox(height: 12),
+                                  Expanded(
+                                      child: _buildPieChartCard(
+                                          '性别分布', genderData,
+                                          badge: '点击筛选')),
+                                ],
+                              ),
+                            ),
+                          ],
+                        );
+                      },
                     ),
                   ),
-                ),
+                ],
               ),
             ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.close),
-            onPressed: () => Navigator.of(context).pop(),
           ),
         ],
-      ),
-      body: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // 显示搜索条件提示
-            if (searchQuery != null && searchQuery.isNotEmpty)
-              Container(
-                padding: const EdgeInsets.all(12),
-                margin: const EdgeInsets.only(bottom: 16),
-                decoration: BoxDecoration(
-                  color: tokens.infoContainer,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: tokens.info),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.info_outline, color: tokens.info, size: 20),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        '当前显示搜索结果的统计数据：$searchQuery${widget.dateFilterType != null ? " (按${widget.dateFilterType == 'first_visit_date' ? '首诊时间' : '最后就诊时间'}筛选)" : ""}',
-                        style: TextStyle(
-                            color: tokens.info,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            _buildSummaryCards(
-                totalPatients, malePatients, femalePatients, averageAge),
-            const SizedBox(height: 20),
-
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final totalW = constraints.maxWidth;
-                  const gap = 12.0;
-                  double rightW = (totalW / 3) < 400 ? 400 : (totalW / 3);
-                  if (rightW > totalW - 300) rightW = totalW - 300;
-                  final double leftW = totalW - rightW - gap;
-
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // 左侧：折线图
-                      SizedBox(
-                        width: leftW,
-                        child: Column(
-                          children: [
-                            Expanded(
-                              child: _buildChartCard(
-                                '月度初诊患者趋势',
-                                _buildMonthlyNewPatientsChart(
-                                    sortedNewMonths, monthlyNewData),
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            Expanded(
-                              child: _buildChartCard(
-                                '月度就诊患者趋势（含复诊）',
-                                _buildMonthlyVisitPatientsChart(
-                                    sortedVisitMonths, monthlyVisitData),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: gap),
-                      // 右侧：饼图
-                      SizedBox(
-                        width: rightW,
-                        child: Column(
-                          children: [
-                            Expanded(
-                                child: _buildPieChartCard('地址分布', addressData)),
-                            const SizedBox(height: 12),
-                            Expanded(
-                                child: _buildPieChartCard('年龄分布', ageData)),
-                            const SizedBox(height: 12),
-                            Expanded(
-                                child: _buildPieChartCard('性别分布', genderData)),
-                          ],
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
 
   Widget _buildSummaryCards(int totalPatients, int malePatients,
-      int femalePatients, double averageAge) {
+      int femalePatients, double averageAge,
+      {double malePct = 0, double femalePct = 0}) {
     final tokens = context.tokens;
     return Row(
       children: [
         Expanded(
-            child: _buildStatCard('总患者数', totalPatients.toString(),
-                Icons.people, tokens.chartPalette[0])),
-        const SizedBox(width: 16),
-        Expanded(
-            child: _buildStatCard('男性患者', malePatients.toString(), Icons.male,
-                tokens.chartPalette[1])),
-        const SizedBox(width: 16),
-        Expanded(
-            child: _buildStatCard('女性患者', femalePatients.toString(),
-                Icons.female, tokens.chartPalette[2])),
-        const SizedBox(width: 16),
-        Expanded(
-            child: _buildStatCard('平均年龄', '${averageAge.toStringAsFixed(1)}岁',
-                Icons.cake, tokens.warning)),
-      ],
-    );
-  }
-
-  Widget _buildStatCard(
-      String title, String value, IconData icon, Color cardColor) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: cardColor.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, color: cardColor, size: 24),
-              const SizedBox(width: 8),
-              Text(
-                title,
-                style: TextStyle(
-                  fontSize: 14,
-                  color: cardColor,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
+          child: SoftStatsKpiCard(
+            label: '总患者数',
+            value: totalPatients.toString(),
+            icon: Icons.people_alt_outlined,
+            accent: tokens.primaryAccent,
+            hint: '筛选范围内初诊患者',
           ),
-          const SizedBox(height: 8),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-              color: cardColor,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildChartCard(String title, Widget chart) {
-    final tokens = context.tokens;
-    final colors = context.colors;
-    return Container(
-      decoration: BoxDecoration(
-        color: tokens.cardBackground,
-        borderRadius: BorderRadius.circular(tokens.borderRadius),
-        boxShadow: tokens.cardShadow,
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              title,
-              style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: colors.onSurface),
-            ),
-            const SizedBox(height: 16),
-            Expanded(child: chart),
-          ],
         ),
-      ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: SoftStatsKpiCard(
+            label: '男性患者',
+            value: malePatients.toString(),
+            icon: Icons.male,
+            accent: tokens.info,
+            hint: '占比 ${malePct.toStringAsFixed(1)}%',
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: SoftStatsKpiCard(
+            label: '女性患者',
+            value: femalePatients.toString(),
+            icon: Icons.female,
+            accent: tokens.secondaryAccent,
+            hint: '占比 ${femalePct.toStringAsFixed(1)}%',
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: SoftStatsKpiCard(
+            label: '平均年龄',
+            value: '${averageAge.toStringAsFixed(1)} 岁',
+            icon: Icons.cake_outlined,
+            accent: tokens.warning,
+            hint: '按当前筛选计算',
+          ),
+        ),
+      ],
     );
   }
 
@@ -1091,42 +962,20 @@ class PatientStatisticsDialogState extends State<PatientStatisticsDialog> {
     );
   }
 
-  Widget _buildPieChartCard(String title, Map<String, int> data) {
-    final tokens = context.tokens;
-    final colors = context.colors;
-    return Container(
-      decoration: BoxDecoration(
-        color: tokens.cardBackground,
-        borderRadius: BorderRadius.circular(tokens.borderRadius),
-        boxShadow: tokens.cardShadow,
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              title,
-              style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: colors.onSurface),
+  Widget _buildPieChartCard(String title, Map<String, int> data,
+      {String? badge}) {
+    return SoftStatsSectionCard(
+      title: title,
+      badge: badge,
+      child: data.isEmpty || data.values.every((v) => v == 0)
+          ? const Center(child: Text('暂无数据'))
+          : InteractablePieChart(
+              data: data,
+              chartType: title,
+              onSectionTap: (String category) {
+                _navigateToFilteredPatients(title, category);
+              },
             ),
-            const SizedBox(height: 16),
-            Expanded(
-              child: data.isEmpty || data.values.every((v) => v == 0)
-                  ? const Center(child: Text('暂无数据'))
-                  : InteractablePieChart(
-                      data: data,
-                      chartType: title,
-                      onSectionTap: (String category) {
-                        _navigateToFilteredPatients(title, category);
-                      },
-                    ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 

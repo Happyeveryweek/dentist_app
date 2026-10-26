@@ -3,12 +3,14 @@ import 'package:intl/intl.dart';
 
 import '../../../../theme/theme_context_extensions.dart';
 import '../../../../widgets/compact_dropdown_form_field.dart';
+import '../../../../widgets/themed_dialog_shell.dart';
 
+/// 单层外框文本输入（label 在上）。
 class PatientFormTextField extends StatelessWidget {
   final TextEditingController controller;
   final String labelText;
   final String hintText;
-  final IconData icon;
+  final IconData? icon;
   final TextInputType? keyboardType;
   final String? Function(String?)? validator;
   final VoidCallback? onTap;
@@ -18,13 +20,14 @@ class PatientFormTextField extends StatelessWidget {
   final int maxLines;
   final TextAlignVertical? textAlignVertical;
   final bool enabled;
+  final bool requiredField;
 
   const PatientFormTextField({
     Key? key,
     required this.controller,
     required this.labelText,
     required this.hintText,
-    required this.icon,
+    this.icon,
     this.keyboardType,
     this.validator,
     this.onTap,
@@ -34,73 +37,45 @@ class PatientFormTextField extends StatelessWidget {
     this.maxLines = 1,
     this.textAlignVertical,
     this.enabled = true,
+    this.requiredField = false,
   }) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    final colors = context.colors;
-    return TextFormField(
-      controller: controller,
-      enabled: enabled,
-      keyboardType: keyboardType,
-      validator: validator,
-      onTap: onTap,
-      onChanged: onChanged,
-      onEditingComplete: onEditingComplete,
-      onFieldSubmitted: onFieldSubmitted,
-      maxLines: maxLines,
-      textAlignVertical: textAlignVertical ?? TextAlignVertical.center,
-      decoration: InputDecoration(
-        labelText: labelText,
-        hintText: hintText,
-        prefixIcon: Icon(
-          icon,
-          color: enabled ? tokens.primaryAccent : tokens.iconMuted,
+    return ThemedDialogLabeledField(
+      label: labelText,
+      icon: icon,
+      requiredField: requiredField,
+      child: Opacity(
+        opacity: enabled ? 1 : 0.72,
+        child: TextFormField(
+          controller: controller,
+          enabled: enabled,
+          keyboardType: keyboardType,
+          validator: validator,
+          onTap: onTap,
+          onChanged: onChanged,
+          onEditingComplete: onEditingComplete,
+          onFieldSubmitted: onFieldSubmitted,
+          maxLines: maxLines,
+          textAlignVertical: textAlignVertical ??
+              (maxLines > 1 ? TextAlignVertical.top : TextAlignVertical.center),
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+            color: enabled ? context.colors.onSurface : tokens.disabledText,
+            height: 1.25,
+          ),
+          decoration: ThemedDialogLabeledField.decoration(
+            context,
+            hint: hintText,
+          ).copyWith(
+            contentPadding: maxLines > 1
+                ? const EdgeInsets.symmetric(horizontal: 11, vertical: 10)
+                : const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
+          ),
         ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: tokens.divider.withValues(alpha: 0.5)),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: tokens.divider.withValues(alpha: 0.5)),
-        ),
-        disabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: tokens.border),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: tokens.primaryAccent, width: 2),
-        ),
-        errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: tokens.error),
-        ),
-        filled: true,
-        fillColor: enabled
-            ? tokens.cardBackground.withValues(alpha: 0.8)
-            : tokens.disabledBackground,
-        contentPadding: maxLines > 1
-            ? const EdgeInsets.symmetric(horizontal: 16, vertical: 16)
-            : const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        labelStyle: TextStyle(
-          color: enabled ? colors.onSurfaceVariant : tokens.disabledText,
-          fontWeight: FontWeight.w500,
-        ),
-        hintStyle: TextStyle(
-          color: enabled
-              ? colors.onSurfaceVariant.withValues(alpha: 0.6)
-              : tokens.disabledText.withValues(alpha: 0.6),
-        ),
-        alignLabelWithHint: true,
-      ),
-      style: TextStyle(
-        color: enabled ? colors.onSurface : tokens.disabledText,
-        fontSize: 14,
-        fontWeight: FontWeight.w500,
-        height: 1.2,
       ),
     );
   }
@@ -109,73 +84,52 @@ class PatientFormTextField extends StatelessWidget {
 class PatientFormDropdown extends StatelessWidget {
   final String value;
   final String labelText;
-  final IconData icon;
+  final IconData? icon;
   final List<CompactDropdownItem<String>> items;
   final ValueChanged<String?> onChanged;
   final bool enabled;
+  final bool requiredField;
 
   const PatientFormDropdown({
     Key? key,
     required this.value,
     required this.labelText,
-    required this.icon,
+    this.icon,
     required this.items,
     required this.onChanged,
     this.enabled = true,
+    this.requiredField = false,
   }) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    final colors = context.colors;
-    return CompactDropdownFormField<String>(
-      value: value,
-      itemHeight: 36,
-      menuMaxHeight: 88,
-      decoration: InputDecoration(
-        labelText: labelText,
-        prefixIcon: Icon(
-          icon,
-          color: enabled ? tokens.primaryAccent : tokens.iconMuted,
-        ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: tokens.divider.withValues(alpha: 0.5)),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: tokens.divider.withValues(alpha: 0.5)),
-        ),
-        disabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: tokens.border),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: tokens.primaryAccent, width: 2),
-        ),
-        filled: true,
-        fillColor: enabled
-            ? tokens.cardBackground.withValues(alpha: 0.8)
-            : tokens.disabledBackground,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        labelStyle: TextStyle(
-          color: enabled ? colors.onSurfaceVariant : tokens.disabledText,
-          fontWeight: FontWeight.w500,
+    return ThemedDialogLabeledField(
+      label: labelText,
+      icon: icon,
+      requiredField: requiredField,
+      child: Opacity(
+        opacity: enabled ? 1 : 0.72,
+        child: CompactDropdownFormField<String>(
+          value: value,
+          itemHeight: 36,
+          menuMaxHeight: 88,
+          decoration: ThemedDialogLabeledField.decoration(
+            context,
+            hint: labelText,
+          ),
+          items: items,
+          enabled: enabled,
+          selectedItemBuilder: (context, selectedValue) => Text(
+            selectedValue,
+            style: TextStyle(
+              color: context.colors.onSurface,
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          onChanged: onChanged,
         ),
       ),
-      items: items,
-      enabled: enabled,
-      selectedItemBuilder: (context, selectedValue) => Text(
-        selectedValue,
-        style: TextStyle(
-          color: colors.onSurface,
-          fontSize: 14,
-          fontWeight: FontWeight.w500,
-        ),
-      ),
-      onChanged: onChanged,
     );
   }
 }
@@ -185,6 +139,7 @@ class PatientFormDateField extends StatelessWidget {
   final DateTime date;
   final VoidCallback onTap;
   final bool enabled;
+  final bool requiredField;
 
   const PatientFormDateField({
     Key? key,
@@ -192,55 +147,43 @@ class PatientFormDateField extends StatelessWidget {
     required this.date,
     required this.onTap,
     this.enabled = true,
+    this.requiredField = false,
   }) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    final colors = context.colors;
-    return InkWell(
-      mouseCursor: SystemMouseCursors.click,
-      onTap: enabled ? onTap : null,
-      borderRadius: BorderRadius.circular(12),
-      child: InputDecorator(
-        decoration: InputDecoration(
-          labelText: labelText,
-          prefixIcon: Icon(
-            Icons.calendar_today,
-            color: enabled ? tokens.primaryAccent : tokens.iconMuted,
-            size: 20,
-          ),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide:
-                BorderSide(color: tokens.divider.withValues(alpha: 0.5)),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide:
-                BorderSide(color: tokens.divider.withValues(alpha: 0.5)),
-          ),
-          disabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide(color: tokens.border),
-          ),
-          filled: true,
-          fillColor: enabled
-              ? tokens.cardBackground.withValues(alpha: 0.8)
-              : tokens.disabledBackground,
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          labelStyle: TextStyle(
-            color: enabled ? colors.onSurfaceVariant : tokens.disabledText,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-        child: Text(
-          DateFormat('yyyy-MM-dd').format(date),
-          style: TextStyle(
-            color: enabled ? colors.onSurface : tokens.disabledText,
-            fontSize: 14,
-            fontWeight: FontWeight.w500,
+    return ThemedDialogLabeledField(
+      label: labelText,
+      icon: Icons.calendar_today_outlined,
+      requiredField: requiredField,
+      child: InkWell(
+        mouseCursor:
+            enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        onTap: enabled ? onTap : null,
+        borderRadius: BorderRadius.circular(10),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  DateFormat('yyyy-MM-dd').format(date),
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: enabled
+                        ? context.colors.onSurface
+                        : tokens.disabledText,
+                  ),
+                ),
+              ),
+              Icon(
+                Icons.event_outlined,
+                size: 16,
+                color: enabled ? tokens.textMuted : tokens.disabledText,
+              ),
+            ],
           ),
         ),
       ),

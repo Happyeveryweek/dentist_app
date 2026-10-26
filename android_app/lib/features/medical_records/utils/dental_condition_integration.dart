@@ -104,6 +104,33 @@ class DentalConditionIntegration {
     return result;
   }
 
+  /// 获取所有可用的牙齿状况日期（最新在前）
+  static List<String> getAvailableDates(Map<String, dynamic> dentalData) {
+    if (dentalData.isEmpty) {
+      return [];
+    }
+
+    final dates = <String>[];
+    dentalData.forEach((key, value) {
+      if (key.startsWith('date-') &&
+          value != null &&
+          value.toString().isNotEmpty) {
+        dates.add(value.toString());
+      }
+    });
+
+    final uniqueDates = dates.toSet().toList();
+    uniqueDates.sort((a, b) {
+      try {
+        return DateTime.parse(b).compareTo(DateTime.parse(a));
+      } catch (_) {
+        return b.compareTo(a);
+      }
+    });
+
+    return uniqueDates;
+  }
+
   /// 格式化日期显示
   ///
   /// [dateString] 日期字符串

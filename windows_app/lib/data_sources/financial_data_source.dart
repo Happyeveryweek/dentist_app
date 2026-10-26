@@ -36,6 +36,9 @@ abstract class FinancialDataSource {
     DateTime? startDate,
     DateTime? endDate,
     String? doctorFilter,
+
+    /// 仅返回欠费（应收 - 已收 > 0）的患者。
+    bool debtOnly = false,
   });
 
   /// 获取某患者最近更新的财务记录

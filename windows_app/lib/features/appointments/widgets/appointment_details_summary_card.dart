@@ -34,26 +34,26 @@ class AppointmentDetailsSummaryCard extends StatelessWidget {
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
                 Container(
-                  width: 64,
-                  height: 64,
+                  width: 48,
+                  height: 48,
                   decoration: BoxDecoration(
-                    color: tokens.primaryAccent,
-                    shape: BoxShape.circle,
+                    gradient: tokens.primaryHeaderGradient,
+                    borderRadius: BorderRadius.circular(14),
                   ),
                   child: Icon(
                     Icons.event_note_rounded,
                     color: context.colors.onPrimary,
-                    size: 28,
+                    size: 24,
                   ),
                 ),
-                const SizedBox(width: 20),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -62,7 +62,7 @@ class AppointmentDetailsSummaryCard extends StatelessWidget {
                         DateFormat('yyyy年MM月dd日 EEEE', 'zh_CN')
                             .format(appointment.appointmentDate),
                         style: const TextStyle(
-                            fontSize: 20, fontWeight: FontWeight.bold),
+                            fontSize: 16, fontWeight: FontWeight.bold),
                       ),
                       const SizedBox(height: 4),
                       Text(

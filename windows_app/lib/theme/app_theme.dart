@@ -254,7 +254,7 @@ class AppTheme {
       error: tokens.error,
       onPrimary: Colors.white,
       onSecondary: Colors.white,
-      onSurface: const Color(0xFF111111),
+      onSurface: tokens.textPrimary,
       onError: Colors.white,
       brightness: Brightness.light,
     );
@@ -272,7 +272,7 @@ class AppTheme {
       useMaterial3: true,
       appBarTheme: AppBarTheme(
         backgroundColor: tokens.shellBackground,
-        foregroundColor: const Color(0xFF111111),
+        foregroundColor: tokens.textPrimary,
         elevation: 0,
         titleTextStyle: titleStyle.copyWith(fontSize: 18),
         iconTheme: IconThemeData(color: tokens.primaryAccent),
@@ -392,7 +392,7 @@ class AppTheme {
       ),
       snackBarTheme: SnackBarThemeData(
         backgroundColor: tokens.panelBackground,
-        contentTextStyle: const TextStyle(color: Color(0xFF111111)),
+        contentTextStyle: TextStyle(color: tokens.textPrimary),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(tokens.smallBorderRadius),
         ),

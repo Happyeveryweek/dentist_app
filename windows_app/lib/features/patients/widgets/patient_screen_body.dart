@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import '../../../theme/theme_context_extensions.dart';
 import '../../../widgets/mysql_connection_warning.dart';
+import '../../../widgets/data_list/data_list.dart';
 import '../../../widgets/pagination_control.dart';
+import 'patient_list_item.dart';
 import 'patient_empty_state.dart';
 import 'patient_filter_bar.dart';
 import 'patient_search_bar.dart';
@@ -30,6 +32,7 @@ class PatientScreenBody extends StatelessWidget {
   final int currentPage;
   final int patientsPerPage;
   final ValueChanged<int> onPageChanged;
+  final ValueChanged<int>? onPageSizeChanged;
 
   const PatientScreenBody({
     Key? key,
@@ -56,6 +59,7 @@ class PatientScreenBody extends StatelessWidget {
     required this.currentPage,
     required this.patientsPerPage,
     required this.onPageChanged,
+    this.onPageSizeChanged,
   }) : super(key: key);
 
   @override
@@ -97,16 +101,16 @@ class PatientScreenBody extends StatelessWidget {
                         ),
                 )
               else
-                Column(
-                  children: [
-                    Expanded(child: patientsList),
-                    PaginationControl(
-                      currentPage: currentPage,
-                      pageSize: patientsPerPage,
-                      totalRecords: totalPatients,
-                      onPageChanged: onPageChanged,
-                    ),
-                  ],
+                DataListCard(
+                  columns: patientListColumns,
+                  body: patientsList,
+                  footer: PaginationControl(
+                    currentPage: currentPage,
+                    pageSize: patientsPerPage,
+                    totalRecords: totalPatients,
+                    onPageChanged: onPageChanged,
+                    onPageSizeChanged: onPageSizeChanged,
+                  ),
                 ),
               if (isLoading && hasPatients)
                 Positioned.fill(

@@ -99,7 +99,11 @@ class _AppLifecycleManagerState extends State<AppLifecycleManager>
       AppLogger.info('🔄 MySQL模式：暂停后台健康检查');
       dbProvider.pauseMySqlHealthMonitoring();
     } else {
-      AppLogger.info('📱 SQLite模式：无需后台连接管理');
+      AppLogger.info(
+        SyncRuntime.instance.session != null
+            ? '🔄 本地副本模式：主库连接由 SyncRuntime 管理，不执行旧后台连接管理'
+            : '📱 当前数据源 ${dbProvider.dataSourceLabel}：不执行旧后台连接管理',
+      );
     }
   }
 
@@ -125,7 +129,11 @@ class _AppLifecycleManagerState extends State<AppLifecycleManager>
           _handleShortBackgroundReturn(dbProvider);
         }
       } else {
-        AppLogger.info('📱 SQLite模式：无需连接恢复检查');
+        AppLogger.info(
+          SyncRuntime.instance.session != null
+              ? '🔄 本地副本模式：前台恢复交由 SyncRuntime 探测主库，不执行旧连接恢复检查'
+              : '📱 当前数据源 ${dbProvider.dataSourceLabel}：不执行旧连接恢复检查',
+        );
       }
     }
 

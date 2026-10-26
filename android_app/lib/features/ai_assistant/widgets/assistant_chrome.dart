@@ -34,7 +34,9 @@ class AssistantHeader extends StatelessWidget {
     return Material(
       color: AssistantVisual.surface,
       child: Container(
-        height: AssistantVisual.headerHeight,
+        constraints: const BoxConstraints(
+          minHeight: AssistantVisual.headerHeight,
+        ),
         decoration: const BoxDecoration(
           border: Border(bottom: BorderSide(color: AssistantVisual.line)),
         ),
@@ -53,6 +55,7 @@ class AssistantHeader extends StatelessWidget {
             const SizedBox(width: 4),
             Expanded(
               child: Column(
+                mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [

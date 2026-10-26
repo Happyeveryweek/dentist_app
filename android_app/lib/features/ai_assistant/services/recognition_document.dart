@@ -34,6 +34,7 @@ RecognitionDocument parseRecognition(Map<String, Object?> json) {
     throw RecognitionParseException('识别结果缺少记录列表，没有写入。');
   }
   final rows = <PaperRow>[];
+  final seenRows = <String>{};
   for (final raw in rawRows) {
     if (raw is! Map) {
       throw RecognitionParseException('有一行识别结果不是记录，没有写入。');
@@ -43,6 +44,9 @@ RecognitionDocument parseRecognition(Map<String, Object?> json) {
     final rowIndex = row['rowIndex'];
     if (imageId is! String || imageId.trim().isEmpty || rowIndex is! int) {
       throw RecognitionParseException('有一行缺少图片或行号，没有写入。');
+    }
+    if (!seenRows.add('$imageId#$rowIndex')) {
+      throw RecognitionParseException('同一图片行号出现多次，无法确认字段归属，请重新识别或核对原图。');
     }
     rows.add(
       PaperRow(
@@ -110,6 +114,13 @@ QuerySpec? querySpecFromModel(Map<String, Object?> json) {
     'direction',
     'limit',
     'offset',
+    'view',
+    'phone',
+    'recordNumber',
+    'status',
+    'supplier',
+    'lowStock',
+    'highestOnly',
   };
   if (json.keys.any((key) => !allowed.contains(key))) return null;
   final kind = json['kind'];
@@ -140,6 +151,11 @@ QuerySpec? querySpecFromModel(Map<String, Object?> json) {
     'start',
     'end',
     'orderBy',
+    'view',
+    'phone',
+    'recordNumber',
+    'status',
+    'supplier',
   ]) {
     if (json[key] != null && json[key] is! String) return null;
   }
@@ -178,7 +194,9 @@ QuerySpec? querySpecFromModel(Map<String, Object?> json) {
       offset is! int ||
       offset < 0 ||
       offset > maxQueryOffset ||
-      json['latestDayTies'] != null && json['latestDayTies'] is! bool) {
+      json['latestDayTies'] != null && json['latestDayTies'] is! bool ||
+      json['lowStock'] != null && json['lowStock'] is! bool ||
+      json['highestOnly'] != null && json['highestOnly'] is! bool) {
     return null;
   }
   if (subject != 'charge' && amount != null ||
@@ -188,7 +206,7 @@ QuerySpec? querySpecFromModel(Map<String, Object?> json) {
       subject != 'charge' && json['latestDayTies'] == true) {
     return null;
   }
-  return QuerySpec(
+  final spec = QuerySpec(
     kind: QueryKind.query,
     subject: subject,
     message: _optionalText(json['message']),
@@ -202,7 +220,15 @@ QuerySpec? querySpecFromModel(Map<String, Object?> json) {
     direction: direction as String,
     limit: limit,
     offset: offset,
+    view: json['view'] as String? ?? 'records',
+    phone: _optionalText(json['phone']),
+    recordNumber: _optionalText(json['recordNumber']),
+    status: _optionalText(json['status']),
+    supplier: _optionalText(json['supplier']),
+    lowStock: json['lowStock'] == true,
+    highestOnly: json['highestOnly'] == true,
   );
+  return spec.valid ? spec : null;
 }
 
 String? _optionalText(Object? value) {
@@ -246,11 +272,15 @@ ToothCross? _tooth(Object? value) {
     if (raw is! String) {
       throw RecognitionParseException('牙位格式不对，没有写入。');
     }
-    return raw;
+    return compactToothQuadrant(raw);
   }
 
   final uncertain = value['uncertain'];
   if (uncertain is! bool) {
+    throw RecognitionParseException('牙位格式不对，没有写入。');
+  }
+  final noteRaw = value['note'];
+  if (noteRaw != null && noteRaw is! String) {
     throw RecognitionParseException('牙位格式不对，没有写入。');
   }
   return ToothCross(
@@ -258,7 +288,7 @@ ToothCross? _tooth(Object? value) {
     topRight: side('topRight'),
     bottomLeft: side('bottomLeft'),
     bottomRight: side('bottomRight'),
-    note: side('note'),
+    note: noteRaw is String ? noteRaw : '',
     uncertain: uncertain,
   );
 }

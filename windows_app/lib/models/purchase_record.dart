@@ -7,6 +7,7 @@ class PurchaseRecord {
   final int? id;
   final DateTime purchaseDate;
   final int totalQuantity;
+  final int itemCount;
   final double totalAmount;
   final String? supplier;
   final String? doctor;
@@ -18,6 +19,7 @@ class PurchaseRecord {
     this.id,
     required this.purchaseDate,
     required this.totalQuantity,
+    this.itemCount = 0,
     required this.totalAmount,
     this.supplier,
     this.doctor,
@@ -78,6 +80,7 @@ class PurchaseRecord {
       id: _parseIntOrNull(map['id']),
       purchaseDate: purchaseDate,
       totalQuantity: _parseInt(map['total_quantity']),
+      itemCount: _parseInt(map['item_count']),
       totalAmount: _parseDouble(map['total_amount']),
       supplier: _parseStringOrNull(map['supplier']),
       doctor: _parseStringOrNull(map['doctor']),
@@ -135,6 +138,7 @@ class PurchaseRecord {
     int? id,
     DateTime? purchaseDate,
     int? totalQuantity,
+    int? itemCount,
     double? totalAmount,
     String? supplier,
     String? doctor,
@@ -146,6 +150,7 @@ class PurchaseRecord {
       id: id ?? this.id,
       purchaseDate: purchaseDate ?? this.purchaseDate,
       totalQuantity: totalQuantity ?? this.totalQuantity,
+      itemCount: itemCount ?? this.itemCount,
       totalAmount: totalAmount ?? this.totalAmount,
       supplier: supplier ?? this.supplier,
       doctor: doctor ?? this.doctor,

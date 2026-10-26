@@ -8,6 +8,7 @@ class MaterialDropdownField extends StatelessWidget {
   final IconData icon;
   final List<String> items;
   final Function(String?) onChanged;
+  final bool isReadOnly;
 
   const MaterialDropdownField({
     Key? key,
@@ -16,34 +17,52 @@ class MaterialDropdownField extends StatelessWidget {
     required this.icon,
     required this.items,
     required this.onChanged,
+    this.isReadOnly = false,
   }) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.tokens;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
-            Icon(icon, size: 20, color: context.tokens.primaryAccent),
-            const SizedBox(width: 8),
+            Icon(icon, size: 15, color: tokens.primaryAccent),
+            const SizedBox(width: 5),
             Text(
               label,
               style: TextStyle(
-                fontSize: 16,
+                fontSize: 12,
                 fontWeight: FontWeight.w600,
+                height: 1.1,
                 color: context.colors.onSurface,
               ),
             ),
           ],
         ),
-        const SizedBox(height: 8),
-        MaterialDropdownContainer(
-          value: value,
-          items: items,
-          onChanged: onChanged,
-          hintText: '请选择$label',
-        ),
+        const SizedBox(height: 5),
+        if (isReadOnly)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
+            decoration: BoxDecoration(
+              color: tokens.mutedBackground,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: tokens.border),
+            ),
+            child: Text(
+              value.trim().isEmpty ? '未设置' : value,
+              style: TextStyle(fontSize: 13, color: context.colors.onSurface),
+            ),
+          )
+        else
+          MaterialDropdownContainer(
+            value: value,
+            items: items,
+            onChanged: onChanged,
+            hintText: '请选择$label',
+          ),
       ],
     );
   }

@@ -296,13 +296,6 @@ class DatabaseProvider extends ChangeNotifier {
     return await _sqliteService.initSQLiteDatabase();
   }
 
-  // 确保SQLite数据库可用的方法（紧急情况使用）
-  Future<void> ensureSQLiteDatabase() async {
-    await _sqliteService.ensureSQLiteDatabase();
-    _database = _sqliteService.database;
-    _updateServiceConnections();
-  }
-
   // 数据库备份方法（委托给 DatabaseBackupService）
   Future<String> backupDatabase({
     String? backupPath,
@@ -310,7 +303,8 @@ class DatabaseProvider extends ChangeNotifier {
     Function(String)? onLogFailure,
     String? backupDataSource,
   }) async {
-    if (boundReplicaSession != null || SyncRuntime.instance.requiresConfiguredSession) {
+    if (boundReplicaSession != null ||
+        SyncRuntime.instance.requiresConfiguredSession) {
       throw StateError('新版数据源备份必须在“备份与恢复”明确选择主库、专属副本或独立 SQLite；旧二值备份入口已停用');
     }
     _syncMysqlConnectionFromService();
@@ -495,15 +489,7 @@ class DatabaseProvider extends ChangeNotifier {
       // 初始化新数据源连接
       LogManager.w('DatabaseProvider', '初始化新数据源连接...');
       if (targetType == DataSourceType.sqlite) {
-        try {
-          LogManager.w(
-              'DatabaseProvider', '使用自定义SQLite路径初始化数据库: $_customSqliteDbPath');
-          await initDatabase(customPath: _customSqliteDbPath);
-        } catch (e) {
-          LogManager.e('DatabaseProvider', '常规SQLite初始化失败，尝试紧急初始化', error: e);
-          // 如果常规初始化失败，尝试紧急初始化
-          await ensureSQLiteDatabase();
-        }
+        await initDatabase(customPath: _customSqliteDbPath);
       } else if (targetType == DataSourceType.mysql) {
         await initDatabase(mysqlSettings: mysqlSettings);
       }

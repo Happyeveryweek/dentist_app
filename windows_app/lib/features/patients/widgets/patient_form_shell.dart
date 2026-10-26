@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../../../theme/theme_context_extensions.dart';
+import '../../../widgets/themed_dialog_shell.dart';
 
+/// 表单顶栏：复用 ThemedDialogHeader。
 class PatientFormHeader extends StatelessWidget {
   final bool isEditingExistingPatient;
   final bool isNewPatient;
@@ -18,71 +20,124 @@ class PatientFormHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    final colors = context.colors;
+    final editing = isEditingExistingPatient || !isNewPatient;
+    final name = editingPatientName;
+    return ThemedDialogHeader(
+      icon: editing ? Icons.edit_rounded : Icons.person_add_alt_1_rounded,
+      title: isEditingExistingPatient && name != null && name.isNotEmpty
+          ? '编辑患者 · $name'
+          : (isNewPatient ? '添加患者' : '编辑患者'),
+      subtitle: isNewPatient ? '创建档案并录入首诊牙齿状况' : '更新档案 / 牙齿状况 / 下次预约',
+      badge: isNewPatient ? '新建' : '编辑',
+      onClose: onClose,
+    );
+  }
+}
 
+/// Hero 身份条：头像字 + 标题说明 + 病历号芯片。
+class PatientFormHeroBanner extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final String? medicalRecordLabel;
+  final String? avatarGlyph;
+
+  const PatientFormHeroBanner({
+    Key? key,
+    required this.title,
+    required this.subtitle,
+    this.medicalRecordLabel,
+    this.avatarGlyph,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final glyph = (avatarGlyph != null && avatarGlyph!.isNotEmpty)
+        ? String.fromCharCodes(avatarGlyph!.runes.take(1))
+        : '新';
     return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
-        gradient: tokens.primaryHeaderGradient,
-        borderRadius: const BorderRadius.only(
-          topLeft: Radius.circular(20),
-          topRight: Radius.circular(20),
+        gradient: LinearGradient(
+          colors: [
+            tokens.primaryAccent.withValues(alpha: 0.10),
+            tokens.cardBackground,
+          ],
         ),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: tokens.border),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: colors.onPrimary.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(
-                  isEditingExistingPatient
-                      ? Icons.edit
-                      : (isNewPatient ? Icons.person_add : Icons.edit),
-                  color: colors.onPrimary,
-                  size: 18,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Text(
-                isEditingExistingPatient
-                    ? '编辑患者 ($editingPatientName)'
-                    : (isNewPatient ? '添加患者' : '编辑患者'),
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w600,
-                  color: colors.onPrimary,
-                  shadows: [
-                    Shadow(
-                      offset: const Offset(0, 1),
-                      blurRadius: 2,
-                      color: colors.shadow.withValues(alpha: 0.26),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
           Container(
+            width: 56,
+            height: 56,
             decoration: BoxDecoration(
-              color: colors.onPrimary.withValues(alpha: 0.2),
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(18),
+              gradient: LinearGradient(
+                colors: [tokens.primaryAccent, tokens.secondaryAccent],
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: tokens.primaryAccent.withValues(alpha: 0.28),
+                  blurRadius: 18,
+                  offset: const Offset(0, 8),
+                ),
+              ],
             ),
-            child: IconButton(
-              icon: Icon(Icons.close, color: colors.onPrimary, size: 18),
-              onPressed: onClose,
-              splashRadius: 16,
-              tooltip: '关闭',
-              padding: const EdgeInsets.all(4),
-              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            alignment: Alignment.center,
+            child: Text(
+              glyph,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 22,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: context.colors.onSurface,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: tokens.textMuted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (medicalRecordLabel != null && medicalRecordLabel!.isNotEmpty)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: tokens.primaryAccent.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: tokens.primaryAccent.withValues(alpha: 0.22),
+                ),
+              ),
+              child: Text(
+                medicalRecordLabel!,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.primaryAccent,
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -95,32 +150,26 @@ class PatientFormPermissionNotice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-
     return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: tokens.warningContainer,
+        color: tokens.warning.withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: tokens.warning.withValues(alpha: 0.3),
-          width: 1,
-        ),
+        border: Border.all(color: tokens.warning.withValues(alpha: 0.28)),
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            Icons.info_outline,
-            color: tokens.warning,
-            size: 20,
-          ),
-          const SizedBox(width: 12),
+          Icon(Icons.info_outline_rounded, color: tokens.warning, size: 18),
+          const SizedBox(width: 10),
           Expanded(
             child: Text(
               '您正在编辑其他医生的患者，只能修改牙齿状况部分，其他信息为只读状态',
               style: TextStyle(
-                color: tokens.warning,
-                fontSize: 14,
+                color:
+                    Color.lerp(tokens.warning, const Color(0xFF8A6420), 0.35),
+                fontSize: 12.5,
+                height: 1.45,
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -147,113 +196,14 @@ class PatientFormActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    final colors = context.colors;
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        gradient: tokens.subtleHeaderGradient,
-        borderRadius: const BorderRadius.only(
-          bottomLeft: Radius.circular(20),
-          bottomRight: Radius.circular(20),
-        ),
-        border: Border(
-          top: BorderSide(
-            color: tokens.divider.withValues(alpha: 0.3),
-            width: 1,
-          ),
-        ),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: tokens.divider.withValues(alpha: 0.5),
-                width: 1,
-              ),
-            ),
-            child: TextButton(
-              onPressed: onCancel,
-              style: TextButton.styleFrom(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 12,
-                ),
-                foregroundColor: colors.onSurfaceVariant,
-              ),
-              child: const Text(
-                '取消',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
-              ),
-            ),
-          ),
-          const SizedBox(width: 16),
-          Container(
-            decoration: BoxDecoration(
-              gradient: tokens.primaryHeaderGradient,
-              borderRadius: BorderRadius.circular(12),
-              boxShadow: [
-                BoxShadow(
-                  color: tokens.primaryAccent.withValues(alpha: 0.3),
-                  blurRadius: 8,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            child: ElevatedButton(
-              onPressed: isLoading ? null : onSave,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.transparent,
-                shadowColor: Colors.transparent,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 32,
-                  vertical: 16,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (isLoading) ...[
-                    SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        color: colors.onPrimary,
-                        strokeWidth: 2,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      isEditMode ? '更新中...' : '保存中...',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: colors.onPrimary,
-                      ),
-                    ),
-                  ] else ...[
-                    Text(
-                      isEditMode ? '更新' : '保存',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: colors.onPrimary,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
+    return ThemedDialogFooter(
+      onCancel: isLoading ? null : onCancel,
+      cancelEnabled: !isLoading,
+      primaryLabel: isLoading
+          ? (isEditMode ? '更新中...' : '保存中...')
+          : (isEditMode ? '更新' : '保存'),
+      primaryEnabled: !isLoading,
+      onPrimary: isLoading ? null : onSave,
     );
   }
 }

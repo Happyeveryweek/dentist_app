@@ -124,6 +124,9 @@ class MedicalRecordTemplate {
     );
   }
 
+  /// 是否为主疾病类型（无父级）
+  bool get isMainType => parentName?.isEmpty ?? true;
+
   @override
   String toString() {
     return 'MedicalRecordTemplate{id: $id, category: $category, name: $name, parentName: $parentName, isActive: $isActive}';

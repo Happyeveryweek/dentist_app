@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../widgets/brand/brand_tooth_mark.dart';
 import 'package:provider/provider.dart';
 
 import '../features/home/widgets/home_widgets.dart';
@@ -30,6 +31,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   UserProvider? _observedUserProvider;
+  bool _loginRedirectScheduled = false;
   // 页面列表
   final List<Widget> _allPages = [
     const ModernDashboardScreen(),
@@ -263,11 +265,36 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  void _redirectToLoginIfStillSignedOut(UserProvider userProvider) {
+    if (_loginRedirectScheduled) return;
+    _loginRedirectScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (userProvider.currentUser != null) {
+        _loginRedirectScheduled = false;
+        return;
+      }
+      final navigator = Navigator.of(context);
+      final route = ModalRoute.of(context);
+      // 已在登录路由则不必再跳，避免与显式退出登录叠加重定向。
+      if (route?.settings.name == '/login') {
+        _loginRedirectScheduled = false;
+        return;
+      }
+      navigator.pushNamedAndRemoveUntil('/login', (r) => false);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    // 退出时先卸载业务页面，让尚未完成的请求不能再刷新页面或显示提示。
-    if (context.watch<UserProvider>().currentUser == null) {
-      return const SizedBox.shrink();
+    final userProvider = context.watch<UserProvider>();
+    // 不可在此处直接嵌 LoginScreen：认证过程中 currentUser 瞬时为空时
+    // 会造成本页与登录页来回闪烁。显式退出已由顶栏清路由到 /login。
+    if (userProvider.currentUser == null) {
+      _redirectToLoginIfStillSignedOut(userProvider);
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
     }
     final appState = Provider.of<AppState>(context);
     final tokens = context.tokens;
@@ -349,21 +376,17 @@ class _HomeScreenState extends State<HomeScreen> {
                 // 应用标志区域
                 Padding(
                   padding: const EdgeInsets.symmetric(
-                      vertical: 32.0, horizontal: 24.0),
+                      vertical: 18.0, horizontal: 20.0),
                   child: Column(
                     children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(28),
-                        child: SizedBox(
-                          height: 92,
-                          width: 92,
-                          child: Image.asset(
-                            'assets/images/sidebar_tooth_logo.png',
-                            fit: BoxFit.cover,
-                          ),
-                        ),
+                      Consumer<SettingsProvider>(
+                        builder: (context, settingsProvider, _) {
+                          return const BrandToothMark(
+                            size: 72,
+                          );
+                        },
                       ),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 10),
                       Consumer<SettingsProvider>(
                         builder: (context, settingsProvider, child) {
                           return Text(
@@ -392,13 +415,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
 
                 Divider(height: 1, color: tokens.divider),
-                const SizedBox(height: 16),
+                const SizedBox(height: 8),
 
                 // 导航按钮列表
                 Expanded(
                   child: ListView.builder(
-                    padding:
-                        const EdgeInsets.only(left: 12, right: 12, bottom: 100),
+                    padding: const EdgeInsets.only(
+                        left: 12, right: 12, top: 4, bottom: 24),
                     itemCount: _visibleNavItems.length,
                     itemBuilder: (context, index) {
                       final isActive = index == currentIndex;
@@ -406,7 +429,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
                       return Padding(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 12.0, vertical: 3.0),
+                            horizontal: 8.0, vertical: 4.0),
                         child: Material(
                           color: Colors.transparent,
                           child: InkWell(
@@ -419,8 +442,8 @@ class _HomeScreenState extends State<HomeScreen> {
                             child: AnimatedContainer(
                               duration: const Duration(milliseconds: 200),
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 16.0,
-                                vertical: 12.0,
+                                horizontal: 14.0,
+                                vertical: 11.0,
                               ),
                               decoration: BoxDecoration(
                                 color: Colors.transparent,
@@ -432,7 +455,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   if (isActive)
                                     Container(
                                       width: 4,
-                                      height: 24,
+                                      height: 20,
                                       decoration: BoxDecoration(
                                         color: item.color,
                                         borderRadius: BorderRadius.circular(2),
@@ -441,7 +464,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   if (isActive) const SizedBox(width: 12),
 
                                   Container(
-                                    padding: const EdgeInsets.all(8),
+                                    padding: const EdgeInsets.all(7),
                                     decoration: BoxDecoration(
                                       color: isActive
                                           ? item.color.withValues(alpha: 0.1)
@@ -454,7 +477,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                       size: 20,
                                     ),
                                   ),
-                                  const SizedBox(width: 16),
+                                  const SizedBox(width: 12),
                                   Expanded(
                                     child: Text(
                                       item.label,

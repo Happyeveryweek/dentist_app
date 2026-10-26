@@ -1,6 +1,7 @@
 import '../../../services/data_sync/replica_form_mixin.dart';
 import '../../../services/data_sync/replica_data_sources.dart';
 import 'package:flutter/material.dart';
+import '../../../widgets/themed_dialog_shell.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import 'package:sqflite/sqflite.dart';
@@ -33,7 +34,8 @@ Future<bool?> showFinancialFormDialog({
     builder: (context) => MultiProvider(
       providers: [
         ChangeNotifierProvider<PatientProvider>.value(value: patientProvider),
-        ChangeNotifierProvider<FinancialProvider>.value(value: financialProvider),
+        ChangeNotifierProvider<FinancialProvider>.value(
+            value: financialProvider),
       ],
       child: dialog,
     ),
@@ -209,132 +211,55 @@ class _FinancialFormDialogState extends State<FinancialFormDialog>
     final isEdit = widget.record != null;
     final bool disablePatientSelection = widget.contextPatient != null;
 
-    return AlertDialog(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
+    return ThemedDialogShell(
+      width: 700,
+      header: ThemedDialogHeader(
+        icon: isEdit ? Icons.edit_rounded : Icons.add_rounded,
+        title: isEdit ? '编辑财务记录' : '添加财务记录',
+        subtitle: isEdit ? '修改收费与金额' : '选择患者并填写收费信息',
+        badge: isEdit ? '编辑' : '添加',
+        closeEnabled: !_isLoading,
       ),
-      title: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          gradient: tokens.primaryHeaderGradient,
-          borderRadius: const BorderRadius.only(
-            topLeft: Radius.circular(20),
-            topRight: Radius.circular(20),
-          ),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: colors.onPrimary.withValues(alpha: 0.2),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(
-                      Icons.account_balance_wallet,
-                      color: colors.onPrimary,
-                      size: 16,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      isEdit ? '编辑财务记录' : '添加财务记录',
-                      style: TextStyle(
-                        color: colors.onPrimary,
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Container(
-              decoration: BoxDecoration(
-                color: colors.onPrimary.withValues(alpha: 0.2),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: IconButton(
-                icon: Icon(Icons.close, color: colors.onPrimary, size: 18),
-                onPressed: () => Navigator.of(context).pop(),
-                splashRadius: 16,
-                tooltip: '关闭',
-                padding: const EdgeInsets.all(4),
-                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-              ),
-            ),
+            _buildPatientSection(disablePatientSelection, tokens, colors),
+            if (_currentSelectedPatient != null) ...[
+              const SizedBox(height: 8),
+              _buildSelectedPatientInfo(tokens, colors),
+            ],
+            const SizedBox(height: 12),
+            _buildChargeInfoSection(tokens, colors),
+            const SizedBox(height: 12),
+            _buildAmountInfoSection(tokens, colors),
+            if (widget.showNotesField) ...[
+              const SizedBox(height: 12),
+              _buildNotesSection(tokens, colors),
+            ],
           ],
         ),
       ),
-      content: Container(
-        width: 600,
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(context).size.height * 0.8,
-          minHeight: 400,
-        ),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _buildPatientSection(disablePatientSelection, tokens, colors),
-              if (_currentSelectedPatient != null) ...[
-                const SizedBox(height: 8),
-                _buildSelectedPatientInfo(tokens, colors),
-              ],
-              const SizedBox(height: 12),
-              _buildChargeInfoSection(tokens, colors),
-              const SizedBox(height: 12),
-              _buildAmountInfoSection(tokens, colors),
-              if (widget.showNotesField) ...[
-                const SizedBox(height: 12),
-                _buildNotesSection(tokens, colors),
-              ],
-            ],
-          ),
-        ),
+      footer: ThemedDialogFooter(
+        cancelEnabled: !_isLoading,
+        primaryLabel: _isLoading ? '保存中…' : '保存',
+        primaryEnabled: !_isLoading,
+        onPrimary: _isLoading ? null : _saveRecord,
       ),
-      actions: _buildActions(tokens, colors),
     );
   }
 
   // 构建患者信息区域
   Widget _buildPatientSection(
       bool disablePatientSelection, AppThemeTokens tokens, ColorScheme colors) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: tokens.cardBackground,
-        borderRadius: BorderRadius.circular(tokens.borderRadius),
-        border: Border.all(color: tokens.border),
-      ),
+    return ThemedDialogSection(
+      icon: Icons.person_rounded,
+      title: '患者信息',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(
-                Icons.person_search,
-                color: tokens.primaryAccent,
-                size: 16,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                '患者信息',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      color: tokens.primaryAccent,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
-                    ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
           Row(
             children: [
               Expanded(
@@ -472,7 +397,7 @@ class _FinancialFormDialogState extends State<FinancialFormDialog>
                     const SizedBox(width: 8),
                     Expanded(
                       child: _buildInfoChip(
-                        icon: Icons.calendar_today,
+                        icon: Icons.calendar_today_outlined,
                         label: '首诊日期',
                         value: DateFormat('yyyy-MM-dd')
                             .format(selectedPatient.firstVisitDate),
@@ -536,37 +461,14 @@ class _FinancialFormDialogState extends State<FinancialFormDialog>
 
   // 构建收费信息区域
   Widget _buildChargeInfoSection(AppThemeTokens tokens, ColorScheme colors) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: tokens.cardBackground,
-        borderRadius: BorderRadius.circular(tokens.borderRadius),
-        border: Border.all(color: tokens.border),
-      ),
+    return ThemedDialogSection(
+      icon: Icons.receipt_long_rounded,
+      iconColor: tokens.warning,
+      title: '收费信息',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(
-                Icons.receipt_long,
-                color: tokens.primaryAccent,
-                size: 16,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                '收费信息',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      color: tokens.primaryAccent,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
-                    ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-
-          // 收费日期（鼠标悬停小手）
+// 收费日期（鼠标悬停小手）
           MouseRegion(
             cursor: SystemMouseCursors.click,
             child: Container(
@@ -579,17 +481,8 @@ class _FinancialFormDialogState extends State<FinancialFormDialog>
                 controller: _chargeDateController,
                 decoration: InputDecoration(
                   labelText: '收费日期',
-                  prefixIcon: Container(
-                    margin: const EdgeInsets.all(6),
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: tokens.primaryAccent.withValues(alpha: 0.1),
-                      borderRadius:
-                          BorderRadius.circular(tokens.smallBorderRadius),
-                    ),
-                    child: Icon(Icons.calendar_month,
-                        color: tokens.primaryAccent, size: 18),
-                  ),
+                  prefixIcon: Icon(Icons.calendar_today_outlined,
+                      size: 18, color: tokens.textMuted),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(tokens.borderRadius),
                     borderSide:
@@ -634,17 +527,8 @@ class _FinancialFormDialogState extends State<FinancialFormDialog>
               decoration: InputDecoration(
                 labelText: '收费项目',
                 hintText: '例如：洗牙、补牙、根管治疗等',
-                prefixIcon: Container(
-                  margin: const EdgeInsets.all(6),
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: tokens.primaryAccent.withValues(alpha: 0.1),
-                    borderRadius:
-                        BorderRadius.circular(tokens.smallBorderRadius),
-                  ),
-                  child: Icon(Icons.medical_services,
-                      color: tokens.primaryAccent, size: 18),
-                ),
+                prefixIcon: Icon(Icons.medical_services_outlined,
+                    size: 18, color: tokens.textMuted),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(tokens.borderRadius),
                   borderSide: BorderSide(color: tokens.primaryAccent, width: 1),
@@ -677,37 +561,14 @@ class _FinancialFormDialogState extends State<FinancialFormDialog>
 
   // 构建金额信息区域
   Widget _buildAmountInfoSection(AppThemeTokens tokens, ColorScheme colors) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: tokens.cardBackground,
-        borderRadius: BorderRadius.circular(tokens.borderRadius),
-        border: Border.all(color: tokens.border),
-      ),
+    return ThemedDialogSection(
+      icon: Icons.payments_rounded,
+      iconColor: tokens.success,
+      title: '金额信息',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(
-                Icons.account_balance_wallet,
-                color: tokens.primaryAccent,
-                size: 16,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                '金额信息',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      color: tokens.primaryAccent,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
-                    ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-
-          // 第一行：应收费金额和已收费金额
+// 第一行：应收费金额和已收费金额
           Row(
             children: [
               // 应收费金额
@@ -723,17 +584,8 @@ class _FinancialFormDialogState extends State<FinancialFormDialog>
                     focusNode: _receivableAmountFocusNode,
                     decoration: InputDecoration(
                       labelText: '应收费金额',
-                      prefixIcon: Container(
-                        margin: const EdgeInsets.all(6),
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: tokens.primaryAccent.withValues(alpha: 0.1),
-                          borderRadius:
-                              BorderRadius.circular(tokens.smallBorderRadius),
-                        ),
-                        child: Icon(Icons.description,
-                            color: tokens.primaryAccent, size: 18),
-                      ),
+                      prefixIcon: Icon(Icons.description_outlined,
+                          size: 18, color: tokens.textMuted),
                       border: OutlineInputBorder(
                         borderRadius:
                             BorderRadius.circular(tokens.borderRadius),
@@ -785,17 +637,8 @@ class _FinancialFormDialogState extends State<FinancialFormDialog>
                     focusNode: _collectedAmountFocusNode,
                     decoration: InputDecoration(
                       labelText: '已收费金额',
-                      prefixIcon: Container(
-                        margin: const EdgeInsets.all(6),
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: tokens.primaryAccent.withValues(alpha: 0.1),
-                          borderRadius:
-                              BorderRadius.circular(tokens.smallBorderRadius),
-                        ),
-                        child: Icon(Icons.check_circle,
-                            color: tokens.success, size: 18),
-                      ),
+                      prefixIcon: Icon(Icons.check_circle_outline,
+                          size: 18, color: tokens.textMuted),
                       border: OutlineInputBorder(
                         borderRadius:
                             BorderRadius.circular(tokens.borderRadius),
@@ -852,17 +695,8 @@ class _FinancialFormDialogState extends State<FinancialFormDialog>
                     focusNode: _processingFeeFocusNode,
                     decoration: InputDecoration(
                       labelText: '加工费',
-                      prefixIcon: Container(
-                        margin: const EdgeInsets.all(6),
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: tokens.primaryAccent.withValues(alpha: 0.1),
-                          borderRadius:
-                              BorderRadius.circular(tokens.smallBorderRadius),
-                        ),
-                        child: Icon(Icons.build,
-                            color: tokens.primaryAccent, size: 18),
-                      ),
+                      prefixIcon: Icon(Icons.build_outlined,
+                          size: 18, color: tokens.textMuted),
                       border: OutlineInputBorder(
                         borderRadius:
                             BorderRadius.circular(tokens.borderRadius),
@@ -916,17 +750,8 @@ class _FinancialFormDialogState extends State<FinancialFormDialog>
                     ),
                     decoration: InputDecoration(
                       labelText: '收费方式',
-                      prefixIcon: Container(
-                        margin: const EdgeInsets.all(6),
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: tokens.primaryAccent.withValues(alpha: 0.1),
-                          borderRadius:
-                              BorderRadius.circular(tokens.smallBorderRadius),
-                        ),
-                        child: Icon(Icons.payment,
-                            color: tokens.primaryAccent, size: 18),
-                      ),
+                      prefixIcon: Icon(Icons.payment_outlined,
+                          size: 18, color: tokens.textMuted),
                       border: OutlineInputBorder(
                         borderRadius:
                             BorderRadius.circular(tokens.borderRadius),
@@ -1008,35 +833,12 @@ class _FinancialFormDialogState extends State<FinancialFormDialog>
   // 构建备注信息区域
 
   Widget _buildNotesSection(AppThemeTokens tokens, ColorScheme colors) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: tokens.cardBackground,
-        borderRadius: BorderRadius.circular(tokens.borderRadius),
-        border: Border.all(color: tokens.border),
-      ),
+    return ThemedDialogSection(
+      icon: Icons.notes_rounded,
+      title: '备注信息',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(
-                Icons.note_add,
-                color: tokens.primaryAccent,
-                size: 16,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                '备注信息',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      color: tokens.primaryAccent,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
-                    ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
           Container(
             decoration: BoxDecoration(
               color: tokens.cardBackground,
@@ -1048,17 +850,8 @@ class _FinancialFormDialogState extends State<FinancialFormDialog>
               decoration: InputDecoration(
                 labelText: '备注',
                 hintText: '其他说明信息',
-                prefixIcon: Container(
-                  margin: const EdgeInsets.all(6),
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: tokens.primaryAccent.withValues(alpha: 0.1),
-                    borderRadius:
-                        BorderRadius.circular(tokens.smallBorderRadius),
-                  ),
-                  child:
-                      Icon(Icons.note, color: tokens.primaryAccent, size: 18),
-                ),
+                prefixIcon: Icon(Icons.notes_outlined,
+                    size: 18, color: tokens.textMuted),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(tokens.borderRadius),
                   borderSide: BorderSide(color: tokens.border),
@@ -1082,106 +875,6 @@ class _FinancialFormDialogState extends State<FinancialFormDialog>
   }
 
   // 构建操作按钮
-  List<Widget> _buildActions(AppThemeTokens tokens, ColorScheme colors) {
-    return [
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: [
-            // 取消按钮
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              style: TextButton.styleFrom(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.close, color: tokens.textMuted, size: 18),
-                  const SizedBox(width: 6),
-                  Text(
-                    '取消',
-                    style: TextStyle(
-                      color: tokens.textMuted,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-            // 保存按钮
-            Container(
-              decoration: BoxDecoration(
-                gradient: tokens.primaryHeaderGradient,
-                borderRadius: BorderRadius.circular(8),
-                boxShadow: tokens.elevatedShadow,
-              ),
-              child: ElevatedButton(
-                onPressed: _isLoading ? null : _saveRecord,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.transparent,
-                  foregroundColor: colors.onPrimary,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  elevation: 0,
-                  shadowColor: Colors.transparent,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (_isLoading) ...[
-                      SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(
-                          color: colors.onPrimary,
-                          strokeWidth: 2,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        widget.record != null ? '更新中...' : '保存中...',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: colors.onPrimary,
-                        ),
-                      ),
-                    ] else ...[
-                      Icon(
-                        widget.record != null ? Icons.update : Icons.save,
-                        color: colors.onPrimary,
-                        size: 18,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        widget.record != null ? '更新' : '保存',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: colors.onPrimary,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    ];
-  }
 
   // 显示患者选择对话框
   Future<void> _showPatientSelectionDialog() async {

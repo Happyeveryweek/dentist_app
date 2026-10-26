@@ -2,7 +2,6 @@ import 'dart:async';
 import 'package:sqflite/sqflite.dart';
 import 'package:mysql1/mysql1.dart';
 import '../../../data_sources/user_data_source.dart';
-import '../../../utils/mysql_sync_connection_helper.dart';
 import '../../../utils/log_manager.dart';
 import '../../../config/app_defaults.dart';
 import '../../../models/data_source.dart';
@@ -120,26 +119,6 @@ class UserDataSourceInitializer {
     }
 
     return _mysqlConnection;
-  }
-
-  /// 获取用于同步的MySQL连接
-  ///
-  /// 说明：
-  /// - 此连接专门用于SQLite→MySQL数据同步
-  /// - 无论当前模块使用什么数据源，都能获取到MySQL连接
-  /// - 自动从DatabaseProvider获取最新连接，确保连接有效
-  ///
-  /// 使用场景：
-  /// - 当模块配置为SQLite时，需要同步数据到MySQL
-  /// - 不能使用_currentMysqlConnection（它在SQLite模式下不会获取连接）
-  MySqlConnection? get syncMysqlConnection {
-    return MySqlSyncConnectionHelper.getSyncConnection(
-      databaseProvider: _databaseProvider,
-      cachedConnection: _mysqlConnection,
-      onConnectionUpdate: (newConnection) {
-        _mysqlConnection = newConnection;
-      },
-    );
   }
 
   // 测试MySQL连接是否有效

@@ -376,15 +376,15 @@ class UserProvider extends ChangeNotifier with ReplicaProviderMixin {
   }
 
   // 用户认证
+  // 弱网下不可在认证完成前把 currentUser 置空并通知：HomeScreen 会因此闪回登录页。
+  // 会话版本照常递增以失效缓存；仅在认证成功后再切换当前用户。
   Future<User?> authenticateUser(String username, String password) async {
     final service = _authenticationService;
     if (service == null) return null;
     _sessionRevision++;
-    _currentUser = null;
     AiAccountKeys.instance.clear();
     clearPermissionsCache();
     clearCache();
-    notifyListeners();
     final user = await service.authenticateUser(username, password);
     if (user != null) {
       final session = boundReplicaSession;

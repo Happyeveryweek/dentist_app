@@ -340,31 +340,32 @@ class MedicalRecordProvider extends ChangeNotifier with ReplicaProviderMixin {
     });
   }
 
-  // 根据类别获取病历模板
+  // 根据类别获取病历模板（走全量本地缓存，避免三类并行打库抢锁）
   Future<List<MedicalRecordTemplate>> getTemplatesByCategory(
     String category,
   ) async {
-    final wrapper = _dbWrapper;
-    if (wrapper == null) return [];
+    final all = await getMedicalRecordTemplates();
+    return all.where((t) => t.category == category).toList();
+  }
 
-    return await wrapper.wrapOperation('getTemplatesByCategory', () async {
-      try {
-        _setLoading(true);
-        _setError(null);
-
-        final templates = await _currentDataSource.getTemplatesByCategory(
-          category,
-        );
-        return templates;
-      } catch (e) {
-        AppLogger.info('获取分类病历模板失败: $e');
-        _setError('获取分类病历模板失败: $e');
-        if (DatabaseOperationWrapper.isConnectionError(e)) rethrow;
-        return [];
-      } finally {
-        _setLoading(false);
-      }
-    });
+  /// 一次性取既往史三类模板，只读本地库/缓存一次。
+  Future<Map<String, List<MedicalRecordTemplate>>>
+  getPastHistoryTemplates() async {
+    final all = await getMedicalRecordTemplates();
+    return {
+      MedicalRecordTemplateCategory.dentalDisease: [
+        for (final t in all)
+          if (t.category == MedicalRecordTemplateCategory.dentalDisease) t,
+      ],
+      MedicalRecordTemplateCategory.systemicDisease: [
+        for (final t in all)
+          if (t.category == MedicalRecordTemplateCategory.systemicDisease) t,
+      ],
+      MedicalRecordTemplateCategory.allergy: [
+        for (final t in all)
+          if (t.category == MedicalRecordTemplateCategory.allergy) t,
+      ],
+    };
   }
 
   // 初始化默认模板数据（如果数据库中没有模板数据）

@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
 import '../../../widgets/modern_date_picker.dart';
+import '../../../widgets/themed_dialog_shell.dart';
 
-/// 采购记录表单的基本信息输入区域
-/// 包含：采购日期、供应商、采购医生、备注
+/// 采购记录表单的基本信息输入区域（对齐 materials / purchase_dialog_proto）。
 class PurchaseFormBasicInfoSection extends StatelessWidget {
   final TextEditingController dateController;
   final TextEditingController supplierController;
@@ -23,55 +23,99 @@ class PurchaseFormBasicInfoSection extends StatelessWidget {
     this.initialDate,
   });
 
-  @override
-  Widget build(BuildContext context) {
+  InputDecoration _fieldDecoration(BuildContext context,
+      {required String hint}) {
     final tokens = context.tokens;
+    // TextField 自身不画框；外框由 _labeledField 的 Container 负责。
+    // 全套 none 以覆盖 Theme.inputDecorationTheme。
+    return InputDecoration(
+      hintText: hint,
+      hintStyle: TextStyle(fontSize: 13, color: tokens.textMuted),
+      isDense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
+      filled: false,
+      border: InputBorder.none,
+      enabledBorder: InputBorder.none,
+      focusedBorder: InputBorder.none,
+      disabledBorder: InputBorder.none,
+      errorBorder: InputBorder.none,
+      focusedErrorBorder: InputBorder.none,
+    );
+  }
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: tokens.infoContainer,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: tokens.info),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.info_outline, color: tokens.primaryAccent, size: 20),
-              const SizedBox(width: 8),
+  Widget _labeledField({
+    required BuildContext context,
+    required String label,
+    required IconData icon,
+    required Widget field,
+    bool requiredField = false,
+  }) {
+    final tokens = context.tokens;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(icon, size: 15, color: tokens.primaryAccent),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                height: 1.1,
+                color: context.colors.onSurface,
+              ),
+            ),
+            if (requiredField) ...[
+              const SizedBox(width: 3),
               Text(
-                '基本信息',
+                '*',
                 style: TextStyle(
-                  fontSize: 16,
+                  color: tokens.error,
+                  fontSize: 12,
                   fontWeight: FontWeight.bold,
-                  color: tokens.primaryAccent,
                 ),
               ),
             ],
+          ],
+        ),
+        const SizedBox(height: 5),
+        Container(
+          decoration: BoxDecoration(
+            color: tokens.inputBackground,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: tokens.border, width: 1),
           ),
-          const SizedBox(height: 16),
+          child: field,
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ThemedDialogSection(
+      icon: Icons.info_outline_rounded,
+      title: '基本信息',
+      child: Column(
+        children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: MouseRegion(
-                  cursor: SystemMouseCursors.click,
-                  child: SizedBox(
-                    height: 48,
+                child: _labeledField(
+                  context: context,
+                  label: '采购日期',
+                  icon: Icons.calendar_today_outlined,
+                  requiredField: true,
+                  field: MouseRegion(
+                    cursor: SystemMouseCursors.click,
                     child: TextField(
                       controller: dateController,
-                      decoration: InputDecoration(
-                        labelText: '采购日期 *',
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        prefixIcon:
-                            Icon(Icons.calendar_today, color: tokens.primaryAccent),
-                        filled: true,
-                        fillColor: tokens.cardBackground,
-                      ),
+                      decoration: _fieldDecoration(context, hint: '选择日期'),
                       readOnly: true,
+                      style: const TextStyle(fontSize: 13, height: 1.25),
                       onTap: () async {
                         final date = await showDialog<DateTime>(
                           context: context,
@@ -94,63 +138,48 @@ class PurchaseFormBasicInfoSection extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: 16),
+              const SizedBox(width: 12),
               Expanded(
-                child: SizedBox(
-                  height: 48,
-                  child: TextField(
+                child: _labeledField(
+                  context: context,
+                  label: '供应商',
+                  icon: Icons.storefront_outlined,
+                  field: TextField(
                     controller: supplierController,
-                    decoration: InputDecoration(
-                      labelText: '供应商',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      prefixIcon:
-                          Icon(Icons.business, color: tokens.success),
-                      filled: true,
-                      fillColor: tokens.cardBackground,
-                    ),
+                    decoration: _fieldDecoration(context, hint: '可选'),
+                    style: const TextStyle(fontSize: 13, height: 1.25),
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 10),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: SizedBox(
-                  height: 48,
-                  child: TextField(
+                child: _labeledField(
+                  context: context,
+                  label: '采购医生',
+                  icon: Icons.person_outline_rounded,
+                  field: TextField(
                     controller: doctorController,
-                    decoration: InputDecoration(
-                      labelText: '采购医生',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      prefixIcon: Icon(Icons.person, color: tokens.primaryAccent),
-                      filled: true,
-                      fillColor: tokens.cardBackground,
-                    ),
+                    decoration: _fieldDecoration(context, hint: '可选'),
+                    style: const TextStyle(fontSize: 13, height: 1.25),
                     maxLines: 1,
                   ),
                 ),
               ),
-              const SizedBox(width: 16),
+              const SizedBox(width: 12),
               Expanded(
-                child: SizedBox(
-                  height: 48,
-                  child: TextField(
+                child: _labeledField(
+                  context: context,
+                  label: '备注',
+                  icon: Icons.notes_outlined,
+                  field: TextField(
                     controller: notesController,
-                    decoration: InputDecoration(
-                      labelText: '备注',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      prefixIcon: Icon(Icons.note, color: tokens.warning),
-                      filled: true,
-                      fillColor: tokens.cardBackground,
-                    ),
+                    decoration: _fieldDecoration(context, hint: '可选'),
+                    style: const TextStyle(fontSize: 13, height: 1.25),
                     maxLines: 1,
                   ),
                 ),

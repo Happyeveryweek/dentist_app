@@ -33,13 +33,13 @@ class User {
     return User(
       id: map['id'],
       username: _safeString(map['username']),
-      email: _safeString(map['email']),
+      email: _nullableString(map['email']),
       password: _safeString(map['password']),
       role: _safeString(map['role']),
       createdAt: _parseDateTime(map['created_at']),
-      doctor: _safeString(map['doctor']),
-      avatar: _safeString(map['avatar']), // 头像名称映射
-      modulePermissions: _safeString(map['module_permissions']), // 权限配置映射
+      doctor: _nullableString(map['doctor']),
+      avatar: _nullableString(map['avatar']), // 头像名称映射
+      modulePermissions: _nullableString(map['module_permissions']), // 权限配置映射
       imageData: _safeBlobData(map['image_data']), // 头像图片数据映射
     );
   }
@@ -87,6 +87,9 @@ class User {
       imageData: imageData ?? this.imageData, // 头像图片数据复制
     );
   }
+
+  static String? _nullableString(dynamic value) =>
+      value == null ? null : _safeString(value);
 
   // 安全地处理字符串字段，避免Blob类型错误
   static String _safeString(dynamic value) {

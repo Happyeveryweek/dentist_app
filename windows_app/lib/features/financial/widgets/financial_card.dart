@@ -3,13 +3,27 @@ import 'package:intl/intl.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
 import '../../../models/patient.dart';
 import '../../../models/financial_record.dart';
-import '../../../widgets/dental_icons.dart';
-import '../../../widgets/hoverable_list_card.dart';
-import 'financial_compact_tag.dart';
-import 'financial_compact_action_button.dart';
+import '../../../theme/medical_semantic_colors.dart';
+import '../../../widgets/data_list/data_list.dart';
 
-/// 财务卡片组件
-/// 用于显示患者财务信息卡片
+/// 财务列表（按患者显示）列定义：只展示 应收 / 已收 / 欠费 三个金额列。
+const List<DataListColumn> financialPatientColumns = [
+  DataListColumn('患者', flex: 3),
+  DataListColumn('病历号', flex: 2),
+  DataListColumn('初诊', flex: 2, minTableWidth: 880),
+  DataListColumn('更新', flex: 2, minTableWidth: 980),
+  DataListColumn('应收', width: 100, alignEnd: true),
+  DataListColumn('已收', width: 100, alignEnd: true),
+  DataListColumn('欠费', width: 100, alignEnd: true),
+];
+
+String formatFinancialAmount(double value) =>
+    '¥${NumberFormat('#,##0.##').format(value)}';
+
+/// 财务行组件（按患者显示）。
+///
+/// 应收 = [totalCost]（收费项目 单价×数量 合计），已收 = [received]，
+/// 欠费 = [debt]（应收 - 已收，>0 时红色加粗）。[fee]（加工费）不再在列表展示。
 class FinancialCard extends StatelessWidget {
   final Patient patient;
   final FinancialRecord record;
@@ -44,186 +58,55 @@ class FinancialCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final updateDate = lastFinancialUpdateDate;
-    return HoverableListCard(
+    final hasDebt = debt > 0.005;
+    return DataListRow(
       onTap: onTap,
-      child: Row(
-        children: [
-          // 左侧：头像
-          DentalAvatar(
-            gender: patient.gender,
-            name: patient.name,
-            size: 40,
+      cells: [
+        AvatarNameCell(
+          name: patient.name,
+          color: patient.gender == '女'
+              ? MedicalSemanticColors.femaleGender
+              : MedicalSemanticColors.maleGender,
+        ),
+        CellText(
+          patient.medicalRecordNumber?.toString() ?? '未设置',
+          tabular: true,
+        ),
+        CellText(
+          DateFormat('yy-MM-dd').format(patient.firstVisitDate),
+          muted: true,
+          tabular: true,
+        ),
+        CellText(
+          updateDate == null ? '—' : DateFormat('yy-MM-dd').format(updateDate),
+          muted: true,
+          tabular: true,
+        ),
+        CellText(formatFinancialAmount(totalCost), tabular: true),
+        CellText(
+          formatFinancialAmount(received),
+          tabular: true,
+          color: tokens.success,
+        ),
+        Text(
+          formatFinancialAmount(hasDebt ? debt : 0),
+          key: const ValueKey('financial-debt-cell'),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: hasDebt ? FontWeight.w700 : FontWeight.w400,
+            color: hasDebt ? tokens.error : tokens.disabledText,
+            fontFeatures: const [FontFeature.tabularFigures()],
           ),
-
-          const SizedBox(width: 12),
-
-          // 中间：患者信息和财务数据
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // 第一行：患者姓名 + 病历号
-                Row(
-                  children: [
-                    Text(
-                      patient.name,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: tokens.primaryAccent.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.badge,
-                            size: 11,
-                            color: tokens.primaryAccent,
-                          ),
-                          const SizedBox(width: 3),
-                          Text(
-                            '${patient.medicalRecordNumber ?? '未设置'}',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w500,
-                              color: tokens.primaryAccent,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: 6),
-
-                // 第二行：财务信息标签
-                Row(
-                  children: [
-                    // 首诊日期
-                    Flexible(
-                      flex: 2,
-                      child: FinancialCompactTag(
-                        icon: Icons.calendar_today,
-                        label:
-                            '初诊：${DateFormat('yy-MM-dd').format(patient.firstVisitDate)}',
-                        color: tokens.secondaryAccent,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-
-                    // 最近就诊
-                    if (updateDate != null)
-                      Flexible(
-                        flex: 2,
-                        child: FinancialCompactTag(
-                          icon: Icons.update,
-                          label:
-                              '更新：${DateFormat('yy-MM-dd').format(updateDate)}',
-                          color: tokens.warning,
-                        ),
-                      ),
-                    const SizedBox(width: 4),
-
-                    // 应收费
-                    Flexible(
-                      flex: 2,
-                      child: FinancialCompactTag(
-                        icon: Icons.account_balance_wallet,
-                        label:
-                            '¥${(totalCost % 1 == 0 ? totalCost.toInt().toString() : totalCost.toStringAsFixed(0))}',
-                        color: tokens.primaryAccent,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-
-                    // 已收费
-                    Flexible(
-                      flex: 2,
-                      child: FinancialCompactTag(
-                        icon: Icons.check_circle,
-                        label:
-                            '¥${(received % 1 == 0 ? received.toInt().toString() : received.toStringAsFixed(0))}',
-                        color: tokens.success,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-
-                    // 加工费
-                    Flexible(
-                      flex: 2,
-                      child: FinancialCompactTag(
-                        icon: Icons.build,
-                        label:
-                            '¥${(fee % 1 == 0 ? fee.toInt().toString() : fee.toStringAsFixed(0))}',
-                        color: tokens.warning,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-
-                    // 欠费
-                    Flexible(
-                      flex: 2,
-                      child: FinancialCompactTag(
-                        icon: Icons.pending,
-                        label:
-                            '¥${(debt % 1 == 0 ? debt.toInt().toString() : debt.toStringAsFixed(0))}',
-                        color: debt > 0 ? tokens.error : tokens.textMuted,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(width: 8),
-
-          // 右侧：操作按钮
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // 查看按钮
-              FinancialCompactActionButton(
-                icon: Icons.visibility,
-                color: tokens.primaryAccent,
-                tooltip: '查看',
-                onPressed: onTap,
-              ),
-
-              const SizedBox(width: 6),
-
-              // 编辑按钮
-              FinancialCompactActionButton(
-                icon: Icons.edit,
-                color: tokens.warning,
-                tooltip: '编辑',
-                onPressed: onEdit,
-              ),
-
-              const SizedBox(width: 6),
-
-              // 删除按钮
-              FinancialCompactActionButton(
-                icon: Icons.delete,
-                color: tokens.error,
-                tooltip: '删除',
-                onPressed: onDelete,
-              ),
-            ],
-          ),
-        ],
+        ),
+      ],
+      actions: DataListActions(
+        onView: onTap,
+        onEdit: () {
+          onEdit();
+        },
+        onDelete: onDelete,
       ),
     );
   }

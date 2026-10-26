@@ -55,13 +55,6 @@ class DatabaseProvider extends ChangeNotifier {
   // 获取MySQL连接（从连接服务获取）
   MySqlConnection? get mysqlConnection => _mysqlConnectionService.connection;
 
-  // 用于记录之前的数据库类型
-  String previousDbType = 'sqlite';
-
-  // 标记是否是自动切换到SQLite（MySQL连接失败时）
-  bool _isAutoSwitchedToSQLite = false;
-  bool get isAutoSwitchedToSQLite => _isAutoSwitchedToSQLite;
-
   // 获取数据库路径
   String get dbPath => _dbPath;
 
@@ -180,8 +173,6 @@ class DatabaseProvider extends ChangeNotifier {
 
     try {
       final result = await _bootstrapService.bootstrap(
-        mysqlConnectionService: _mysqlConnectionService,
-        healthService: _healthService,
         sqliteInitService: _sqliteInitService,
         syncService: _syncService,
       );
@@ -191,8 +182,6 @@ class DatabaseProvider extends ChangeNotifier {
       _initialized = result.initialized;
       _databaseChanged = result.databaseChanged;
       _shouldNavigateToDashboard = result.shouldNavigateToDashboard;
-      _isAutoSwitchedToSQLite = result.isAutoSwitchedToSQLite;
-      previousDbType = result.previousDbType;
 
       notifyListeners();
 

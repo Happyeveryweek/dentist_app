@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../../../models/purchase_record.dart';
 import '../../../widgets/single_line_amount_text.dart';
+import '../../../widgets/stats_mobile_chrome.dart';
 import '../services/purchase_statistics_calculator.dart';
 import '../services/purchase_amount_formatter.dart';
 
@@ -28,7 +29,7 @@ class PurchaseTrendTab extends StatelessWidget {
     );
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 18),
       child: Column(
         children: [
           _buildMonthlyTrendChart(monthlyData),
@@ -48,7 +49,7 @@ class PurchaseTrendTab extends StatelessWidget {
         height: 250,
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(18),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: 0.05),
@@ -78,22 +79,13 @@ class PurchaseTrendTab extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: StatsMobileTheme.softShadow,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            '月度采购趋势',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-          ),
+          const StatsCardHeader(title: '月度采购趋势'),
           const SizedBox(height: 16),
 
           // 简化的柱状图表示
@@ -246,24 +238,15 @@ class PurchaseTrendTab extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: StatsMobileTheme.softShadow,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Padding(
-            padding: EdgeInsets.all(16),
-            child: Text(
-              '月度统计详情',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            ),
+            padding: EdgeInsets.fromLTRB(14, 14, 14, 0),
+            child: StatsCardHeader(title: '月度统计详情'),
           ),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,

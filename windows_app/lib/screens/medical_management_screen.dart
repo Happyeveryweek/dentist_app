@@ -11,6 +11,7 @@ import '../features/medical_records/widgets/medical_template_type_card.dart';
 import '../features/medical_records/services/medical_template_initialization_service.dart';
 import '../widgets/success_toast.dart';
 import '../widgets/mysql_connection_warning.dart';
+import '../widgets/data_list/data_list.dart';
 import 'medical_template_management_screen.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
 import '../utils/log_manager.dart';
@@ -213,60 +214,27 @@ class _MedicalManagementScreenState extends State<MedicalManagementScreen>
         foregroundColor: context.colors.onSurface,
         elevation: 0,
         actions: [
-          // 刷新按钮
-          Container(
-            margin: const EdgeInsets.only(right: 8),
-            decoration: BoxDecoration(
-              gradient: context.tokens.primaryHeaderGradient,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: IconButton(
-              icon: Icon(Icons.refresh_rounded, color: tokens.cardBackground),
-              onPressed: () => refreshWithSync(context, _refreshData),
-              tooltip: '刷新数据',
-            ),
-          ),
-          // 模板管理按钮
-          Container(
-            margin: const EdgeInsets.only(right: 8),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  context.tokens.secondaryAccent.withValues(alpha: 0.85),
-                  context.tokens.secondaryAccent,
-                ],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
+          ListHeaderActions(
+            actions: [
+              ListHeaderAction(
+                icon: Icons.refresh_rounded,
+                tooltip: '刷新数据',
+                onPressed: () => refreshWithSync(context, _refreshData),
               ),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: IconButton(
-              icon: Icon(Icons.library_books_rounded,
-                  color: tokens.cardBackground),
-              onPressed: _openTemplateManagement,
-              tooltip: '模板管理',
-            ),
-          ),
-          // 初始化按钮
-          Container(
-            margin: const EdgeInsets.only(right: 16),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  context.tokens.warning.withValues(alpha: 0.85),
-                  context.tokens.warning,
-                ],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
+              ListHeaderAction(
+                icon: Icons.library_books_rounded,
+                tooltip: '模板管理',
+                onPressed: _openTemplateManagement,
               ),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: IconButton(
-              icon: Icon(Icons.settings_backup_restore_rounded,
-                  color: tokens.cardBackground),
-              onPressed: _showInitializeDialog,
-              tooltip: '补充预设模板',
-            ),
+              ListHeaderAction(
+                icon: Icons.settings_backup_restore_rounded,
+                tooltip: '补充预设模板',
+                onPressed: _showInitializeDialog,
+              ),
+            ],
+            primaryLabel: '新增类型',
+            onPrimary: () => _addDiseaseType(
+                _tabs[_tabController.index]['category'] as String),
           ),
         ],
       ),
@@ -278,60 +246,29 @@ class _MedicalManagementScreenState extends State<MedicalManagementScreen>
             child: MySQLConnectionWarning(moduleName: '病历管理'),
           ),
 
-          // Tab Bar Container - Compact margin
-          Container(
-            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            decoration: BoxDecoration(
-              color: context.tokens.cardBackground,
-              borderRadius: BorderRadius.circular(16),
-              boxShadow: context.tokens.cardShadow,
-            ),
-            child: TabBar(
-              controller: _tabController,
-              padding: const EdgeInsets.all(4),
-              indicator: BoxDecoration(
-                color: context.tokens.selectedBackground,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: context.tokens.focusRing),
+          // 分段切换（替代原 TabBar）
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: AnimatedBuilder(
+                animation: _tabController,
+                builder: (context, _) => SegmentedFilter<int>(
+                  options: [
+                    for (var i = 0; i < _tabs.length; i++)
+                      SegmentOption(i, _tabs[i]['title'] as String,
+                          key: ValueKey('medical-tab-$i')),
+                  ],
+                  value: _tabController.index,
+                  onChanged: (i) => _tabController.animateTo(i),
+                ),
               ),
-              labelColor: context.tokens.primaryAccent,
-              unselectedLabelColor: context.colors.onSurfaceVariant,
-              labelStyle: const TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 14,
-              ),
-              unselectedLabelStyle: const TextStyle(
-                fontWeight: FontWeight.w500,
-                fontSize: 14,
-              ),
-              tabs: _tabs
-                  .map((tab) => Tab(
-                        height: 40,
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(tab['icon'], size: 18),
-                            const SizedBox(width: 6),
-                            Text(tab['title']),
-                          ],
-                        ),
-                      ))
-                  .toList(),
-              dividerColor: Colors.transparent,
-              indicatorSize: TabBarIndicatorSize.tab,
             ),
           ),
 
           // Tab Content
           Expanded(
-            child: Container(
-              margin: const EdgeInsets.only(left: 16, right: 16, bottom: 16),
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: context.tokens.cardBackground,
-                borderRadius: BorderRadius.circular(20),
-                boxShadow: context.tokens.elevatedShadow,
-              ),
+            child: SizedBox(
               child: _isLoading
                   ? const Center(child: CircularProgressIndicator())
                   : _errorMessage != null
@@ -473,11 +410,15 @@ class _MedicalManagementScreenState extends State<MedicalManagementScreen>
           category: category,
           title: title,
           count: templates.length,
-          onAdd: () => _addDiseaseType(category),
         ),
         // 列表内容
         Expanded(
-          child: ListView.builder(
+          child: DataListCard(
+            columns: const [
+              DataListColumn('疾病类型', flex: 3),
+              DataListColumn('说明', flex: 4, minTableWidth: 760),
+              DataListColumn('子项', width: 72, alignEnd: true),
+            ],
             itemCount: mainTypes.length,
             itemBuilder: (context, index) {
               final mainType = mainTypes[index];

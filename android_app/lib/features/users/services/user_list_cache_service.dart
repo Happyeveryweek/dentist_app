@@ -33,6 +33,7 @@ class UserListCacheService {
   }
 
   void clearCache() {
+    if (_cachedUsers == null && _lastCacheTime == null) return;
     _cachedUsers = null;
     _lastCacheTime = null;
     AppLogger.info('用户数据缓存已清除');

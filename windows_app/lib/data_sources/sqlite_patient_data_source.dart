@@ -477,12 +477,14 @@ class SqlitePatientDataSource implements PatientDataSource {
 
   @override
   Future<MaterialImage> addMaterialImage(MaterialImage image) async {
+    image.requiredMaterialId;
     final id = await _database.insert('material_images', image.toMap());
     return image.copyWith(id: id);
   }
 
   @override
   Future<bool> updateMaterialImage(MaterialImage image) async {
+    image.requiredMaterialId;
     final count = await _database.update('material_images', image.toMap(),
         where: 'id = ?', whereArgs: [image.id]);
     return count > 0;

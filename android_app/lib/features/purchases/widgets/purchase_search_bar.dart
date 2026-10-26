@@ -8,6 +8,7 @@ class PurchaseSearchBar extends StatelessWidget {
   final ValueChanged<String> onSearchChanged;
   final VoidCallback onSearchSubmitted;
   final VoidCallback onClear;
+  final VoidCallback onShowStatistics;
 
   const PurchaseSearchBar({
     super.key,
@@ -16,6 +17,7 @@ class PurchaseSearchBar extends StatelessWidget {
     required this.onSearchChanged,
     required this.onSearchSubmitted,
     required this.onClear,
+    required this.onShowStatistics,
   });
 
   @override
@@ -50,6 +52,47 @@ class PurchaseSearchBar extends StatelessWidget {
               textInputAction: TextInputAction.search,
               onChanged: onSearchChanged,
               onSubmitted: (_) => onSearchSubmitted(),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Tooltip(
+            message: '采购统计图表',
+            child: Material(
+              color: Colors.green.shade50,
+              borderRadius: BorderRadius.circular(20),
+              child: InkWell(
+                onTap: onShowStatistics,
+                borderRadius: BorderRadius.circular(20),
+                child: Container(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: Colors.green.shade200),
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.bar_chart_rounded,
+                        size: 18,
+                        color: Colors.green.shade700,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        '统计',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.green.shade700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
           ),
         ],

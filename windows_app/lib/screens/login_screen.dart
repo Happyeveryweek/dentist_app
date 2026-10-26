@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'dart:math' as math;
@@ -15,6 +16,10 @@ import '../utils/log_manager.dart';
 import '../services/data_sync/sync_session_factory.dart';
 import '../services/data_sync/target_backup_service.dart';
 import '../widgets/clickable.dart';
+import '../theme/brand_skin.dart';
+import '../widgets/brand/brand_login_backdrop.dart';
+import '../widgets/brand/brand_login_hero.dart';
+import '../widgets/success_toast.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({Key? key}) : super(key: key);
@@ -25,6 +30,9 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen>
     with TickerProviderStateMixin {
+  /// 弱网防重入：按钮禁用依赖 rebuild，连点仍可能在同一帧触发两次登录。
+  static bool _loginInProgress = false;
+
   final _formKey = GlobalKey<FormState>();
   final _usernameController = TextEditingController(text: 'admin');
   final _passwordController = TextEditingController(text: '123456');
@@ -114,6 +122,13 @@ class _LoginScreenState extends State<LoginScreen>
       return;
     }
 
+    // 弱网下防止重复点击：第二次登录会竞争会话，造成进首页又弹回登录。
+    if (_isLoading || _loginInProgress) {
+      AppToastManager.showInfo(context, message: '正在登录，请稍候...');
+      return;
+    }
+    _loginInProgress = true;
+
     setState(() {
       _isLoading = true;
       _errorMessage = null;
@@ -141,8 +156,8 @@ class _LoginScreenState extends State<LoginScreen>
           Provider.of<SettingsProvider>(context, listen: false);
       await userProvider.initializeFromDatabase(
         dbProvider,
-        moduleDataSources: settingsProvider.moduleDataSources,
-        dataSourceMode: settingsProvider.dataSourceMode,
+        moduleDataSources: const {},
+        dataSourceMode: 'global',
       );
       if (!mounted) return;
       final user = await userProvider.authenticate(username, password);
@@ -163,7 +178,14 @@ class _LoginScreenState extends State<LoginScreen>
           final userId = currentUser.id;
           if (userId != null) {
             try {
-              await SyncSessionFactory.recoverAuthenticatedUser(userId);
+              // 弱网同步不应卡住登录跳转；超时后仍进入首页，后台会继续重试。
+              await SyncSessionFactory.recoverAuthenticatedUser(userId).timeout(
+                const Duration(seconds: 12),
+                onTimeout: () {
+                  LogManager.w('LoginScreen', '登录后同步恢复超时，先进入首页');
+                  return null;
+                },
+              );
             } catch (e) {
               LogManager.e('LoginScreen', '同步队列恢复失败', error: e);
             }
@@ -181,13 +203,23 @@ class _LoginScreenState extends State<LoginScreen>
 
         if (!mounted) return;
         Future<void>(() async {
-          try { await TargetBackupService.checkDue(settingsProvider); }
-          catch (_) { LogManager.w('LoginScreen', '自动备份未完成，请在备份设置查看'); }
+          try {
+            await TargetBackupService.checkDue(settingsProvider);
+          } catch (_) {
+            LogManager.w('LoginScreen', '自动备份未完成，请在备份设置查看');
+          }
         });
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (context) => const HomeScreen()),
-        );
+        // 已在首页则不再二次跳转，避免闪烁。
+        final route = ModalRoute.of(context);
+        if (route?.settings.name != '/home') {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(
+              settings: const RouteSettings(name: '/home'),
+              builder: (context) => const HomeScreen(),
+            ),
+          );
+        }
       } else {
         // 登录失败
         setState(() {
@@ -201,6 +233,8 @@ class _LoginScreenState extends State<LoginScreen>
         _errorMessage = '登录时出错: $e';
       });
     } finally {
+      _loginInProgress = false;
+      // 加载态保持到整段登录（含同步恢复）结束，避免中途又可点登录。
       if (mounted) {
         setState(() {
           _isLoading = false;
@@ -211,103 +245,117 @@ class _LoginScreenState extends State<LoginScreen>
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.of(context).size;
-    final isCompact = size.width < 980 || size.height < 720;
-    final tokens = context.tokens;
+    final settings = Provider.of<SettingsProvider>(context);
+    // 登录配色跟随五套外观主题。
+    final skinPalette = BrandSkinPalette.fromTokens(
+      context.tokens,
+      textPrimary: context.colors.onSurface,
+    );
+    final appName = settings.appName;
 
     return Scaffold(
-      backgroundColor: tokens.pageBackground,
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: Image.asset(
-              'assets/images/login_clinical_console.png',
-              fit: BoxFit.cover,
-              filterQuality: FilterQuality.medium,
-            ),
-          ),
-          Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    tokens.panelBackground.withValues(alpha: 0.16),
-                    tokens.pageBackground.withValues(alpha: 0.08),
-                    tokens.primaryAccent.withValues(alpha: 0.05),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          Positioned.fill(
-            child: IgnorePointer(
-              child: AnimatedBuilder(
-                animation: _ambientAnimationController,
-                builder: (context, child) {
-                  return CustomPaint(
-                    painter: _LoginAmbientPainter(
-                      progress: _ambientAnimationController.value,
-                      primary: tokens.primaryAccent,
-                      secondary: tokens.secondaryAccent,
-                      border: tokens.border,
-                      panel: tokens.panelBackground,
-                    ),
-                  );
-                },
-              ),
-            ),
-          ),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final layoutScale = math
-                  .min(
-                    constraints.maxWidth / 1920,
-                    constraints.maxHeight / 1080,
-                  )
-                  .clamp(0.86, 1.08)
-                  .toDouble();
-              final preferredCardWidth =
-                  (520.0 * layoutScale).clamp(430.0, 560.0).toDouble();
-              final availableCardWidth = constraints.maxWidth < 620
-                  ? constraints.maxWidth - 32
-                  : constraints.maxWidth * (isCompact ? 0.72 : 0.42);
-              final cardWidth = math
-                  .min(preferredCardWidth, availableCardWidth)
-                  .clamp(360.0, preferredCardWidth)
-                  .toDouble();
-              final cardAlignment = constraints.maxWidth < 620
-                  ? Alignment.center
-                  : isCompact
-                      ? const Alignment(0.36, 0)
-                      : const Alignment(0.48, 0);
+      backgroundColor: skinPalette.washBottom,
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final w = constraints.maxWidth;
+          final h = constraints.maxHeight;
+          final wide = w >= 980;
+          final medium = w >= 720;
+          final scale =
+              math.min(w / 1280, h / 800).clamp(0.82, 1.12).toDouble();
+          final padH = wide ? 56.0 * scale : (medium ? 28.0 : 16.0);
+          final padV = wide ? 40.0 * scale : 16.0;
+          final cardWidth = wide
+              ? (400.0 * scale).clamp(360.0, 440.0)
+              : medium
+                  ? math.min(420.0, w - padH * 2)
+                  : math.min(400.0, w - 32);
+          final heroBand = wide ? math.min(500.0 * scale, w * 0.42) : 0.0;
+          final safeLeft = wide ? heroBand + padH : (medium ? w * 0.08 : 0.0);
+          final safeRight = cardWidth + padH + (wide ? 24.0 : 8.0);
 
-              return Align(
-                alignment: cardAlignment,
-                child: Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal:
-                        constraints.maxWidth < 620 ? 16 : 42 * layoutScale,
-                    vertical: isCompact ? 16 : 38 * layoutScale,
-                  ),
-                  child: FadeTransition(
-                    opacity: _fadeAnimation,
-                    child: SlideTransition(
-                      position: _slideAnimation,
-                      child: _buildLoginCard(
-                        context,
-                        isCompact,
-                        cardWidth,
-                        layoutScale,
-                      ),
-                    ),
-                  ),
+          final hero = BrandLoginHero(
+            palette: skinPalette,
+            appName: appName,
+            compact: !wide,
+            scale: scale,
+          );
+
+          final card = FadeTransition(
+            opacity: _fadeAnimation,
+            child: SlideTransition(
+              position: _slideAnimation,
+              child: _buildLoginCard(
+                context,
+                !wide,
+                cardWidth.toDouble(),
+                scale,
+                skinPalette,
+              ),
+            ),
+          );
+
+          return Stack(
+            children: [
+              Positioned.fill(
+                child: AnimatedBuilder(
+                  animation: _ambientAnimationController,
+                  builder: (context, child) {
+                    return BrandLoginBackdrop(
+                      palette: skinPalette,
+                      progress: _ambientAnimationController.value,
+                      safeLeft: safeLeft,
+                      safeRight: safeRight,
+                    );
+                  },
                 ),
-              );
-            },
-          ),
-        ],
+              ),
+              Positioned.fill(
+                child: Padding(
+                  padding:
+                      EdgeInsets.symmetric(horizontal: padH, vertical: padV),
+                  child: wide
+                      ? Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Expanded(
+                              flex: 5,
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: SingleChildScrollView(
+                                  key: const ValueKey('brand-login-hero'),
+                                  child: hero,
+                                ),
+                              ),
+                            ),
+                            SizedBox(width: (36 * scale).clamp(16.0, 48.0)),
+                            card,
+                          ],
+                        )
+                      : SingleChildScrollView(
+                          child: ConstrainedBox(
+                            constraints:
+                                BoxConstraints(minHeight: h - padV * 2),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                if (medium) ...[
+                                  Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: hero,
+                                  ),
+                                  SizedBox(height: 20 * scale),
+                                ],
+                                card,
+                              ],
+                            ),
+                          ),
+                        ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -317,10 +365,11 @@ class _LoginScreenState extends State<LoginScreen>
     bool isCompact,
     double cardWidth,
     double layoutScale,
+    BrandSkinPalette skinPalette,
   ) {
     final tokens = context.tokens;
     final colors = context.colors;
-    final radius = BorderRadius.circular(isCompact ? 24 : 32 * layoutScale);
+    final radius = BorderRadius.circular((24 * layoutScale).clamp(20.0, 26.0));
     final updateText = DateFormat('MM-dd HH:mm').format(DateTime.now());
 
     return ClipRRect(
@@ -334,30 +383,26 @@ class _LoginScreenState extends State<LoginScreen>
             maxHeight: MediaQuery.of(context).size.height * 0.94,
           ),
           padding: EdgeInsets.fromLTRB(
-            isCompact ? 34 * layoutScale : 54 * layoutScale,
-            isCompact ? 40 * layoutScale : 56 * layoutScale,
-            isCompact ? 34 * layoutScale : 54 * layoutScale,
-            isCompact ? 34 * layoutScale : 48 * layoutScale,
+            isCompact ? 28 * layoutScale : 32 * layoutScale,
+            isCompact ? 30 * layoutScale : 34 * layoutScale,
+            isCompact ? 28 * layoutScale : 32 * layoutScale,
+            isCompact ? 24 * layoutScale : 26 * layoutScale,
           ),
           decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                tokens.panelBackground.withValues(alpha: 0.72),
-                tokens.panelBackground.withValues(alpha: 0.34),
-                tokens.secondaryAccent.withValues(alpha: 0.10),
-              ],
+            color: skinPalette.cardFill.withValues(
+              alpha:
+                  Theme.of(context).brightness == Brightness.dark ? 0.90 : 0.88,
             ),
             borderRadius: radius,
             border: Border.all(
-              color: tokens.panelBackground.withValues(alpha: 0.72),
+              color: skinPalette.cardBorder,
+              width: 1.5,
             ),
             boxShadow: [
               BoxShadow(
-                color: tokens.primaryAccent.withValues(alpha: 0.18),
-                blurRadius: 42,
-                offset: const Offset(0, 24),
+                color: skinPalette.accent.withValues(alpha: 0.22),
+                blurRadius: 48,
+                offset: const Offset(0, 28),
               ),
             ],
           ),
@@ -369,15 +414,16 @@ class _LoginScreenState extends State<LoginScreen>
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _buildLoginHeader(context, layoutScale),
+                  _buildLoginHeader(context, layoutScale, skinPalette),
                   SizedBox(
-                      height: isCompact ? 30 * layoutScale : 40 * layoutScale),
-                  _buildFieldLabel(context, '用户名'),
+                      height: isCompact ? 18 * layoutScale : 22 * layoutScale),
+                  _buildFieldLabel(context, '用户名', skinPalette),
                   const SizedBox(height: 10),
                   TextFormField(
                     controller: _usernameController,
                     decoration: _buildInputDecoration(
                       context,
+                      skinPalette,
                       hintText: '请输入用户名',
                       prefixIcon: Icons.person_outline_rounded,
                     ),
@@ -389,13 +435,14 @@ class _LoginScreenState extends State<LoginScreen>
                     },
                   ),
                   SizedBox(height: 20 * layoutScale),
-                  _buildFieldLabel(context, '密码'),
+                  _buildFieldLabel(context, '密码', skinPalette),
                   const SizedBox(height: 10),
                   TextFormField(
                     controller: _passwordController,
                     obscureText: _obscurePassword,
                     decoration: _buildInputDecoration(
                       context,
+                      skinPalette,
                       hintText: '请输入密码',
                       prefixIcon: Icons.lock_outline_rounded,
                       suffixIcon: IconButton(
@@ -404,7 +451,7 @@ class _LoginScreenState extends State<LoginScreen>
                               ? Icons.visibility_outlined
                               : Icons.visibility_off_outlined,
                           size: 20,
-                          color: tokens.iconMuted,
+                          color: skinPalette.heroMuted,
                         ),
                         onPressed: () {
                           setState(() {
@@ -433,7 +480,7 @@ class _LoginScreenState extends State<LoginScreen>
                               _rememberPassword = value ?? false;
                             });
                           },
-                          activeColor: tokens.primaryAccent,
+                          activeColor: skinPalette.accent,
                           checkColor: colors.onPrimary,
                           side: BorderSide(color: tokens.border),
                           shape: RoundedRectangleBorder(
@@ -453,8 +500,8 @@ class _LoginScreenState extends State<LoginScreen>
                         child: Text(
                           '记住密码',
                           style: TextStyle(
-                            color: colors.onSurface.withValues(alpha: 0.82),
-                            fontSize: 14,
+                            color: skinPalette.heroMuted,
+                            fontSize: 13,
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -476,9 +523,15 @@ class _LoginScreenState extends State<LoginScreen>
                             layoutScale,
                             appState.isInitializing,
                             appState.initializationStatus,
+                            skinPalette,
                           ),
-                          SizedBox(height: 28 * layoutScale),
-                          _buildFooterStatus(context, appState, updateText),
+                          SizedBox(height: 20 * layoutScale),
+                          _buildFooterStatus(
+                            context,
+                            appState,
+                            updateText,
+                            skinPalette,
+                          ),
                         ],
                       );
                     },
@@ -492,125 +545,113 @@ class _LoginScreenState extends State<LoginScreen>
     );
   }
 
-  Widget _buildLoginHeader(BuildContext context, double layoutScale) {
-    final tokens = context.tokens;
-    final colors = context.colors;
-
-    return Consumer<SettingsProvider>(
-      builder: (context, settingsProvider, child) {
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ShaderMask(
-              shaderCallback: (bounds) {
-                return tokens.primaryHeaderGradient.createShader(
-                  Rect.fromLTWH(0, 0, bounds.width, bounds.height),
-                );
-              },
-              child: Text(
-                '欢迎回来',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: (32 * layoutScale).clamp(28.0, 34.0),
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 1.2,
-                ),
-              ),
-            ),
-            SizedBox(height: 12 * layoutScale),
-            Text(
-              '登录${settingsProvider.appName}',
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: colors.onSurface.withValues(alpha: 0.82),
-                fontSize: (16 * layoutScale).clamp(15.0, 17.0),
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-            SizedBox(height: 18 * layoutScale),
-            Container(
-              width: (160 * layoutScale).clamp(128.0, 192.0),
-              height: 4,
-              decoration: BoxDecoration(
-                gradient: tokens.primaryHeaderGradient,
-                borderRadius: BorderRadius.circular(999),
-                boxShadow: [
-                  BoxShadow(
-                    color: tokens.primaryAccent.withValues(alpha: 0.26),
-                    blurRadius: 12,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        );
-      },
+  Widget _buildLoginHeader(
+    BuildContext context,
+    double layoutScale,
+    BrandSkinPalette skinPalette,
+  ) {
+    final appName = Provider.of<SettingsProvider>(context).appName;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '欢迎回来',
+          style: TextStyle(
+            color: skinPalette.heroTitle,
+            fontSize: (26 * layoutScale).clamp(22.0, 28.0),
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0.4,
+          ),
+        ),
+        SizedBox(height: 4 * layoutScale),
+        Text(
+          '登录$appName',
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: skinPalette.heroMuted,
+            fontSize: (13 * layoutScale).clamp(12.0, 14.0),
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        SizedBox(height: 12 * layoutScale),
+        Container(
+          width: (56 * layoutScale).clamp(48.0, 64.0),
+          height: 3,
+          decoration: BoxDecoration(
+            gradient: skinPalette.headerLineGradient,
+            borderRadius: BorderRadius.circular(999),
+          ),
+        ),
+      ],
     );
   }
 
-  Widget _buildFieldLabel(BuildContext context, String text) {
+  Widget _buildFieldLabel(
+    BuildContext context,
+    String text,
+    BrandSkinPalette skinPalette,
+  ) {
     return Text(
       text,
       style: TextStyle(
-        color: context.colors.onSurface.withValues(alpha: 0.86),
-        fontSize: 15,
+        color: skinPalette.heroMuted,
+        fontSize: 12,
         fontWeight: FontWeight.w600,
       ),
     );
   }
 
   InputDecoration _buildInputDecoration(
-    BuildContext context, {
+    BuildContext context,
+    BrandSkinPalette skinPalette, {
     required String hintText,
     required IconData prefixIcon,
     Widget? suffixIcon,
   }) {
     final tokens = context.tokens;
+    final radius = BorderRadius.circular(12);
 
     return InputDecoration(
       hintText: hintText,
       hintStyle: TextStyle(
-        color: tokens.textMuted.withValues(alpha: 0.72),
-        fontSize: 15,
+        color: skinPalette.heroMuted.withValues(alpha: 0.72),
+        fontSize: 14,
       ),
       prefixIcon: Icon(
         prefixIcon,
-        color: tokens.iconMuted,
-        size: 22,
+        color: skinPalette.heroMuted,
+        size: 20,
       ),
       suffixIcon: suffixIcon,
       filled: true,
-      fillColor: tokens.panelBackground.withValues(alpha: 0.58),
+      fillColor: skinPalette.fieldFill,
       contentPadding: const EdgeInsets.symmetric(
-        horizontal: 16,
-        vertical: 15,
+        horizontal: 14,
+        vertical: 14,
       ),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(tokens.smallBorderRadius),
-        borderSide: BorderSide(color: tokens.border),
+        borderRadius: radius,
+        borderSide: BorderSide(color: skinPalette.cardBorder),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(tokens.smallBorderRadius),
-        borderSide: BorderSide(
-          color: tokens.panelBackground.withValues(alpha: 0.64),
-        ),
+        borderRadius: radius,
+        borderSide: BorderSide(color: skinPalette.cardBorder),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(tokens.smallBorderRadius),
+        borderRadius: radius,
         borderSide: BorderSide(
-          color: tokens.primaryAccent.withValues(alpha: 0.75),
+          color: skinPalette.accent.withValues(alpha: 0.85),
           width: 1.4,
         ),
       ),
       errorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(tokens.smallBorderRadius),
+        borderRadius: radius,
         borderSide: BorderSide(
           color: tokens.error.withValues(alpha: 0.7),
         ),
       ),
       focusedErrorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(tokens.smallBorderRadius),
+        borderRadius: radius,
         borderSide: BorderSide(
           color: tokens.error,
           width: 1.4,
@@ -657,6 +698,7 @@ class _LoginScreenState extends State<LoginScreen>
     BuildContext context,
     AppState appState,
     String updateText,
+    BrandSkinPalette skinPalette,
   ) {
     final tokens = context.tokens;
 
@@ -674,48 +716,37 @@ class _LoginScreenState extends State<LoginScreen>
     }
 
     return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Container(
-          width: 9,
-          height: 9,
-          decoration: BoxDecoration(
-            color: statusColor,
-            shape: BoxShape.circle,
-            boxShadow: [
-              BoxShadow(
-                color: statusColor.withValues(alpha: 0.28),
-                blurRadius: 8,
-                spreadRadius: 2,
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(
+                color: statusColor,
+                shape: BoxShape.circle,
               ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 10),
-        Text(
-          statusText,
-          style: TextStyle(
-            color: tokens.textMuted,
-            fontSize: 14,
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 18),
-          child: Text(
-            '|',
-            style: TextStyle(
-              color: tokens.border,
-              fontSize: 14,
             ),
-          ),
+            const SizedBox(width: 6),
+            Text(
+              statusText,
+              style: TextStyle(
+                color: skinPalette.heroMuted,
+                fontSize: 11.5,
+              ),
+            ),
+          ],
         ),
         Flexible(
           child: Text(
-            '上次更新：$updateText',
+            '最近更新：$updateText',
+            textAlign: TextAlign.right,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color: tokens.textMuted,
-              fontSize: 14,
+              color: skinPalette.heroMuted,
+              fontSize: 11.5,
             ),
           ),
         ),
@@ -728,20 +759,20 @@ class _LoginScreenState extends State<LoginScreen>
     double layoutScale,
     bool isSystemInitializing,
     String initializationStatus,
+    BrandSkinPalette skinPalette,
   ) {
-    final tokens = context.tokens;
     final colors = context.colors;
 
     return Container(
-      height: (50 * layoutScale).clamp(46.0, 54.0),
+      height: (48 * layoutScale).clamp(44.0, 52.0),
       decoration: BoxDecoration(
-        gradient: tokens.primaryHeaderGradient,
-        borderRadius: BorderRadius.circular(tokens.smallBorderRadius),
+        gradient: skinPalette.buttonGradient,
+        borderRadius: BorderRadius.circular(14),
         boxShadow: [
           BoxShadow(
-            color: tokens.primaryAccent.withValues(alpha: 0.22),
-            blurRadius: 18,
-            offset: const Offset(0, 8),
+            color: skinPalette.accent.withValues(alpha: 0.35),
+            blurRadius: 22,
+            offset: const Offset(0, 10),
           ),
         ],
       ),
@@ -753,18 +784,32 @@ class _LoginScreenState extends State<LoginScreen>
           disabledBackgroundColor: Colors.transparent,
           shadowColor: Colors.transparent,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(tokens.smallBorderRadius),
+            borderRadius: BorderRadius.circular(14),
           ),
           elevation: 0,
         ),
         child: _isLoading
-            ? SizedBox(
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(
-                  color: colors.onPrimary,
-                  strokeWidth: 2.6,
-                ),
+            ? Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                      color: colors.onPrimary,
+                      strokeWidth: 2.6,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    '登录中',
+                    style: TextStyle(
+                      fontSize: (16 * layoutScale).clamp(15.0, 17.0),
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1,
+                    ),
+                  ),
+                ],
               )
             : isSystemInitializing
                 ? Row(
@@ -799,116 +844,5 @@ class _LoginScreenState extends State<LoginScreen>
                   ),
       ),
     );
-  }
-}
-
-class _LoginAmbientPainter extends CustomPainter {
-  const _LoginAmbientPainter({
-    required this.progress,
-    required this.primary,
-    required this.secondary,
-    required this.border,
-    required this.panel,
-  });
-
-  final double progress;
-  final Color primary;
-  final Color secondary;
-  final Color border;
-  final Color panel;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    _paintSoftSweep(canvas, size);
-    _paintBottomWaves(canvas, size);
-    _paintBreathingNodes(canvas, size);
-  }
-
-  void _paintSoftSweep(Canvas canvas, Size size) {
-    final x = size.width * ((progress * 1.25) % 1.0);
-    final rect = Rect.fromCenter(
-      center: Offset(x, size.height * 0.48),
-      width: size.width * 0.22,
-      height: size.height * 1.25,
-    );
-    final paint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.centerLeft,
-        end: Alignment.centerRight,
-        colors: [
-          panel.withValues(alpha: 0),
-          panel.withValues(alpha: 0.12),
-          panel.withValues(alpha: 0),
-        ],
-      ).createShader(rect);
-
-    canvas.save();
-    canvas.translate(rect.center.dx, rect.center.dy);
-    canvas.rotate(-0.22);
-    canvas.translate(-rect.center.dx, -rect.center.dy);
-    canvas.drawRect(rect, paint);
-    canvas.restore();
-  }
-
-  void _paintBottomWaves(Canvas canvas, Size size) {
-    for (var i = 0; i < 3; i++) {
-      final path = Path();
-      final baseline = size.height * (0.72 + i * 0.07);
-      final amplitude = size.height * (0.018 + i * 0.004);
-      final phase = progress * math.pi * 2 + i * 0.8;
-
-      path.moveTo(0, baseline);
-      for (var x = 0.0; x <= size.width; x += 18) {
-        final y = baseline +
-            math.sin((x / size.width * math.pi * 2.2) + phase) * amplitude;
-        path.lineTo(x, y);
-      }
-
-      final paint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.1
-        ..color = (i == 1 ? secondary : panel).withValues(
-          alpha: 0.26 - i * 0.05,
-        );
-
-      canvas.drawPath(path, paint);
-    }
-  }
-
-  void _paintBreathingNodes(Canvas canvas, Size size) {
-    final points = <Offset>[
-      Offset(size.width * 0.20, size.height * 0.30),
-      Offset(size.width * 0.28, size.height * 0.60),
-      Offset(size.width * 0.40, size.height * 0.66),
-      Offset(size.width * 0.86, size.height * 0.74),
-    ];
-    final linePaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.9
-      ..color = border.withValues(alpha: 0.28);
-
-    for (var i = 0; i < points.length - 1; i++) {
-      canvas.drawLine(points[i], points[i + 1], linePaint);
-    }
-
-    for (var i = 0; i < points.length; i++) {
-      final pulse = (math.sin(progress * math.pi * 2 + i) + 1) / 2;
-      final radius = 3.0 + pulse * 2.4;
-      final glowPaint = Paint()
-        ..color = primary.withValues(alpha: 0.08 + pulse * 0.08);
-      final dotPaint = Paint()..color = panel.withValues(alpha: 0.92);
-
-      canvas.drawCircle(points[i], radius + 5, glowPaint);
-      canvas.drawCircle(points[i], radius, dotPaint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _LoginAmbientPainter oldDelegate) {
-    return oldDelegate.progress != progress ||
-        oldDelegate.primary != primary ||
-        oldDelegate.secondary != secondary ||
-        oldDelegate.border != border ||
-        oldDelegate.panel != panel;
   }
 }

@@ -4,9 +4,9 @@ import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
 import '../../../models/medical_template.dart';
 import '../../../services/medical_template_service.dart';
 import '../../../widgets/success_toast.dart';
+import '../../../widgets/themed_dialog_shell.dart';
 
-/// 医疗模板编辑对话框
-/// 用于添加和编辑治疗方案模板和医嘱模板
+/// 医疗模板编辑对话框（对齐 template_dialog_proto：左编辑右预览）。
 class MedicalTemplateEditDialog extends StatefulWidget {
   final String templateType;
   final MedicalTemplate? template;
@@ -32,15 +32,26 @@ class _MedicalTemplateEditDialogState extends State<MedicalTemplateEditDialog>
 
   bool _isLoading = false;
 
+  bool get _isEditing => widget.template != null;
+  bool get _isTreatment => widget.templateType == MedicalTemplateType.treatment;
+
   @override
   void initState() {
     super.initState();
     initializeReplicaEdit();
     _initializeForm();
+    _titleController.addListener(_onChanged);
+    _contentController.addListener(_onChanged);
+  }
+
+  void _onChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    _titleController.removeListener(_onChanged);
+    _contentController.removeListener(_onChanged);
     _titleController.dispose();
     _contentController.dispose();
     super.dispose();
@@ -49,95 +60,132 @@ class _MedicalTemplateEditDialogState extends State<MedicalTemplateEditDialog>
   void _initializeForm() {
     final template = widget.template;
     if (template != null) {
-      // 编辑模式
       _titleController.text = template.title;
       _contentController.text = template.content;
     }
   }
 
+  List<String> get _previewLines {
+    return _contentController.text
+        .split('\n')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      child: Container(
-        width: 600,
-        decoration: BoxDecoration(
-          color: tokens.cardBackground,
-          borderRadius: BorderRadius.circular(20),
-          boxShadow: [
-            BoxShadow(
-              color: tokens.shadow.withValues(alpha: 0.1),
-              blurRadius: 20,
-              spreadRadius: 5,
-            ),
-          ],
+    final typeName = MedicalTemplateType.getTypeName(widget.templateType);
+    return ThemedDialogShell(
+      width: 720,
+      header: ThemedDialogHeader(
+        icon: _isEditing ? Icons.edit_rounded : Icons.add_rounded,
+        title: _isEditing ? '编辑模板' : '添加模板',
+        subtitle: '$typeName · 左编辑右预览',
+        badge: _isEditing ? '编辑' : '新建',
+        onClose: _isLoading ? null : () => Navigator.of(context).pop(),
+        closeEnabled: !_isLoading,
+      ),
+      body: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+          child: Column(
+            children: [
+              _buildTypeBanner(),
+              const SizedBox(height: 12),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final wide = constraints.maxWidth >= 560;
+                  if (!wide) {
+                    return Column(
+                      children: [
+                        _buildEditorSection(),
+                        const SizedBox(height: 12),
+                        _buildPreviewPanel(),
+                      ],
+                    );
+                  }
+                  return IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(flex: 115, child: _buildEditorSection()),
+                        const SizedBox(width: 12),
+                        Expanded(flex: 85, child: _buildPreviewPanel()),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _buildHeader(),
-            _buildContent(),
-            _buildActionButtons(),
-          ],
-        ),
+      ),
+      footer: ThemedDialogFooter(
+        cancelEnabled: !_isLoading,
+        onCancel: () => Navigator.of(context).pop(),
+        primaryLabel: _isEditing ? '保存' : '添加',
+        primaryEnabled: !_isLoading,
+        onPrimary: _isLoading ? null : _saveTemplate,
       ),
     );
   }
 
-  Widget _buildHeader() {
+  Widget _buildTypeBanner() {
+    final tokens = context.tokens;
+    final accent = _isTreatment ? tokens.success : tokens.primaryAccent;
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        gradient: context.tokens.primaryHeaderGradient,
-        borderRadius: const BorderRadius.only(
-          topLeft: Radius.circular(20),
-          topRight: Radius.circular(20),
-        ),
+        color: tokens.cardBackground,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: tokens.border),
       ),
       child: Row(
         children: [
           Container(
-            padding: const EdgeInsets.all(8),
+            width: 36,
+            height: 36,
             decoration: BoxDecoration(
-              color: context.colors.onPrimary.withValues(alpha: 0.2),
-              borderRadius: BorderRadius.circular(12),
+              gradient: LinearGradient(
+                colors: [
+                  accent,
+                  Color.lerp(accent, tokens.secondaryAccent, 0.35) ?? accent,
+                ],
+              ),
+              borderRadius: BorderRadius.circular(10),
             ),
             child: Icon(
-              widget.template == null ? Icons.add_rounded : Icons.edit_rounded,
-              color: context.colors.onPrimary,
-              size: 24,
+              _isTreatment
+                  ? Icons.healing_rounded
+                  : Icons.sticky_note_2_outlined,
+              color: Colors.white,
+              size: 18,
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  widget.template == null ? '添加模板' : '编辑模板',
-                  style: TextStyle(
-                    color: context.colors.onPrimary,
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                Text(
                   MedicalTemplateType.getTypeName(widget.templateType),
                   style: TextStyle(
-                    color: context.colors.onPrimary.withValues(alpha: 0.9),
-                    fontSize: 14,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: context.colors.onSurface,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  _isTreatment ? '用于快速填入治疗计划，建议按步骤编写' : '用于快速填入注意事项，建议分条列出要点',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: tokens.textMuted,
                   ),
                 ),
               ],
-            ),
-          ),
-          IconButton(
-            onPressed: () => Navigator.of(context).pop(),
-            icon: Icon(
-              Icons.close_rounded,
-              color: context.colors.onPrimary,
-              size: 24,
             ),
           ),
         ],
@@ -145,20 +193,19 @@ class _MedicalTemplateEditDialogState extends State<MedicalTemplateEditDialog>
     );
   }
 
-  Widget _buildContent() {
-    return Form(
-      key: _formKey,
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // 模板标题
-            _buildInputField(
+  Widget _buildEditorSection() {
+    return ThemedDialogSection(
+      icon: Icons.description_outlined,
+      title: '编辑区',
+      hint: '标题 + 正文',
+      child: Column(
+        children: [
+          ThemedDialogLabeledField(
+            label: '模板标题',
+            requiredField: true,
+            child: TextFormField(
               controller: _titleController,
-              label: '模板标题',
-              hint: '请输入模板标题',
-              icon: Icons.title_rounded,
+              style: TextStyle(fontSize: 13, color: context.colors.onSurface),
               validator: (value) {
                 if (value == null || value.trim().isEmpty) {
                   return '请输入模板标题';
@@ -168,16 +215,25 @@ class _MedicalTemplateEditDialogState extends State<MedicalTemplateEditDialog>
                 }
                 return null;
               },
+              decoration: ThemedDialogLabeledField.decoration(
+                context,
+                hint: '请输入模板标题',
+              ),
             ),
-            const SizedBox(height: 20),
-
-            // 模板内容
-            _buildInputField(
+          ),
+          const SizedBox(height: 10),
+          ThemedDialogLabeledField(
+            label: '模板内容',
+            requiredField: true,
+            child: TextFormField(
               controller: _contentController,
-              label: '模板内容',
-              hint: '请输入模板内容，每行一个步骤或要点',
-              icon: Icons.description_rounded,
-              maxLines: 8,
+              maxLines: 10,
+              minLines: 8,
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.45,
+                color: context.colors.onSurface,
+              ),
               validator: (value) {
                 if (value == null || value.trim().isEmpty) {
                   return '请输入模板内容';
@@ -187,202 +243,102 @@ class _MedicalTemplateEditDialogState extends State<MedicalTemplateEditDialog>
                 }
                 return null;
               },
-            ),
-            const SizedBox(height: 24),
-
-            // 提示信息
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: context.tokens.infoContainer,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: context.tokens.info.withValues(alpha: 0.3),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.lightbulb_outline_rounded,
-                    color: context.tokens.info,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      widget.templateType == MedicalTemplateType.treatment
-                          ? '治疗方案模板用于快速填入治疗计划，建议按步骤编写'
-                          : '医嘱模板用于快速填入注意事项，建议分条列出要点',
-                      style: TextStyle(
-                        color: context.tokens.info,
-                        fontSize: 14,
-                      ),
-                    ),
-                  ),
-                ],
+              decoration: ThemedDialogLabeledField.decoration(
+                context,
+                hint: '请输入模板内容，每行一个步骤或要点',
               ),
             ),
-          ],
-        ),
+          ),
+          ThemedDialogTip(
+            _isTreatment
+                ? '治疗方案模板用于快速填入治疗计划，建议按步骤编写（每行一步）。'
+                : '医嘱模板用于快速填入注意事项，建议分条列出要点（每行一条）。',
+          ),
+        ],
       ),
     );
   }
 
-  Widget _buildInputField({
-    required TextEditingController controller,
-    required String label,
-    required String hint,
-    required IconData icon,
-    int maxLines = 1,
-    String? Function(String?)? validator,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Icon(
-              icon,
-              size: 18,
-              color: context.tokens.primaryAccent,
-            ),
-            const SizedBox(width: 8),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-                color: context.colors.onSurface,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        TextFormField(
-          controller: controller,
-          maxLines: maxLines,
-          validator: validator,
-          decoration: InputDecoration(
-            hintText: hint,
-            filled: true,
-            fillColor: context.tokens.pageBackground,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide.none,
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(
-                color: context.tokens.divider,
-                width: 1,
-              ),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(
-                color: context.tokens.primaryAccent,
-                width: 2,
-              ),
-            ),
-            errorBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(
-                color: context.tokens.error,
-                width: 1,
-              ),
-            ),
-            focusedErrorBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(
-                color: context.tokens.error,
-                width: 2,
-              ),
-            ),
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 16,
-              vertical: 12,
-            ),
-          ),
-          style: TextStyle(
-            fontSize: 16,
-            color: context.colors.onSurface,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildActionButtons() {
+  Widget _buildPreviewPanel() {
+    final tokens = context.tokens;
+    final lines = _previewLines;
     return Container(
-      padding: const EdgeInsets.all(20),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: BoxDecoration(
-        color: context.tokens.cardBackground,
-        border: Border(
-          top: BorderSide(
-            color: context.tokens.divider,
-            width: 1,
-          ),
-        ),
-        borderRadius: const BorderRadius.only(
-          bottomLeft: Radius.circular(20),
-          bottomRight: Radius.circular(20),
-        ),
+        color: tokens.mutedBackground.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: tokens.border),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: OutlinedButton(
-              onPressed: _isLoading ? null : () => Navigator.of(context).pop(),
-              style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                side: BorderSide(color: context.tokens.primaryAccent),
-                foregroundColor: context.tokens.primaryAccent,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              child: const Text(
-                '取消',
+          Row(
+            children: [
+              Icon(Icons.format_list_numbered_rounded,
+                  size: 14, color: tokens.primaryAccent),
+              const SizedBox(width: 6),
+              Text(
+                '步骤预览',
                 style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w500,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.primaryAccent,
                 ),
               ),
-            ),
+            ],
           ),
-          const SizedBox(width: 16),
-          Expanded(
-            flex: 2,
-            child: ElevatedButton(
-              onPressed: _isLoading ? null : _saveTemplate,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: context.tokens.primaryAccent,
-                foregroundColor: context.colors.onPrimary,
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                elevation: 2,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+          const SizedBox(height: 10),
+          if (lines.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 12),
+              child: Center(
+                child: Text(
+                  '输入内容后，这里按行拆成编号步骤',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12, color: tokens.textMuted),
                 ),
               ),
-              child: _isLoading
-                  ? SizedBox(
+            )
+          else
+            ...List.generate(lines.length, (index) {
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
                       width: 20,
                       height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        valueColor: AlwaysStoppedAnimation<Color>(
-                            context.colors.onPrimary),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: tokens.primaryAccent.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(6),
                       ),
-                    )
-                  : Text(
-                      widget.template == null ? '添加' : '保存',
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
+                      child: Text(
+                        '${index + 1}',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.primaryAccent,
+                        ),
                       ),
                     ),
-            ),
-          ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        lines[index],
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.4,
+                          color: context.colors.onSurface,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
         ],
       ),
     );
@@ -407,11 +363,10 @@ class _MedicalTemplateEditDialogState extends State<MedicalTemplateEditDialog>
         content: _contentController.text.trim(),
         type: widget.templateType,
         createdAt: widget.template?.createdAt,
-        sortOrder: widget.template?.sortOrder ?? 999, // 新模板放在最后
+        sortOrder: widget.template?.sortOrder ?? 999,
       );
 
       if (widget.template == null) {
-        // 新建
         await MedicalTemplateService.addTemplate(template);
         if (!mounted) return;
         AppToastManager.showSuccess(
@@ -420,7 +375,6 @@ class _MedicalTemplateEditDialogState extends State<MedicalTemplateEditDialog>
           duration: const Duration(seconds: 2),
         );
       } else {
-        // 编辑
         await MedicalTemplateService.updateTemplate(template);
         if (!mounted) return;
         AppToastManager.showSuccess(
@@ -430,13 +384,8 @@ class _MedicalTemplateEditDialogState extends State<MedicalTemplateEditDialog>
         );
       }
 
-      // 调用回调
-      final onSaved = widget.onSaved;
-      if (onSaved != null) {
-        onSaved(template);
-      }
+      widget.onSaved?.call(template);
 
-      // 关闭对话框
       if (mounted) {
         Navigator.of(context).pop(template);
       }

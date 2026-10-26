@@ -33,7 +33,7 @@ class _PatientsScreenState extends State<PatientsScreen> {
   bool _isLoading = true;
   String _searchQuery = '';
   int _currentPage = 1;
-  final int _patientsPerPage = 10;
+  int _patientsPerPage = 10;
   int _totalPatients = 0;
   PatientProvider? _patientProvider;
   bool _refreshing = false;
@@ -409,10 +409,14 @@ class _PatientsScreenState extends State<PatientsScreen> {
           });
           _loadPatients();
         },
+        onPageSizeChanged: (size) {
+          setState(() {
+            _patientsPerPage = size;
+            _currentPage = 1;
+          });
+          _loadPatients();
+        },
       ),
-      floatingActionButton: _patients.isNotEmpty
-          ? PatientFloatingAddButton(onPressed: _addPatient)
-          : null,
     );
   }
 

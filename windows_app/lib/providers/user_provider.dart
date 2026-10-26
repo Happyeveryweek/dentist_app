@@ -1,12 +1,10 @@
 import '../services/data_sync/replica_provider_mixin.dart';
 import '../services/data_sync/replica_data_sources.dart';
 import 'package:flutter/material.dart';
-import 'package:mysql1/mysql1.dart';
 
 import '../models/user.dart';
 import '../models/user_role.dart';
 import '../data_sources/user_data_source.dart';
-import '../features/users/services/user_sync_service.dart';
 import '../features/users/helpers/user_cache_helper.dart';
 import '../features/users/services/user_permission_service.dart';
 import '../features/users/services/user_data_source_initializer.dart';
@@ -38,12 +36,6 @@ class UserProvider extends ChangeNotifier with ReplicaProviderMixin {
   final UserCacheHelper _cacheHelper = UserCacheHelper();
 
   // 同步服务（懒加载，??= 返回非空值）
-  UserSyncService? _syncServiceInstance;
-  UserSyncService get _syncService => _syncServiceInstance ??= UserSyncService(
-        getSyncMysqlConnection: () => _syncMysqlConnection,
-        getEffectiveDataSourceType: () =>
-            _dataSourceInitializerGetter.effectiveDataSourceType,
-      );
 
   // 数据源初始化服务 getter（懒加载）
   UserDataSourceInitializer? _dataSourceInitializer;
@@ -83,11 +75,6 @@ class UserProvider extends ChangeNotifier with ReplicaProviderMixin {
     final session = protocolSession;
     if (session != null) return ReplicaUserDataSource(session);
     return _dataSourceInitializerGetter.currentDataSource;
-  }
-
-  // 获取用于同步的MySQL连接
-  MySqlConnection? get _syncMysqlConnection {
-    return _dataSourceInitializerGetter.syncMysqlConnection;
   }
 
   // 清除错误状态
@@ -386,6 +373,9 @@ class UserProvider extends ChangeNotifier with ReplicaProviderMixin {
   }
 
   /// 验证用户名和密码；历史格式验证成功后会升级为当前密码格式。
+  ///
+  /// 弱网下不可在认证完成前把 currentUser 置空并通知：HomeScreen 会因此闪回登录页。
+  /// 仅在认证成功后再切换当前用户。
   Future<User?> authenticate(String username, String password) async {
     if (!initialized) {
       throw Exception('数据库未初始化');
@@ -492,13 +482,6 @@ class UserProvider extends ChangeNotifier with ReplicaProviderMixin {
       if (id > 0 || (id < 0 && boundReplicaSession != null)) {
         clearCache(); // 清除缓存
 
-        // 如果当前使用的是SQLite数据源，需要同步到MySQL
-        if (_syncService.needsSync) {
-          LogManager.i('UserProvider',
-              'UserProvider: SQLite用户创建成功，开始同步到MySQL: 用户ID=$id');
-          _syncService.syncUserToMySQL(user.copyWith(id: id), isUpdate: false);
-        }
-
         notifyListeners();
       }
       return id;
@@ -516,13 +499,6 @@ class UserProvider extends ChangeNotifier with ReplicaProviderMixin {
       if (success) {
         clearCache(); // 清除缓存
 
-        // 如果当前使用的是SQLite数据源，需要同步到MySQL
-        if (_syncService.needsSync) {
-          LogManager.i('UserProvider',
-              'UserProvider: SQLite用户更新成功，开始同步到MySQL: 用户ID=${user.id}');
-          _syncService.syncUserToMySQL(user, isUpdate: true);
-        }
-
         notifyListeners();
       }
       return success;
@@ -539,13 +515,6 @@ class UserProvider extends ChangeNotifier with ReplicaProviderMixin {
       final success = await _currentDataSource.deleteUser(id);
       if (success) {
         clearCache(); // 清除缓存
-
-        // 如果当前使用的是SQLite数据源，需要同步到MySQL
-        if (_syncService.needsSync) {
-          LogManager.i('UserProvider',
-              'UserProvider: SQLite用户删除成功，开始同步删除到MySQL: 用户ID=$id');
-          _syncService.syncDeleteUserToMySQL(id);
-        }
 
         notifyListeners();
       }

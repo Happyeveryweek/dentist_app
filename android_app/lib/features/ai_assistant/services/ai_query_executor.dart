@@ -54,6 +54,7 @@ class QueryOutcome {
     this.sql = const [],
     this.elapsedMs,
     this.records = const [],
+    this.hasMore = false,
   });
 
   final bool failed;
@@ -68,6 +69,7 @@ class QueryOutcome {
 
   /// 结构化结果，供界面按卡片渲染。
   final List<QueryRecord> records;
+  final bool hasMore;
 }
 
 /// 一条查询结果（卡片）。kind: patient / charge / appointment / purchase。
@@ -188,7 +190,8 @@ Future<QueryOutcome> executeQuery({
     final start = spec.start;
     final end = spec.end;
     final amount = spec.amount;
-    if (spec.limit < 1 ||
+    if (!spec.valid ||
+        spec.limit < 1 ||
         spec.limit > maxQueryRows ||
         spec.offset < 0 ||
         spec.offset > maxQueryOffset ||
@@ -204,7 +207,13 @@ Future<QueryOutcome> executeQuery({
         start != null && end != null && start.isAfter(end)) {
       return const QueryOutcome(failed: true, message: '查询条件不合法，没有执行查询。');
     }
-    final lines = await _lines(database, spec, actor.doctorFilter);
+    final found = await _lines(database, spec, actor.doctorFilter);
+    final rowLimit = spec.highestOnly ? maxQueryRows : spec.limit;
+    final hasMore = found.length > rowLimit;
+    final lines = found.take(rowLimit).toList();
+    if (records.length > rowLimit) {
+      records.removeRange(rowLimit, records.length);
+    }
     final note = await _replicaNote(database, offline);
     const names = {
       'patient': '患者',
@@ -230,10 +239,17 @@ Future<QueryOutcome> executeQuery({
         '查询条件：${names[spec.subject]}${spec.patientName == null ? '' : '，姓名 ${spec.patientName}'}'
         '${spec.materialName == null ? '' : '，材料 ${spec.materialName}'}'
         '${spec.amount == null ? '' : '，实收 ${spec.amount} 元'}'
+        '${spec.phone == null ? '' : '，电话 ${spec.phone}'}'
+        '${spec.recordNumber == null ? '' : '，病历号 ${spec.recordNumber}'}'
+        '${spec.status == null ? '' : '，状态 ${spec.status}'}'
+        '${spec.supplier == null ? '' : '，供应商 ${spec.supplier}'}'
+        '${spec.lowStock ? '，库存低于库存下限' : ''}'
+        '${spec.view == 'debt' ? '，累计欠费截至 ${_day(end ?? DateTime.now())}，应收减实收，仅正数${spec.highestOnly ? '，最高金额并列' : ''}' : ''}'
+        '${spec.view == 'summary' ? '，汇总全部符合条件的数据' : ''}'
         '${start == null ? '' : '，从 ${_day(start)}'}'
         '${end == null ? '' : '，至 ${_day(end)}'}'
         '${spec.orderBy == null ? '' : '，按${sortNames[spec.orderBy]}${spec.direction == 'desc' ? '从新／大到旧／小' : '从旧／小到新／大'}'}'
-        '，第 ${spec.offset + 1}～${spec.offset + spec.limit} 条。';
+        '${spec.view == 'summary' ? '' : '，本次展示 ${lines.length} 条（起始第 ${spec.offset + 1} 条）'}。';
     if (lines.isEmpty) {
       return QueryOutcome(
         failed: false,
@@ -246,7 +262,9 @@ Future<QueryOutcome> executeQuery({
     }
     return QueryOutcome(
       failed: false,
-      message: '查询完成。',
+      message:
+          hasMore ? '本次展示 ${lines.length} 条，仍有更多结果，可缩小查询范围或继续查看。' : '查询完成。',
+      hasMore: hasMore,
       lines: lines,
       records: records,
       replicaNote: note,
@@ -293,6 +311,8 @@ Future<List<String>> _lines(
   QuerySpec spec,
   String? doctor,
 ) async {
+  if (spec.view == 'debt') return _debts(database, spec, doctor);
+  if (spec.view == 'summary') return _summary(database, spec, doctor);
   switch (spec.subject) {
     case 'charge':
       return _charges(database, spec, doctor);
@@ -309,6 +329,150 @@ Future<List<String>> _lines(
   }
 }
 
+void _patientFilters(
+  List<String> where,
+  List<Object?> args,
+  QuerySpec spec, {
+  String prefix = 'p.',
+}) {
+  for (final filter in [
+    (spec.phone, 'phone'),
+    (spec.recordNumber, 'medical_record_number'),
+  ]) {
+    if (filter.$1 != null) {
+      where.add('$prefix${filter.$2} = ?');
+      args.add(filter.$1);
+    }
+  }
+}
+
+Future<List<String>> _debts(
+  Database database,
+  QuerySpec spec,
+  String? doctor,
+) async {
+  final where = <String>['1 = 1'];
+  final args = <Object?>[];
+  _patientFilters(where, args, spec);
+  if (spec.patientName != null) {
+    where.add('p.name = ?');
+    args.add(spec.patientName);
+  }
+  if (doctor != null) {
+    where.add('p.doctor = ?');
+    args.add(doctor);
+  }
+  _dates(where, args, spec, 'fi.charge_date');
+  if (spec.end == null) {
+    where.add('fi.charge_date < ?');
+    args.add(_day(DateTime.now().add(const Duration(days: 1))));
+  }
+  final rows = await _raw(
+    database,
+    '''
+WITH debts AS (
+ SELECT p.id AS patient_id, p.name, p.medical_record_number,
+ ROUND(SUM(fi.item_price), 2) AS receivable, ROUND(SUM(fi.total_price), 2) AS paid,
+ ROUND(SUM(fi.item_price) - SUM(fi.total_price), 2) AS debt
+ FROM patients p JOIN financial_records fr ON fr.patient_id = p.id
+ JOIN financial_items fi ON fi.financial_record_id = fr.id
+ WHERE ${where.join(' AND ')} GROUP BY p.id, p.name, p.medical_record_number
+ HAVING debt > 0
+)
+SELECT * FROM debts ${spec.highestOnly ? 'WHERE debt = (SELECT MAX(debt) FROM debts)' : ''}
+ORDER BY debt ${spec.direction}, patient_id ASC LIMIT ? OFFSET ?
+''',
+    [...args, (spec.highestOnly ? maxQueryRows : spec.limit) + 1, spec.offset],
+  );
+  for (final row in rows) {
+    _recordSink?.add(
+      QueryRecord(
+        kind: 'debt',
+        patientId: row['patient_id'] as int,
+        title: _text(row['name']),
+        subtitle: '病历号 ${_text(row['medical_record_number'])}',
+        amount: formatMoney(row['debt']),
+        fields: [
+          ['累计应收', formatMoney(row['receivable'])],
+          ['累计实收', formatMoney(row['paid'])],
+        ],
+        footnote: spec.highestOnly ? '最高欠费金额相同的患者并列展示。' : '按患者汇总全部相关财务记录。',
+      ),
+    );
+  }
+  return [
+    for (final row in rows) '${row['name']} · 欠费 ${formatMoney(row['debt'])}',
+  ];
+}
+
+Future<List<String>> _summary(
+  Database database,
+  QuerySpec spec,
+  String? doctor,
+) async {
+  final where = <String>['1 = 1'];
+  final args = <Object?>[];
+  final charge = spec.subject == 'charge';
+  _dates(where, args, spec, charge ? 'fi.charge_date' : 'pr.purchase_date');
+  if (doctor != null) {
+    where.add(charge ? 'p.doctor = ?' : 'pr.doctor = ?');
+    args.add(doctor);
+  }
+  if (charge) {
+    _patientFilters(where, args, spec);
+    if (spec.patientName != null) {
+      where.add('p.name = ?');
+      args.add(spec.patientName);
+    }
+    if (spec.amount != null) {
+      where.add('ABS(fi.total_price - ?) < 0.001');
+      args.add(spec.amount);
+    }
+  } else if (spec.supplier != null) {
+    where.add('pr.supplier = ?');
+    args.add(spec.supplier);
+  }
+  final rows = await _raw(
+    database,
+    charge
+        ? '''
+SELECT COUNT(*) AS count, COALESCE(ROUND(SUM(fi.item_price), 2), 0) AS receivable,
+COALESCE(ROUND(SUM(fi.total_price), 2), 0) AS paid,
+COALESCE(ROUND(SUM(fi.item_price) - SUM(fi.total_price), 2), 0) AS difference
+FROM financial_items fi JOIN financial_records fr ON fr.id = fi.financial_record_id
+JOIN patients p ON p.id = fr.patient_id WHERE ${where.join(' AND ')}
+'''
+        : '''
+SELECT COUNT(*) AS count, COALESCE(ROUND(SUM(pr.total_amount), 2), 0) AS amount
+FROM purchase_records pr WHERE ${where.join(' AND ')}
+''',
+    args,
+  );
+  final row = rows.single;
+  final fields =
+      charge
+          ? <List<String>>[
+            ['收费明细', '${row['count']} 条'],
+            ['应收', formatMoney(row['receivable'])],
+            ['实收', formatMoney(row['paid'])],
+            ['区间差额', formatMoney(row['difference'])],
+          ]
+          : <List<String>>[
+            ['采购单', '${row['count']} 张'],
+            ['采购总额', formatMoney(row['amount'])],
+          ];
+  if (spec.offset > 0) return [];
+  _recordSink?.add(
+    QueryRecord(
+      kind: 'summary',
+      title: charge ? '收费汇总' : '采购汇总',
+      fields: fields,
+      footnote: charge ? '区间应收减实收，不等同于患者累计欠费。' : '汇总全部符合条件的采购单。',
+    ),
+  );
+  return [fields.map((field) => '${field[0]}：${field[1]}').join('，')];
+}
+
 Future<List<String>> _charges(
   Database database,
   QuerySpec spec,
@@ -316,6 +480,7 @@ Future<List<String>> _charges(
 ) async {
   final where = <String>['1 = 1'];
   final args = <Object?>[];
+  _patientFilters(where, args, spec);
   final amount = spec.amount;
   if (amount != null) {
     where.add('ABS(fi.total_price - ?) < 0.001');
@@ -360,7 +525,7 @@ WHERE ${where.join(' AND ')}
 ORDER BY ${_order(spec, 'charge_date', prefix: 'fi.')}, fi.id ${spec.direction}
 LIMIT ? OFFSET ?
 ''',
-    [...args, spec.limit, spec.offset],
+    [...args, spec.limit + 1, spec.offset],
   );
   final hits = <ChargeHit>[];
   final byHit = <ChargeHit, Map<String, Object?>>{};
@@ -421,6 +586,18 @@ Future<List<String>> _appointments(
 ) async {
   final where = <String>['1 = 1'];
   final args = <Object?>[];
+  _patientFilters(where, args, spec);
+  if (spec.status != null) {
+    const aliases = {
+      '已预约': ['已预约', 'scheduled'],
+      '已完成': ['已完成', 'completed'],
+      '已取消': ['已取消', 'cancelled'],
+      '未到诊': ['未到诊', 'missed', 'no_show'],
+    };
+    final values = aliases[spec.status] ?? const <String>[];
+    where.add('a.status IN (${List.filled(values.length, '?').join(',')})');
+    args.addAll(values);
+  }
   _dates(where, args, spec, 'a.appointment_date');
   if (spec.patientName != null) {
     where.add('p.name = ?');
@@ -448,7 +625,7 @@ WHERE ${where.join(' AND ')}
 ORDER BY ${_order(spec, 'appointment_date', prefix: 'a.')}, a.id ${spec.direction}
 LIMIT ? OFFSET ?
 ''',
-    [...args, spec.limit, spec.offset],
+    [...args, spec.limit + 1, spec.offset],
   );
   final entries = [
     for (final row in rows)
@@ -511,6 +688,10 @@ Future<List<String>> _purchases(
 ) async {
   final where = <String>['1 = 1'];
   final args = <Object?>[];
+  if (spec.supplier != null) {
+    where.add('supplier = ?');
+    args.add(spec.supplier);
+  }
   _dates(where, args, spec, 'purchase_date');
   if (doctor != null) {
     where.add('doctor = ?');
@@ -525,7 +706,7 @@ WHERE ${where.join(' AND ')}
 ORDER BY ${_order(spec, 'purchase_date')}, id ${spec.direction}
 LIMIT ? OFFSET ?
 ''',
-    [...args, spec.limit, spec.offset],
+    [...args, spec.limit + 1, spec.offset],
   );
   for (final row in rows) {
     final total = row['total_amount'];
@@ -538,7 +719,7 @@ SELECT pi.*, m.specification AS material_specification
 FROM purchase_items pi LEFT JOIN materials m ON m.id = pi.material_id
 WHERE pi.purchase_record_id = ? ORDER BY pi.id LIMIT ?
 ''',
-      [id, maxQueryRows + 1],
+      [id, maxPurchaseDetailRows + 1],
     );
     _recordSink?.add(
       QueryRecord(
@@ -552,7 +733,7 @@ WHERE pi.purchase_record_id = ? ORDER BY pi.id LIMIT ?
           if (row['notes'] != null) ['备注', _text(row['notes'])],
         ],
         detailSections: [
-          for (final (index, item) in items.take(maxQueryRows).indexed)
+          for (final (index, item) in items.take(maxPurchaseDetailRows).indexed)
             QueryDetailSection(
               title: '${index + 1}．${_text(item['material_name'])}',
               fields: [
@@ -576,8 +757,8 @@ WHERE pi.purchase_record_id = ? ORDER BY pi.id LIMIT ?
             ),
         ],
         footnote:
-            items.length > maxQueryRows
-                ? '本单明细仅展示前 $maxQueryRows 项，请到采购管理查看全部。'
+            items.length > maxPurchaseDetailRows
+                ? '本单明细仅展示前 $maxPurchaseDetailRows 项，请到采购管理查看全部。'
                 : null,
       ),
     );
@@ -591,6 +772,11 @@ WHERE pi.purchase_record_id = ? ORDER BY pi.id LIMIT ?
 Future<List<String>> _materials(Database database, QuerySpec spec) async {
   final where = <String>['1 = 1'];
   final args = <Object?>[];
+  if (spec.lowStock) {
+    where.add(
+      'stock_quantity IS NOT NULL AND min_stock IS NOT NULL AND stock_quantity < min_stock',
+    );
+  }
   _dates(where, args, spec, 'created_at');
   if (spec.materialName != null) {
     where.add('material_name = ?');
@@ -602,7 +788,7 @@ Future<List<String>> _materials(Database database, QuerySpec spec) async {
 SELECT * FROM materials WHERE ${where.join(' AND ')}
 ORDER BY ${_order(spec, 'material_name')}, id ${spec.direction} LIMIT ? OFFSET ?
 ''',
-    [...args, spec.limit, spec.offset],
+    [...args, spec.limit + 1, spec.offset],
   );
   for (final row in rows) {
     final unit = _text(row['unit'], '');
@@ -644,6 +830,7 @@ Future<List<String>> _patients(
 ) async {
   final where = <String>['1 = 1'];
   final args = <Object?>[];
+  _patientFilters(where, args, spec, prefix: '');
   final name = spec.patientName;
   if (name != null) {
     where.add('name = ?');
@@ -663,7 +850,7 @@ WHERE ${where.join(' AND ')}
 ORDER BY ${_order(spec, 'name')}, id ${spec.direction}
 LIMIT ? OFFSET ?
 ''',
-    [...args, spec.limit, spec.offset],
+    [...args, spec.limit + 1, spec.offset],
   );
   for (final row in rows) {
     _recordSink?.add(
@@ -729,9 +916,9 @@ FROM financial_items fi
 JOIN financial_records fr ON fi.financial_record_id = fr.id
 WHERE fr.patient_id = ?
 ORDER BY fi.charge_date DESC, fi.id DESC
-LIMIT 20
+LIMIT ?
 ''',
-    [patientId],
+    [patientId, maxQueryRows + 1],
   );
   final appointments = await database.rawQuery(
     '''
@@ -739,9 +926,9 @@ SELECT appointment_date, appointment_time, status, treatment_type, notes
 FROM appointments
 WHERE patient_id = ?
 ORDER BY appointment_date DESC, id DESC
-LIMIT 20
+LIMIT ?
 ''',
-    [patientId],
+    [patientId, maxQueryRows + 1],
   );
   final paid = await database.rawQuery(
     '''
@@ -757,9 +944,11 @@ WHERE fr.patient_id = ?
   return {
     'totalPaid': paid.isEmpty ? null : paid.first['paid'],
     'patient': patient.isEmpty ? null : patient.first,
-    'charges': charges,
+    'charges': charges.take(maxQueryRows).toList(),
+    'chargesHasMore': charges.length > maxQueryRows,
+    'appointmentsHasMore': appointments.length > maxQueryRows,
     'appointments': [
-      for (final row in appointments)
+      for (final row in appointments.take(maxQueryRows))
         formatAppointmentEntry(row, doctor: doctor).toMap(),
     ],
   };

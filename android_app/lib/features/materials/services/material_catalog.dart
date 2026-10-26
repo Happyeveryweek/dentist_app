@@ -138,7 +138,10 @@ DentalMaterial buildMaterialDraft({
   final materialCode = normalizeOptionalText(code);
   final supplierValue = normalizeOptionalText(supplier);
   final descriptionValue = normalizeOptionalText(description);
-  final unitValue = unit.trim().isEmpty ? '个' : unit.trim();
+  final unitValue =
+      existing == null && unit.trim().isEmpty
+          ? '个'
+          : normalizeOptionalText(unit);
   final price = parseDefaultPrice(priceText);
   final quantity = parseStockQuantity(quantityText);
   if (existing == null) {

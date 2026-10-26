@@ -6,6 +6,7 @@ import 'patient_sync_session.dart';
 import 'sync_protocol.dart';
 import 'sync_runtime.dart';
 import 'sync_session_factory.dart';
+import '../sqlite_database_service.dart';
 
 class SyncConfigurationStore {
   SyncConfigurationStore(this.directory);
@@ -253,6 +254,25 @@ class SyncConfigurationService {
         }
         runtime.notifyStatusChanged();
       });
+
+  /// First-run helper: create a new empty clinic DB when the path is missing,
+  /// then select it. Existing files are validated the same way as [selectStandalone].
+  Future<void> selectStandaloneAllowCreate(String sqlitePath) async {
+    final normalized = path.normalize(path.absolute(sqlitePath.trim()));
+    if (normalized.isEmpty ||
+        path.split(normalized).contains('mysql_cache')) {
+      throw SyncProtocolException(
+          'validation', '必须选择独立 SQLite，不能选择 MySQL 缓存');
+    }
+    final file = File(normalized);
+    if (!await file.exists()) {
+      await file.parent.create(recursive: true);
+      final service = SqliteDatabaseService()..setCustomSqliteDbPath(normalized);
+      final db = await service.initSQLiteDatabase();
+      await db.close();
+    }
+    await selectStandalone(normalized);
+  }
 
   Future<void> selectStandalone(String sqlitePath) =>
       SyncRuntime.instance.enqueue(() async {

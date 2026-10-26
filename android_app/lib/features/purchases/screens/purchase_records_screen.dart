@@ -12,7 +12,6 @@ import '../../../models/purchase_record.dart';
 import '../../../models/purchase_item.dart';
 import '../../../providers/database_provider.dart';
 import '../widgets/purchase_record_dialog.dart';
-import '../widgets/purchase_statistics_card.dart';
 import '../widgets/purchase_search_bar.dart';
 import '../widgets/purchase_record_card.dart';
 import '../widgets/purchase_records_empty_state.dart';
@@ -34,7 +33,6 @@ class _PurchaseRecordsScreenState extends State<PurchaseRecordsScreen> {
   bool _isLoading = false;
   String _searchQuery = '';
   final TextEditingController _searchController = TextEditingController();
-  Map<String, dynamic> _statistics = {};
   Map<int, int> _projectCountsByRecordId = {};
   String? _loadErrorMessage;
   int _requestVersion = 0;
@@ -58,13 +56,7 @@ class _PurchaseRecordsScreenState extends State<PurchaseRecordsScreen> {
     return Scaffold(
       body: Column(
         children: [
-          // 统计信息卡片
-          PurchaseStatisticsCard(
-            statistics: _statistics,
-            onTap: _showPurchaseStatistics,
-          ),
-
-          // 搜索栏
+          // 搜索栏（右侧「统计」进入采购统计图表）
           PurchaseSearchBar(
             controller: _searchController,
             searchQuery: _searchQuery,
@@ -85,6 +77,7 @@ class _PurchaseRecordsScreenState extends State<PurchaseRecordsScreen> {
               _filterRecords();
               _updateStatistics(_filteredRecords, ++_requestVersion);
             },
+            onShowStatistics: _showPurchaseStatistics,
           ),
 
           // 采购记录列表 - 添加下拉刷新
@@ -344,12 +337,6 @@ class _PurchaseRecordsScreenState extends State<PurchaseRecordsScreen> {
     if (records.isEmpty) {
       if (!mounted || requestVersion != _requestVersion) return;
       setState(() {
-        _statistics = {
-          'totalRecords': 0,
-          'totalAmount': 0.0,
-          'totalQuantity': 0,
-          'materialCount': 0,
-        };
         _projectCountsByRecordId = {};
       });
       return;
@@ -366,21 +353,15 @@ class _PurchaseRecordsScreenState extends State<PurchaseRecordsScreen> {
 
       if (mounted && requestVersion == _requestVersion) {
         setState(() {
-          _statistics = statistics.toMap();
           _projectCountsByRecordId = statistics.projectCountsByRecordId;
         });
       }
     } catch (e) {
       AppLogger.info('❌ 更新统计信息失败: $e');
 
-      // 如果完全失败，使用基础统计计算
-      final statistics = PurchaseStatisticsService.calculateBasicStatistics(
-        records,
-      );
-
+      // 基础统计不含项目计数，失败时清空
       if (mounted && requestVersion == _requestVersion) {
         setState(() {
-          _statistics = statistics.toMap();
           _projectCountsByRecordId = {};
         });
       }

@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:dentist_app/theme/app_theme.dart';
+import 'package:dentist_app/widgets/unified_page_header.dart';
 
-/// 设置页面头部组件
-/// 包含标题、退出登录按钮、帮助按钮和 TabBar
+/// 设置页面头部：统一色条标题 + TabBar
 class SettingsHeader extends StatelessWidget {
   final TabController? tabController;
   final VoidCallback onLogout;
@@ -13,58 +13,39 @@ class SettingsHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       color: Colors.white,
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+      padding: const EdgeInsets.fromLTRB(0, 4, 0, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 4,
-                    height: 28,
-                    decoration: BoxDecoration(
-                      color: Colors.orange.shade600,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  const Text(
-                    '系统设置',
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.grey,
-                      letterSpacing: 0.5,
-                    ),
-                  ),
-                ],
-              ),
-              Row(
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.logout),
-                    onPressed: onLogout,
-                    tooltip: '退出登录',
-                  ),
-                ],
-              ),
-            ],
+          UnifiedPageHeader(
+            title: '系统设置',
+            accent: AppTheme.pageSettings,
+            trailing: UnifiedHeaderActionButton(
+              icon: Icons.logout_rounded,
+              accent: AppTheme.secondaryText,
+              onPressed: onLogout,
+              tooltip: '退出登录',
+            ),
           ),
           const SizedBox(height: 8),
-          Container(height: 1, color: Colors.orange.shade100),
-          const SizedBox(height: 12),
           TabBar(
             controller: tabController,
-            indicatorColor: Colors.orange.shade600,
-            labelColor: Colors.orange.shade600,
-            unselectedLabelColor: AppTheme.secondaryText,
+            indicatorColor: AppTheme.pageSettings,
+            indicatorWeight: 2.5,
+            labelColor: AppTheme.pageSettings,
+            unselectedLabelColor: AppTheme.lightText,
+            labelStyle: const TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+            ),
+            unselectedLabelStyle: const TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+            ),
             tabs: const [
-              Tab(icon: Icon(Icons.storage), text: '数据源'),
-              Tab(icon: Icon(Icons.backup_outlined), text: '备份还原'),
-              Tab(icon: Icon(Icons.settings), text: '系统设置'),
+              Tab(icon: Icon(Icons.storage_rounded, size: 18), text: '数据源'),
+              Tab(icon: Icon(Icons.backup_outlined, size: 18), text: '备份还原'),
+              Tab(icon: Icon(Icons.settings_rounded, size: 18), text: '系统设置'),
             ],
           ),
         ],

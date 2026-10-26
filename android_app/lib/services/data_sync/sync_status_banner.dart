@@ -58,7 +58,7 @@ class _SyncStatusBannerState extends State<SyncStatusBanner> {
                 (session.repairPending
                     ? '同步恢复未完成，请前往同步维护继续处理。'
                     : session.offline
-                    ? 'MySQL 主库离线，请检查网络，离线期间建议不要编辑或上传数据'
+                    ? 'MySQL 主库离线，请检查网络；离线勿编辑上传'
                     : null);
     final conflicts = session == null ? 0 : session.openConflicts;
     if (message == null && conflicts == 0) return widget.child;
@@ -79,7 +79,7 @@ class _SyncStatusBannerState extends State<SyncStatusBanner> {
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(10),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           child: Row(
             children: [
               Icon(Icons.warning_amber, color: foreground),
@@ -87,9 +87,12 @@ class _SyncStatusBannerState extends State<SyncStatusBanner> {
               Expanded(
                 child: Text(
                   text,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: foreground,
-                    fontSize: 13,
+                    fontSize: 12,
+                    height: 1.2,
                     fontWeight:
                         action == null ? FontWeight.normal : FontWeight.w600,
                   ),

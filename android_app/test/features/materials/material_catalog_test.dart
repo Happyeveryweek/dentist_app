@@ -228,4 +228,21 @@ void main() {
     expect(edited.description, '新描述');
     expect(edited.createdAt, existing.createdAt);
   });
+  test('编辑 NULL 单位材料只改名称时保留 NULL，不写成默认单位', () {
+    final existing = DentalMaterial(materialName: '旧材料', unit: null);
+    final edited = buildMaterialDraft(
+      existing: existing,
+      name: '新材料',
+      code: '',
+      type: '其他',
+      unit: '',
+      priceText: '0',
+      quantityText: '0',
+      supplier: '',
+      description: '',
+    );
+    expect(edited.unit, isNull);
+    expect(edited.materialCode, isNull);
+    expect(edited.createdAt, existing.createdAt);
+  });
 }

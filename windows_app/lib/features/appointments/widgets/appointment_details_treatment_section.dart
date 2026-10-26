@@ -20,9 +20,9 @@ class AppointmentDetailsTreatmentSection extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 12.0),
       decoration: BoxDecoration(
         color: tokens.cardBackground,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: tokens.divider.withValues(alpha: 0.5),
+          color: tokens.border,
           width: 1,
         ),
       ),
@@ -42,8 +42,8 @@ class AppointmentDetailsTreatmentSection extends StatelessWidget {
                 Text(
                   '治疗项目',
                   style: TextStyle(
-                    fontSize: 16.0,
-                    fontWeight: FontWeight.w600,
+                    fontSize: 13.0,
+                    fontWeight: FontWeight.w700,
                     color: colors.onSurface,
                   ),
                 ),

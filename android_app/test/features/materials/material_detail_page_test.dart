@@ -5,6 +5,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('材料单位为 NULL 时显示未设置，不显示默认单位或 null', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MaterialDetailPage(
+          material: DentalMaterial(materialName: '历史材料', unit: null),
+          onEdit: () async => false,
+          onDelete: () async => false,
+        ),
+      ),
+    );
+    expect(find.text('未设置'), findsWidgets);
+    expect(find.text('null'), findsNothing);
+    expect(find.text('个'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
   testWidgets('材料详情展示名称、分组信息和编辑删除', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

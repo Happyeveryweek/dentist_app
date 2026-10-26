@@ -519,6 +519,7 @@ class MySqlPatientDataSource extends BaseMySqlDataSource
 
   @override
   Future<MaterialImage> addMaterialImage(MaterialImage image) async {
+    image.requiredMaterialId;
     final result = await executeQuery(
         'INSERT INTO material_images (material_id, original_name, image_data, thumbnail_data, image_type, file_size, thumbnail_size, has_thumbnail, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())',
         [
@@ -536,6 +537,7 @@ class MySqlPatientDataSource extends BaseMySqlDataSource
 
   @override
   Future<bool> updateMaterialImage(MaterialImage image) async {
+    image.requiredMaterialId;
     final result = await executeQuery(
         'UPDATE material_images SET material_id = ?, original_name = ?, image_data = ?, thumbnail_data = ?, image_type = ?, file_size = ?, thumbnail_size = ?, has_thumbnail = ? WHERE id = ?',
         [

@@ -2,11 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../../models/financial_record.dart';
 import '../../../models/financial_item.dart';
-import '../../../widgets/app_card.dart';
 import '../../../widgets/single_line_amount_text.dart';
+import '../../../widgets/list_card_icon_action.dart';
 
-/// 财务记录卡片组件
-/// 职责：显示单个财务记录的卡片
+/// \u8d22\u52a1\u8bb0\u5f55\u8f6f\u5361\u7247 \u00b7 \u72b6\u6001 chip + \u4e3b\u91d1\u989d + \u4e09\u5217\u5e94\u6536/\u5df2\u6536/\u6b20\u8d39 + \u6587\u5b57\u64cd\u4f5c
 class FinancialRecordCard extends StatelessWidget {
   final FinancialRecord record;
   final List<FinancialItem> items;
@@ -29,225 +28,254 @@ class FinancialRecordCard extends StatelessWidget {
     required this.onDelete,
   });
 
+  static final _amt = NumberFormat('#,##0.##');
+
   @override
   Widget build(BuildContext context) {
     final patientName =
         record.patientName?.trim().isNotEmpty == true
-            ? record.patientName ?? ''
-            : '未知患者';
-    final isSettled = totalOutstanding <= 0;
+            ? record.patientName!
+            : '\u672a\u77e5\u60a3\u8005';
+    final hasDebt = totalOutstanding > 0.009;
+    final mainLabel = hasDebt ? '\u6b20\u8d39' : '\u5df2\u6536';
+    final mainValue = hasDebt ? totalOutstanding : totalCollected;
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: AppCard(
+      margin: const EdgeInsets.only(bottom: 9),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE8ECF2)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x0E142850),
+            blurRadius: 8,
+            offset: Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
         child: InkWell(
           onTap: onTap,
+          borderRadius: BorderRadius.circular(16),
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(14, 13, 14, 11),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
                       child: Tooltip(
-                        message: '病历号: ${record.patientId}',
-                        child: Text(
-                          patientName,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                          ),
-                          overflow: TextOverflow.ellipsis,
+                        message: '\u75c5\u5386\u53f7: ${record.patientId}',
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              patientName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 15,
+                                color: Color(0xFF111827),
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              '\u8d22\u52a1\u8bb0\u5f55 \u00b7 ${items.length} \u4e2a\u9879\u76ee',
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                color: Color(0xFF9CA3AF),
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
+                    _StatusChip(hasDebt: hasDebt),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    Text(
+                      mainLabel,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Color(0xFF9CA3AF),
+                        fontWeight: FontWeight.w600,
                       ),
-                      decoration: BoxDecoration(
-                        color:
-                            isSettled ? Colors.green[100] : Colors.orange[100],
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Text(
-                        isSettled ? '已结清' : '未结清',
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: SingleLineAmountText(
+                        text: '\u00a5${_amt.format(mainValue)}',
                         style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.4,
                           color:
-                              isSettled
-                                  ? Colors.green[800]
-                                  : Colors.orange[800],
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
+                              hasDebt
+                                  ? const Color(0xFFDC2626)
+                                  : const Color(0xFF111827),
                         ),
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.attach_money,
-                            size: 16,
-                            color: Theme.of(context).primaryColor,
-                          ),
-                          const SizedBox(width: 4),
-                          Expanded(
-                            child: SingleLineAmountText(
-                              text:
-                                  '应收费: ¥${NumberFormat('#,##0').format(totalReceivable)}',
-                              style: TextStyle(
-                                color: Theme.of(context).primaryColor,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.check_circle,
-                            size: 16,
-                            color: Colors.green[600],
-                          ),
-                          const SizedBox(width: 4),
-                          Expanded(
-                            child: SingleLineAmountText(
-                              text:
-                                  '已收费: ¥${NumberFormat('#,##0').format(totalCollected)}',
-                              style: TextStyle(
-                                color: Colors.green[600],
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.pending,
-                            size: 16,
-                            color: Colors.orange[600],
-                          ),
-                          const SizedBox(width: 4),
-                          Expanded(
-                            child: SingleLineAmountText(
-                              text:
-                                  '欠费: ¥${NumberFormat('#,##0').format(totalOutstanding)}',
-                              style: TextStyle(
-                                color:
-                                    totalOutstanding > 0
-                                        ? Colors.red[600]
-                                        : Colors.grey[600],
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Row(
-                        children: [
-                          Icon(Icons.list, size: 16, color: Colors.purple[600]),
-                          const SizedBox(width: 4),
-                          Expanded(
-                            child: SingleLineAmountText(
-                              text: '项目数: ${items.length}',
-                              style: TextStyle(
-                                color: Colors.purple[600],
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                if (record.notes?.isNotEmpty == true) ...[
-                  const SizedBox(height: 8),
-                  Row(
+                Container(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF7F8FB),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
                     children: [
-                      Icon(Icons.note, size: 16, color: Colors.grey[600]),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: Text(
-                          '备注: ${record.notes}',
-                          style: TextStyle(
-                            color: Colors.grey[700],
-                            fontSize: 12,
-                          ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                      _AmountCell(
+                        label: '\u5e94\u6536\u8d39',
+                        value: '\u00a5${_amt.format(totalReceivable)}',
+                      ),
+                      _AmountCell(
+                        label: '\u5df2\u6536\u8d39',
+                        value: '\u00a5${_amt.format(totalCollected)}',
+                        valueColor: const Color(0xFF16A34A),
+                        showDivider: true,
+                      ),
+                      _AmountCell(
+                        label: '\u6b20\u8d39',
+                        value: '\u00a5${_amt.format(totalOutstanding)}',
+                        valueColor:
+                            hasDebt
+                                ? const Color(0xFFEA580C)
+                                : const Color(0xFF64748B),
+                        showDivider: true,
                       ),
                     ],
                   ),
+                ),
+                if (record.notes?.trim().isNotEmpty == true) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    '\u5907\u6ce8\uff1a${record.notes}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: Color(0xFF6B7280),
+                      height: 1.35,
+                    ),
+                  ),
                 ],
                 const SizedBox(height: 8),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      '创建时间: ${DateFormat('yyyy-MM-dd').format(record.createdAt)}',
-                      style: TextStyle(color: Colors.grey[600], fontSize: 12),
-                    ),
-                    Row(
-                      children: [
-                        IconButton(
-                          icon: Icon(
-                            Icons.visibility,
-                            color: Theme.of(context).primaryColor,
-                            size: 20,
+                Container(
+                  padding: const EdgeInsets.only(top: 8),
+                  decoration: const BoxDecoration(
+                    border: Border(top: BorderSide(color: Color(0xFFF0F2F6))),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '\u521b\u5efa ${DateFormat('yyyy-MM-dd HH:mm').format(record.createdAt)}',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: Color(0xFF9CA3AF),
+                            fontWeight: FontWeight.w500,
                           ),
-                          onPressed: onViewDetails,
-                          tooltip: '查看详情',
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(),
                         ),
-                        IconButton(
-                          icon: const Icon(
-                            Icons.delete,
-                            color: Colors.red,
-                            size: 20,
-                          ),
-                          onPressed: onDelete,
-                          tooltip: '删除记录',
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(),
-                        ),
-                      ],
-                    ),
-                  ],
+                      ),
+                      ListCardActionGroup(
+                        onView: onViewDetails,
+                        onDelete: onDelete,
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StatusChip extends StatelessWidget {
+  final bool hasDebt;
+  const _StatusChip({required this.hasDebt});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+      decoration: BoxDecoration(
+        color: hasDebt ? const Color(0xFFFFF4DF) : const Color(0xFFE8F8EF),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        hasDebt ? '\u6709\u6b20\u8d39' : '\u5df2\u7ed3\u6e05',
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          color: hasDebt ? const Color(0xFFB45309) : const Color(0xFF15803D),
+        ),
+      ),
+    );
+  }
+}
+
+class _AmountCell extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color? valueColor;
+  final bool showDivider;
+
+  const _AmountCell({
+    required this.label,
+    required this.value,
+    this.valueColor,
+    this.showDivider = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Container(
+        decoration:
+            showDivider
+                ? const BoxDecoration(
+                  border: Border(left: BorderSide(color: Color(0xFFE5E8EF))),
+                )
+                : null,
+        child: Column(
+          children: [
+            SingleLineAmountText(
+              text: value,
+              textAlign: TextAlign.center,
+              alignment: Alignment.center,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: valueColor ?? const Color(0xFF1F2937),
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 10.5,
+                color: Color(0xFF9CA3AF),
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
         ),
       ),
     );

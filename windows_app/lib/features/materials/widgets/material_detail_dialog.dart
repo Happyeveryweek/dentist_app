@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import 'package:flutter/services.dart';
+import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
 import '../../../models/material.dart' as material_models;
-import '../../../theme/theme_context_extensions.dart';
-import 'material_detail_row.dart';
+import '../../../widgets/success_toast.dart';
+import 'material_form_field.dart';
+import 'material_dropdown_field.dart';
 
-/// 材料详情对话框
-///
-/// 显示材料的详细信息，包括基本信息、供应商、描述、创建时间等
-class MaterialDetailDialog extends StatelessWidget {
+/// 材料详情对话框（只读），布局对齐 materials_dialog_proto/view。
+class MaterialDetailDialog extends StatefulWidget {
   final material_models.MaterialInfo material;
   final VoidCallback onEdit;
   final String Function(String?) fixMaybeDecoded;
@@ -20,295 +20,372 @@ class MaterialDetailDialog extends StatelessWidget {
   }) : super(key: key);
 
   @override
+  State<MaterialDetailDialog> createState() => _MaterialDetailDialogState();
+}
+
+class _MaterialDetailDialogState extends State<MaterialDetailDialog> {
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _codeCtrl;
+  late final TextEditingController _priceCtrl;
+  late final TextEditingController _qtyCtrl;
+  late final TextEditingController _unitCtrl;
+  late final TextEditingController _supplierCtrl;
+  late final TextEditingController _descCtrl;
+
+  material_models.MaterialInfo get material => widget.material;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController(text: material.materialName);
+    _codeCtrl = TextEditingController(text: material.materialCode ?? '');
+    _priceCtrl =
+        TextEditingController(text: material.defaultPrice.toStringAsFixed(2));
+    _qtyCtrl = TextEditingController(text: material.stockQuantity.toString());
+    _unitCtrl = TextEditingController(text: material.unit ?? '');
+    _supplierCtrl = TextEditingController(text: material.supplier ?? '');
+    _descCtrl = TextEditingController(
+        text: widget.fixMaybeDecoded(material.description ?? ''));
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _codeCtrl.dispose();
+    _priceCtrl.dispose();
+    _qtyCtrl.dispose();
+    _unitCtrl.dispose();
+    _supplierCtrl.dispose();
+    _descCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _copyCode() async {
+    final code = material.materialCode?.trim() ?? '';
+    if (code.isEmpty) {
+      AppToastManager.showError(context, message: '暂无编码可复制');
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: code));
+    if (!mounted) return;
+    AppToastManager.showSuccess(context, message: '已复制编码 $code');
+  }
+
+  @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-
     return Dialog(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Container(
-        width: 600,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(20),
-          color: tokens.cardBackground,
-          boxShadow: tokens.cardShadow,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // 标题栏
-            _buildHeader(context),
-
-            // 内容区域
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // 材料基本信息
-                    _buildBasicInfo(context),
-
-                    const SizedBox(height: 20),
-
-                    // 详细信息
-                    if (material.supplier != null ||
-                        material.description != null) ...[
-                      _buildDetailInfo(context),
-                      const SizedBox(height: 20),
-                    ],
-
-                    // 创建时间
-                    _buildCreateTime(context),
-                  ],
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 640, maxHeight: 720),
+        child: SizedBox(
+          width: 640,
+          child: Material(
+            color: tokens.cardBackground,
+            borderRadius: BorderRadius.circular(20),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _buildHeader(),
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(18, 14, 18, 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _buildNote(),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: MaterialFormField(
+                                controller: _nameCtrl,
+                                label: '材料名称',
+                                hint: '',
+                                icon: Icons.inventory_rounded,
+                                isReadOnly: true,
+                              ),
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: MaterialFormField(
+                                controller: _codeCtrl,
+                                label: '材料编码',
+                                hint: '',
+                                icon: Icons.qr_code_rounded,
+                                isReadOnly: true,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: MaterialDropdownField(
+                                value: material.materialType,
+                                label: '材料类型',
+                                icon: Icons.category_rounded,
+                                items: [material.materialType],
+                                isReadOnly: true,
+                                onChanged: (_) {},
+                              ),
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: MaterialFormField(
+                                controller: _priceCtrl,
+                                label: '单价 (元)',
+                                hint: '',
+                                icon: Icons.attach_money_rounded,
+                                isReadOnly: true,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: MaterialFormField(
+                                controller: _qtyCtrl,
+                                label: '数量',
+                                hint: '',
+                                icon: Icons.numbers_rounded,
+                                isReadOnly: true,
+                              ),
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: MaterialFormField(
+                                controller: _unitCtrl,
+                                label: '单位',
+                                hint: '',
+                                icon: Icons.straighten_rounded,
+                                isReadOnly: true,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        MaterialFormField(
+                          controller: _supplierCtrl,
+                          label: '供应商',
+                          hint: '',
+                          icon: Icons.business_rounded,
+                          isReadOnly: true,
+                        ),
+                        const SizedBox(height: 12),
+                        MaterialFormField(
+                          controller: _descCtrl,
+                          label: '描述',
+                          hint: '',
+                          icon: Icons.description_rounded,
+                          maxLines: 3,
+                          isReadOnly: true,
+                        ),
+                        const SizedBox(height: 12),
+                        _buildMeta(),
+                      ],
+                    ),
+                  ),
                 ),
-              ),
+                _buildFooter(),
+              ],
             ),
-
-            // 按钮栏
-            _buildFooter(context),
-          ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildHeader(BuildContext context) {
-    final tokens = context.tokens;
+  Widget _buildHeader() {
     final colors = context.colors;
-
     return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        gradient: tokens.primaryHeaderGradient,
-        borderRadius: const BorderRadius.only(
-          topLeft: Radius.circular(20),
-          topRight: Radius.circular(20),
-        ),
-      ),
+      padding: const EdgeInsets.fromLTRB(16, 12, 10, 12),
+      decoration: BoxDecoration(gradient: context.tokens.primaryHeaderGradient),
       child: Row(
         children: [
           Container(
-            padding: const EdgeInsets.all(8),
+            width: 36,
+            height: 36,
             decoration: BoxDecoration(
               color: colors.onPrimary.withValues(alpha: 0.2),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(
-              Icons.medication,
-              color: colors.onPrimary,
-              size: 24,
-            ),
+            child: Icon(Icons.visibility_rounded,
+                color: colors.onPrimary, size: 20),
           ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Text(
-              '材料详情',
-              style: TextStyle(
-                color: colors.onPrimary,
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-          IconButton(
-            onPressed: () => Navigator.of(context).pop(),
-            icon: Icon(Icons.close_rounded, color: colors.onPrimary),
-            tooltip: '关闭',
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildBasicInfo(BuildContext context) {
-    final tokens = context.tokens;
-    final colors = context.colors;
-
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: tokens.infoContainer,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: tokens.info),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 60,
-            height: 60,
-            decoration: BoxDecoration(
-              gradient: tokens.primaryHeaderGradient,
-              borderRadius: BorderRadius.circular(16),
-              boxShadow: [
-                BoxShadow(
-                  color: tokens.primaryAccent.withValues(alpha: 0.3),
-                  blurRadius: 8,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            child: Icon(
-              Icons.medication,
-              color: colors.onPrimary,
-              size: 30,
-            ),
-          ),
-          const SizedBox(width: 20),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  material.materialName,
+                  '查看材料',
                   style: TextStyle(
-                    fontSize: 18,
+                    color: colors.onPrimary,
+                    fontSize: 17,
                     fontWeight: FontWeight.bold,
-                    color: tokens.info,
                   ),
                 ),
-                const SizedBox(height: 8),
-                if (material.materialCode != null) ...[
-                  MaterialDetailRow(
-                    icon: Icons.qr_code_rounded,
-                    label: '编码',
-                    value: material.materialCode ?? '',
-                    color: tokens.info,
+                const SizedBox(height: 2),
+                Text(
+                  '只读详情 · 可复制编码或进入编辑',
+                  style: TextStyle(
+                    color: colors.onPrimary.withValues(alpha: 0.88),
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
                   ),
-                  const SizedBox(height: 4),
-                ],
-                MaterialDetailRow(
-                  icon: Icons.straighten_rounded,
-                  label: '单位',
-                  value: material.unit,
-                  color: tokens.info,
-                ),
-                const SizedBox(height: 4),
-                MaterialDetailRow(
-                  icon: Icons.category_rounded,
-                  label: '材料类型',
-                  value: material.materialType,
-                  color: context.tokens.secondaryAccent,
-                ),
-                const SizedBox(height: 4),
-                MaterialDetailRow(
-                  icon: Icons.attach_money_rounded,
-                  label: '默认价格',
-                  value: '¥${material.defaultPrice.toStringAsFixed(0)}',
-                  color: tokens.success,
                 ),
               ],
             ),
           ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDetailInfo(BuildContext context) {
-    final tokens = context.tokens;
-
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: tokens.mutedBackground,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: tokens.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (material.supplier != null) ...[
-            MaterialDetailRow(
-              icon: Icons.business_rounded,
-              label: '供应商',
-              value: material.supplier ?? '',
-              color: tokens.warning,
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: colors.onPrimary.withValues(alpha: 0.22),
+              borderRadius: BorderRadius.circular(999),
             ),
-            if (material.description != null) const SizedBox(height: 16),
-          ],
-          if (material.description != null) ...[
-            MaterialDetailRow(
-              icon: Icons.description_rounded,
-              label: '描述',
-              value: fixMaybeDecoded(material.description),
-              color: tokens.textMuted,
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCreateTime(BuildContext context) {
-    final tokens = context.tokens;
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: tokens.successContainer,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: tokens.success),
-      ),
-      child: MaterialDetailRow(
-        icon: Icons.calendar_today_rounded,
-        label: '创建时间',
-        value: DateFormat('yyyy-MM-dd HH:mm').format(material.createdAt),
-        color: tokens.success,
-      ),
-    );
-  }
-
-  Widget _buildFooter(BuildContext context) {
-    final tokens = context.tokens;
-    final colors = context.colors;
-
-    return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: tokens.mutedBackground,
-        borderRadius: const BorderRadius.only(
-          bottomLeft: Radius.circular(20),
-          bottomRight: Radius.circular(20),
-        ),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            style: TextButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: BorderSide(color: tokens.border),
-              ),
-            ),
-            child: const Text(
-              '关闭',
+            child: Text(
+              '只读',
               style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w500,
+                color: colors.onPrimary,
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
               ),
             ),
           ),
-          const SizedBox(width: 16),
+          IconButton(
+            onPressed: () => Navigator.of(context).pop(),
+            icon: Icon(Icons.close_rounded, color: colors.onPrimary, size: 20),
+            tooltip: '关闭',
+            visualDensity: VisualDensity.compact,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNote() {
+    final tokens = context.tokens;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: tokens.primaryAccent.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(
+        '以下字段只读。需要修改请点「编辑」；编码可用「复制编码」快速粘贴。',
+        style: TextStyle(fontSize: 11.5, color: tokens.textMuted, height: 1.35),
+      ),
+    );
+  }
+
+  Widget _buildMeta() {
+    final tokens = context.tokens;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: tokens.mutedBackground.withValues(alpha: 0.65),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: tokens.divider),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '创建于 ${material.formattedCreatedAt}',
+              style: TextStyle(fontSize: 11, color: tokens.textMuted),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              '更新于 ${material.formattedUpdatedAt}',
+              textAlign: TextAlign.right,
+              style: TextStyle(fontSize: 11, color: tokens.textMuted),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFooter() {
+    final tokens = context.tokens;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(18, 12, 18, 16),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: tokens.divider)),
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            tokens.cardBackground,
+            tokens.mutedBackground.withValues(alpha: 0.55),
+          ],
+        ),
+      ),
+      child: Row(
+        children: [
+          const Spacer(),
+          TextButton(
+            key: const ValueKey('material-detail-close'),
+            onPressed: () => Navigator.of(context).pop(),
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              minimumSize: const Size(0, 34),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+                side: BorderSide(color: tokens.border),
+              ),
+              foregroundColor: context.colors.onSurface,
+            ),
+            child: const Text('关闭',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+          ),
+          const SizedBox(width: 8),
+          OutlinedButton.icon(
+            key: const ValueKey('material-detail-copy'),
+            onPressed: _copyCode,
+            icon: const Icon(Icons.copy_rounded, size: 16),
+            label: const Text('复制编码',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: tokens.primaryAccent,
+              side: BorderSide(
+                  color: tokens.primaryAccent.withValues(alpha: 0.45)),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              minimumSize: const Size(0, 34),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
           ElevatedButton.icon(
+            key: const ValueKey('material-detail-edit'),
             onPressed: () {
               Navigator.of(context).pop();
-              onEdit();
+              widget.onEdit();
             },
-            icon: const Icon(Icons.edit_rounded),
-            label: const Text('编辑'),
+            icon: const Icon(Icons.edit_rounded, size: 16),
+            label: const Text('编辑',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
             style: ElevatedButton.styleFrom(
-              backgroundColor: tokens.warning,
-              foregroundColor: colors.onPrimary,
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+              backgroundColor: tokens.primaryAccent,
+              foregroundColor: tokens.cardBackground,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              minimumSize: const Size(0, 34),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(10),
               ),
-              elevation: 2,
+              elevation: 0,
             ),
           ),
         ],

@@ -2,17 +2,19 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../../widgets/single_line_amount_text.dart';
+import '../../../widgets/stats_mobile_chrome.dart';
 
-/// 收费状态图表组件
-/// 职责：显示收费状态分布图表
+/// 收费状态分布：环形占比 + 图例
 class PaymentStatusChart extends StatelessWidget {
   final double totalCollected;
   final double totalOutstanding;
+  final bool obscure;
 
   const PaymentStatusChart({
     super.key,
     required this.totalCollected,
     required this.totalOutstanding,
+    this.obscure = false,
   });
 
   @override
@@ -20,175 +22,102 @@ class PaymentStatusChart extends StatelessWidget {
     final totalAmount = totalCollected + totalOutstanding;
 
     if (totalAmount <= 0) {
-      return Container(
-        height: 200,
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.05),
-              blurRadius: 8,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: const Center(
-          child: Text('暂无数据', style: TextStyle(color: Colors.grey)),
+      return const StatsSectionCard(
+        child: SizedBox(
+          height: 120,
+          child: Center(
+            child: Text('暂无数据', style: TextStyle(color: Colors.grey)),
+          ),
         ),
       );
     }
 
-    final collectedRate = (totalCollected / totalAmount);
-    final outstandingRate = (totalOutstanding / totalAmount);
+    final collectedRate = totalCollected / totalAmount;
+    final fmt = NumberFormat('#,##0');
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
+    return StatsSectionCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            '收费状态分布',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 24),
-
-          // 已收费进度条
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          const StatsCardHeader(title: '收费状态分布'),
+          Row(
             children: [
-              Row(
-                children: [
-                  Text(
-                    '已收费',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                      color: Colors.green[700],
-                    ),
+              StatsDonutChart(
+                slices: [
+                  StatsDonutSlice(
+                    value: totalCollected,
+                    color: const Color(0xFF22C55E),
                   ),
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: SingleLineAmountText(
-                        text:
-                            '¥${NumberFormat('#,##0').format(totalCollected)} (${(collectedRate * 100).toStringAsFixed(1)}%)',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.green[700],
-                        ),
-                        alignment: Alignment.centerRight,
-                      ),
-                    ),
+                  StatsDonutSlice(
+                    value: totalOutstanding,
+                    color: const Color(0xFFEF4444),
                   ),
                 ],
+                centerTop: '已收',
+                centerBottom: '${(collectedRate * 100).toStringAsFixed(1)}%',
               ),
-              const SizedBox(height: 8),
-              LinearProgressIndicator(
-                value: collectedRate,
-                backgroundColor: Colors.grey[200],
-                valueColor: AlwaysStoppedAnimation<Color>(
-                  Colors.green.shade600,
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  children: [
+                    _legendRow(
+                      color: const Color(0xFF22C55E),
+                      label: '已收费',
+                      amount: totalCollected,
+                      amountColor: const Color(0xFF16A34A),
+                      fmt: fmt,
+                    ),
+                    const SizedBox(height: 8),
+                    _legendRow(
+                      color: const Color(0xFFEF4444),
+                      label: '欠费',
+                      amount: totalOutstanding,
+                      amountColor: const Color(0xFFDC2626),
+                      fmt: fmt,
+                    ),
+                  ],
                 ),
-                minHeight: 8,
               ),
             ],
-          ),
-
-          const SizedBox(height: 20),
-
-          // 欠费进度条
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Text(
-                    '欠费',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                      color: Colors.red[700],
-                    ),
-                  ),
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: SingleLineAmountText(
-                        text:
-                            '¥${NumberFormat('#,##0').format(totalOutstanding)} (${(outstandingRate * 100).toStringAsFixed(1)}%)',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.red[700],
-                        ),
-                        alignment: Alignment.centerRight,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              LinearProgressIndicator(
-                value: outstandingRate,
-                backgroundColor: Colors.grey[200],
-                valueColor: AlwaysStoppedAnimation<Color>(Colors.red.shade600),
-                minHeight: 8,
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 20),
-
-          // 总计信息
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.blue[50],
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  '总金额',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                    color: Colors.blue[700],
-                  ),
-                ),
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: SingleLineAmountText(
-                      text: '¥${NumberFormat('#,##0').format(totalAmount)}',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.blue[700],
-                      ),
-                      alignment: Alignment.centerRight,
-                    ),
-                  ),
-                ),
-              ],
-            ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _legendRow({
+    required Color color,
+    required String label,
+    required double amount,
+    required Color amountColor,
+    required NumberFormat fmt,
+  }) {
+    return Row(
+      children: [
+        Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(3),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          label,
+          style: const TextStyle(fontSize: 12, color: Color(0xFF374151)),
+        ),
+        const Spacer(),
+        SingleLineAmountText(
+          text: obscure ? '••••' : '¥${fmt.format(amount)}',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            color: amountColor,
+          ),
+          alignment: Alignment.centerRight,
+        ),
+      ],
     );
   }
 }

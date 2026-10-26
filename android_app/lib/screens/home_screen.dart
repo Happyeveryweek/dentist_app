@@ -8,13 +8,14 @@ import 'financial_management_screen.dart';
 import '../features/purchases/screens/purchase_records_screen.dart';
 import '../features/materials/screens/materials_screen.dart';
 import 'settings_screen.dart';
-import 'login_screen.dart';
 import '../theme/app_theme.dart';
 import '../providers/user_provider.dart';
 import '../widgets/lazy_indexed_stack.dart';
 import '../features/ai_assistant/ai_assistant_controller.dart';
 import '../features/ai_assistant/screens/assistant_screen.dart';
 import '../features/ai_assistant/widgets/assistant_fab.dart';
+import '../widgets/unified_page_header.dart';
+import '../widgets/home_tab_scope.dart';
 
 class HomeScreen extends StatefulWidget {
   final int initialIndex;
@@ -30,24 +31,45 @@ class _HomeScreenState extends State<HomeScreen> {
   late final List<Widget> _pages;
   final _assistant = AiAssistantController();
   bool _assistantOpen = false;
+  bool _loginRedirectScheduled = false;
+  final ValueNotifier<AppointmentOpenRequest?> _appointmentOpenRequest =
+      ValueNotifier<AppointmentOpenRequest?>(null);
+  int _appointmentOpenRequestId = 0;
 
   @override
   void initState() {
     super.initState();
     _selectedIndex = widget.initialIndex;
-    _pages = const [
-      DashboardScreen(),
-      PatientsScreen(),
-      AppointmentsScreen(),
-      _BusinessManagementScreen(),
-      SettingsScreen(),
+    _pages = [
+      const DashboardScreen(),
+      const PatientsScreen(),
+      AppointmentsScreen(openRequest: _appointmentOpenRequest),
+      const _BusinessManagementScreen(),
+      const SettingsScreen(),
     ];
   }
 
   @override
   void dispose() {
+    _appointmentOpenRequest.dispose();
     _assistant.dispose();
     super.dispose();
+  }
+
+  void _openPatients() {
+    _selectPage(1);
+  }
+
+  void _openAppointments({String? filterStatus, int? listTab}) {
+    if (filterStatus != null || listTab != null) {
+      _appointmentOpenRequestId += 1;
+      _appointmentOpenRequest.value = AppointmentOpenRequest(
+        id: _appointmentOpenRequestId,
+        filterStatus: filterStatus,
+        listTab: listTab,
+      );
+    }
+    _selectPage(2);
   }
 
   void _openAssistant() {
@@ -64,78 +86,107 @@ class _HomeScreenState extends State<HomeScreen> {
         });
   }
 
+  void _redirectToLoginIfStillSignedOut(UserProvider userProvider) {
+    if (_loginRedirectScheduled) return;
+    _loginRedirectScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (userProvider.currentUser != null) {
+        _loginRedirectScheduled = false;
+        return;
+      }
+      final navigator = Navigator.of(context);
+      final route = ModalRoute.of(context);
+      // 已在登录路由则不必再跳，避免与显式退出登录叠加重定向。
+      if (route?.settings.name == '/login' || route?.settings.name == '/') {
+        _loginRedirectScheduled = false;
+        return;
+      }
+      navigator.pushNamedAndRemoveUntil('/login', (r) => false);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return Consumer<UserProvider>(
       builder: (context, userProvider, child) {
-        // 检查登录状态
+        // 不可在此处直接嵌 LoginScreen：认证过程中 currentUser 瞬时为空时
+        // 会造成本页与登录页来回闪烁。显式退出已由设置页清路由到 /login。
         if (userProvider.currentUser == null) {
-          return const LoginScreen();
+          _redirectToLoginIfStillSignedOut(userProvider);
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
         }
 
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            Scaffold(
-              body: LazyIndexedStack(index: _selectedIndex, children: _pages),
-              bottomNavigationBar: Container(
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.05),
-                      blurRadius: 10,
-                      offset: const Offset(0, -2),
-                    ),
-                  ],
-                ),
-                child: SafeArea(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 8,
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceAround,
-                      children: [
-                        _buildNavItem(
-                          icon: Icons.dashboard_rounded,
-                          label: '仪表盘',
-                          index: 0,
-                          color: AppTheme.primaryColor,
-                        ),
-                        _buildNavItem(
-                          icon: Icons.people_rounded,
-                          label: '患者',
-                          index: 1,
-                          color: AppTheme.secondaryColor,
-                        ),
-                        _buildNavItem(
-                          icon: Icons.calendar_month_rounded,
-                          label: '预约',
-                          index: 2,
-                          color: AppTheme.accentColor,
-                        ),
-                        _buildNavItem(
-                          icon: Icons.business_center_rounded,
-                          label: '业务',
-                          index: 3,
-                          color: AppTheme.navigationBusiness,
-                        ),
-                        _buildNavItem(
-                          icon: Icons.settings_rounded,
-                          label: '设置',
-                          index: 4,
-                          color: AppTheme.navigationSettings,
-                        ),
-                      ],
+        return HomeTabScope(
+          selectTab: _selectPage,
+          openPatients: _openPatients,
+          openAppointments: _openAppointments,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Scaffold(
+                body: LazyIndexedStack(index: _selectedIndex, children: _pages),
+                bottomNavigationBar: Container(
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.05),
+                        blurRadius: 10,
+                        offset: const Offset(0, -2),
+                      ),
+                    ],
+                  ),
+                  child: SafeArea(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 8,
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceAround,
+                        children: [
+                          _buildNavItem(
+                            icon: Icons.dashboard_rounded,
+                            label: '仪表盘',
+                            index: 0,
+                            color: AppTheme.pageDashboard,
+                          ),
+                          _buildNavItem(
+                            icon: Icons.people_rounded,
+                            label: '患者',
+                            index: 1,
+                            color: AppTheme.pagePatient,
+                          ),
+                          _buildNavItem(
+                            icon: Icons.calendar_month_rounded,
+                            label: '预约',
+                            index: 2,
+                            color: AppTheme.pageAppointment,
+                          ),
+                          _buildNavItem(
+                            icon: Icons.business_center_rounded,
+                            label: '业务',
+                            index: 3,
+                            color: AppTheme.pageBusiness,
+                          ),
+                          _buildNavItem(
+                            icon: Icons.settings_rounded,
+                            label: '设置',
+                            index: 4,
+                            color: AppTheme.pageSettings,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-            AssistantFab(onOpen: _openAssistant),
-          ],
+              AssistantFab(onOpen: _openAssistant),
+            ],
+          ),
         );
       },
     );
@@ -267,11 +318,23 @@ class _BusinessManagementScreenState extends State<_BusinessManagementScreen>
               child: SafeArea(
                 bottom: false,
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 12,
+                  padding: const EdgeInsets.fromLTRB(0, 4, 0, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const UnifiedPageHeader(
+                        title: '业务管理',
+                        accent: AppTheme.pageBusiness,
+                      ),
+                      const SizedBox(height: 10),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        child: BusinessManagementTabs(
+                          controller: _tabController,
+                        ),
+                      ),
+                    ],
                   ),
-                  child: BusinessManagementTabs(controller: _tabController),
                 ),
               ),
             ),
@@ -324,7 +387,7 @@ class BusinessManagementTabs extends StatelessWidget {
           label: '财务',
           index: 0,
           selected: selectedIndex == 0,
-          color: AppTheme.successColor,
+          color: const Color(0xFF1A73E8),
         ),
         const SizedBox(width: 8),
         _buildCompactTab(
@@ -332,7 +395,7 @@ class BusinessManagementTabs extends StatelessWidget {
           label: '采购',
           index: 1,
           selected: selectedIndex == 1,
-          color: AppTheme.infoColor,
+          color: const Color(0xFF16A34A),
         ),
         const SizedBox(width: 8),
         _buildCompactTab(
@@ -340,7 +403,7 @@ class BusinessManagementTabs extends StatelessWidget {
           label: '材料',
           index: 2,
           selected: selectedIndex == 2,
-          color: AppTheme.warningColor,
+          color: const Color(0xFFD97706),
         ),
       ],
     );

@@ -8,7 +8,6 @@ import 'package:mysql1/mysql1.dart';
 import '../models/material.dart' as material_models;
 import '../models/data_source.dart';
 import '../data_sources/material_data_source.dart';
-import '../features/materials/services/material_sync_service.dart';
 import '../services/module_mysql_connection_service.dart';
 import '../utils/log_manager.dart';
 
@@ -28,14 +27,6 @@ class MaterialProvider extends ChangeNotifier with ReplicaProviderMixin {
   MySqlMaterialDataSource? _mysqlDataSource;
 
   // 同步服务
-  MaterialSyncService? _syncServiceInstance;
-  MaterialSyncService get _syncService =>
-      _syncServiceInstance ??= MaterialSyncService(
-        getSyncMysqlConnection: () =>
-            _mysqlConnectionService.getSyncConnection(),
-        getEffectiveDataSourceType: () =>
-            _effectiveDataSourceType ?? _dataSourceType,
-      );
   ModuleMysqlConnectionService? _mysqlConnectionServiceInstance;
   ModuleMysqlConnectionService get _mysqlConnectionService =>
       _mysqlConnectionServiceInstance ??= ModuleMysqlConnectionService(
@@ -444,13 +435,6 @@ class MaterialProvider extends ChangeNotifier with ReplicaProviderMixin {
       if (id > 0 || (id < 0 && boundReplicaSession != null)) {
         clearCache(); // 清除缓存
         notifyListeners();
-
-        // 如果当前使用的是SQLite数据源，需要同步到MySQL
-        if (_syncService.needsSync) {
-          final materialMap = material.toMap();
-          materialMap['id'] = id;
-          _syncService.syncMaterialToMySQL(materialMap, id);
-        }
       }
       return id;
     } catch (e) {
@@ -468,13 +452,6 @@ class MaterialProvider extends ChangeNotifier with ReplicaProviderMixin {
         _cachedMaterials = null;
         _lastCacheTime = null;
         _materialsNeedRefresh = false;
-
-        // 如果当前使用的是SQLite数据源，需要同步到MySQL
-        final materialId = material.id;
-        if (_syncService.needsSync && materialId != null) {
-          final materialMap = material.toMap();
-          _syncService.syncMaterialToMySQL(materialMap, materialId);
-        }
       }
       return success;
     } catch (e) {
@@ -490,11 +467,6 @@ class MaterialProvider extends ChangeNotifier with ReplicaProviderMixin {
       if (success) {
         clearCache();
         notifyListeners();
-
-        // 如果当前使用的是SQLite数据源，需要同步删除到MySQL
-        if (_syncService.needsSync) {
-          _syncService.syncDeleteMaterialToMySQL(id);
-        }
       }
       return success;
     } catch (e) {
@@ -604,6 +576,4 @@ class MaterialProvider extends ChangeNotifier with ReplicaProviderMixin {
       return false;
     }
   }
-
-  // =================== SQLite→MySQL 同步方法 ===================
 }

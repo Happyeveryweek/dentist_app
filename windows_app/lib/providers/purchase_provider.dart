@@ -19,7 +19,6 @@ import '../models/data_source.dart';
 import '../providers/user_provider.dart';
 import '../data_sources/purchase_data_source.dart';
 import '../utils/purchase_migration.dart';
-import '../features/purchases/services/purchase_sync_service.dart';
 import '../services/module_mysql_connection_service.dart';
 import '../utils/log_manager.dart';
 import '../utils/timed_cache.dart';
@@ -35,6 +34,7 @@ class PurchaseProvider extends ChangeNotifier with ReplicaProviderMixin {
     _pageCache.clear();
     _searchCache.clear();
     _statisticsItemsCache.clear();
+    _itemsByRecordCache.clear();
     _purchasesNeedRefresh = true;
   }
 
@@ -72,6 +72,9 @@ class PurchaseProvider extends ChangeNotifier with ReplicaProviderMixin {
   final TimedCache<String, List<PurchaseItem>> _statisticsItemsCache =
       TimedCache(validDuration: _cacheValidDuration);
 
+  /// 按采购记录 ID 缓存明细（供编辑弹窗首帧预载，对齐财务）。
+  final Map<int, List<PurchaseItem>> _itemsByRecordCache = {};
+
   // 数据库提供者引用（用于获取最新连接）
   dynamic _databaseProvider;
 
@@ -94,12 +97,6 @@ class PurchaseProvider extends ChangeNotifier with ReplicaProviderMixin {
         setCachedConnection: (connection) {
           _mysqlConnection = connection;
         },
-        getEffectiveDataSourceType: () => _effectiveDataSourceType,
-      );
-  PurchaseSyncService? _syncServiceInstance;
-  PurchaseSyncService get _syncService =>
-      _syncServiceInstance ??= PurchaseSyncService(
-        getSyncMysqlConnection: () => _syncMysqlConnection,
         getEffectiveDataSourceType: () => _effectiveDataSourceType,
       );
 
@@ -204,19 +201,6 @@ class PurchaseProvider extends ChangeNotifier with ReplicaProviderMixin {
   Future<MySqlConnection?> get _currentMysqlConnection =>
       _mysqlConnectionService.getCurrentConnection();
 
-  /// 获取用于同步的MySQL连接
-  ///
-  /// 说明：
-  /// - 此连接专门用于SQLite→MySQL数据同步
-  /// - 无论当前模块使用什么数据源，都能获取到MySQL连接
-  /// - 自动从DatabaseProvider获取最新连接，确保连接有效
-  ///
-  /// 使用场景：
-  /// - 当模块配置为SQLite时，需要同步数据到MySQL
-  /// - 不能使用_currentMysqlConnection（它在SQLite模式下不会获取连接）
-  MySqlConnection? get _syncMysqlConnection =>
-      _mysqlConnectionService.getSyncConnection();
-
   // 检查缓存是否有效
   bool _isCacheValid() {
     final cached = _cachedRecords;
@@ -240,6 +224,7 @@ class PurchaseProvider extends ChangeNotifier with ReplicaProviderMixin {
     _pageCache.clear();
     _searchCache.clear();
     _statisticsItemsCache.clear();
+    _itemsByRecordCache.clear();
     _purchasesNeedRefresh = true; // 标记需要刷新
     // 延迟通知以避免在build阶段调用setState
     Future.microtask(() => notifyListeners());
@@ -442,6 +427,7 @@ class PurchaseProvider extends ChangeNotifier with ReplicaProviderMixin {
     _pageCache.clear();
     _searchCache.clear();
     _statisticsItemsCache.clear();
+    _itemsByRecordCache.clear();
     _purchasesNeedRefresh = true;
     notifyListeners();
   }
@@ -761,13 +747,6 @@ class PurchaseProvider extends ChangeNotifier with ReplicaProviderMixin {
       // 清除缓存并通知刷新
       clearCache();
 
-      // 如果当前使用的是SQLite数据源，需要同步到MySQL
-      if (_syncService.needsSync) {
-        final recordMap = record.toMap();
-        recordMap['id'] = recordId;
-        _syncService.syncPurchaseRecordToMySQL(recordMap, recordId);
-      }
-
       return recordId;
     } catch (e) {
       LogManager.e('PurchaseProvider', '添加采购记录时出错', error: e);
@@ -869,14 +848,8 @@ class PurchaseProvider extends ChangeNotifier with ReplicaProviderMixin {
         _pageCache.clear();
         _searchCache.clear();
         _statisticsItemsCache.clear();
+        _itemsByRecordCache.clear();
         _purchasesNeedRefresh = false;
-
-        // 如果当前使用的是SQLite数据源，需要同步到MySQL
-        final recordId = record.id;
-        if (_syncService.needsSync && recordId != null) {
-          final recordMap = record.toMap();
-          _syncService.syncPurchaseRecordToMySQL(recordMap, recordId);
-        }
       }
       return success;
     } catch (e) {
@@ -897,11 +870,6 @@ class PurchaseProvider extends ChangeNotifier with ReplicaProviderMixin {
       if (success) {
         // 清除缓存并通知刷新
         clearCache();
-
-        // 如果当前使用的是SQLite数据源，需要同步删除到MySQL
-        if (_syncService.needsSync) {
-          _syncService.syncDeletePurchaseRecordToMySQL(id);
-        }
       }
       return success;
     } catch (e) {
@@ -924,13 +892,6 @@ class PurchaseProvider extends ChangeNotifier with ReplicaProviderMixin {
       final id = await _currentDataSource.createPurchaseItem(item);
       markPurchasesNeedRefresh();
 
-      // 如果当前使用的是SQLite数据源，需要同步到MySQL
-      if (_syncService.needsSync) {
-        final itemMap = item.toMap();
-        itemMap['id'] = id;
-        _syncService.syncPurchaseItemToMySQL(itemMap, id);
-      }
-
       return id;
     } catch (e) {
       LogManager.e('PurchaseProvider', '添加采购项目时出错', error: e);
@@ -949,11 +910,6 @@ class PurchaseProvider extends ChangeNotifier with ReplicaProviderMixin {
       final success = await _currentDataSource.deletePurchaseItem(id);
       if (success) {
         markPurchasesNeedRefresh();
-
-        // 如果当前使用的是SQLite数据源，需要同步删除到MySQL
-        if (_syncService.needsSync) {
-          _syncService.syncDeletePurchaseItemToMySQL(id);
-        }
       }
       return success;
     } catch (e) {
@@ -962,24 +918,85 @@ class PurchaseProvider extends ChangeNotifier with ReplicaProviderMixin {
     }
   }
 
-  // 获取采购记录的所有项目
-  // 获取采购记录的所有项目
+  /// 同步窥视缓存（不触发 IO），供编辑弹窗首帧展示。
+  List<PurchaseItem>? peekPurchaseItemsByRecordId(int recordId) {
+    final cached = _itemsByRecordCache[recordId];
+    if (cached == null) return null;
+    return List<PurchaseItem>.from(cached);
+  }
+
+  void cachePurchaseItemsForRecord(int recordId, List<PurchaseItem> items) {
+    _itemsByRecordCache[recordId] = List<PurchaseItem>.from(items);
+  }
+
+  void invalidatePurchaseItemsCache([int? recordId]) {
+    if (recordId == null) {
+      _itemsByRecordCache.clear();
+    } else {
+      _itemsByRecordCache.remove(recordId);
+    }
+  }
+
+  /// 后台用 MySQL 主库刷新明细缓存（不阻塞 UI，不 notify）。
+  void _softRefreshPurchaseItemsFromMysql(int recordId) {
+    if (protocolSession != null) return;
+    if (!_effectiveDataSourceType.isMySqlDataSource) return;
+    final mysql = _mysqlDataSource;
+    if (mysql == null) return;
+    unawaited(() async {
+      try {
+        final items = await mysql.getPurchaseItemsByRecordId(recordId);
+        cachePurchaseItemsForRecord(recordId, items);
+      } catch (e) {
+        LogManager.w(
+            'PurchaseProvider', '采购明细 MySQL 软刷新失败 recordId=$recordId: $e');
+      }
+    }());
+  }
+
+  /// 获取采购记录明细：内存 → SQLite 本地副本 →（本地为空时）当前数据源。
+  /// 打开查看/编辑弹窗时优先本地，避免每次等 MySQL 转圈。
   Future<List<PurchaseItem>> getPurchaseItemsByRecordId(int recordId) async {
     if (!initialized) {
-      throw Exception('数据库未初始化');
+      LogManager.w('PurchaseProvider', '获取采购项目时数据库未初始化，返回空列表');
+      return [];
+    }
+
+    final cached = _itemsByRecordCache[recordId];
+    // 仅非空内存缓存直接返回；空列表仍走 SQLite/MySQL。
+    if (cached != null && cached.isNotEmpty) {
+      _softRefreshPurchaseItemsFromMysql(recordId);
+      return List<PurchaseItem>.from(cached);
     }
 
     try {
-      // 确保采购项目表存在
       await ensurePurchaseItemsTableExists();
 
-      // 使用数据源模式（统一接口）
+      // 协议会话中走副本通道；否则优先 SQLite 本地副本。
+      final sqlite = _sqliteDataSource;
+      if (protocolSession == null && sqlite != null) {
+        try {
+          final local = await sqlite.getPurchaseItemsByRecordId(recordId);
+          if (local.isNotEmpty || !_effectiveDataSourceType.isMySqlDataSource) {
+            cachePurchaseItemsForRecord(recordId, local);
+            if (local.isNotEmpty) {
+              _softRefreshPurchaseItemsFromMysql(recordId);
+            }
+            return List<PurchaseItem>.from(local);
+          }
+          // 本地为空且模块配置为 MySQL：继续问主库（可能尚未同步）。
+        } catch (e) {
+          LogManager.w('PurchaseProvider', '采购明细读 SQLite 失败，回退当前数据源: $e');
+        }
+      }
+
       final items =
           await _currentDataSource.getPurchaseItemsByRecordId(recordId);
-      return items;
+      cachePurchaseItemsForRecord(recordId, items);
+      return List<PurchaseItem>.from(items);
     } catch (e) {
       LogManager.e('PurchaseProvider', '获取采购项目时出错', error: e);
-      return [];
+      return List<PurchaseItem>.from(_itemsByRecordCache[recordId] ?? const []);
     }
   }
 
@@ -1030,14 +1047,8 @@ class PurchaseProvider extends ChangeNotifier with ReplicaProviderMixin {
         _pageCache.clear();
         _searchCache.clear();
         _statisticsItemsCache.clear();
+        _itemsByRecordCache.clear();
         _purchasesNeedRefresh = false;
-
-        // 如果当前使用的是SQLite数据源，需要同步到MySQL
-        final itemId = item.id;
-        if (_syncService.needsSync && itemId != null) {
-          final itemMap = item.toMap();
-          _syncService.syncPurchaseItemToMySQL(itemMap, itemId);
-        }
       }
       return success;
     } catch (e) {

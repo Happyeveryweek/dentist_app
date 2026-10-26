@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 class AppTheme {
   // 主要配色
   static const Color primaryColor = Color(0xFF1A73E8); // 蓝色系主色调
-  static const Color secondaryColor = Color(0xFF00BFA5); // 绿松石辅助色
+  static const Color secondaryColor = Color(0xFF0D9488); // 患者/青绿辅助色
   static const Color accentColor = Color(0xFFFF5722); // 橙色强调色
 
   // 中性色
@@ -27,8 +27,15 @@ class AppTheme {
   static const Color errorColor = Color(0xFFEA4335);
   static const Color infoColor = Color(0xFF4285F4);
 
-  static const Color navigationBusiness = Color(0xFF9C27B0);
-  static const Color navigationSettings = Color(0xFF607D8B);
+  static const Color navigationBusiness = Color(0xFF7C3AED);
+  static const Color navigationSettings = Color(0xFFEA580C);
+
+  // 五页统一头部 / 底栏选中强调色
+  static const Color pageDashboard = Color(0xFF1A73E8);
+  static const Color pagePatient = Color(0xFF0D9488);
+  static const Color pageAppointment = Color(0xFF2563EB);
+  static const Color pageBusiness = Color(0xFF7C3AED);
+  static const Color pageSettings = Color(0xFFEA580C);
 
   // 仪表盘欢迎卡片语义色
   static const Color dashboardWelcomeBorder = Color(0xFF8FB6F3);

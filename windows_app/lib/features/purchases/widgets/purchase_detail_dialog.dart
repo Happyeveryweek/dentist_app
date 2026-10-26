@@ -3,9 +3,9 @@ import 'package:intl/intl.dart';
 import '../../../models/purchase_record.dart';
 import '../../../models/purchase_item.dart';
 import '../../../theme/theme_context_extensions.dart';
-import '../../../widgets/dental_icons.dart';
+import '../../../widgets/themed_dialog_shell.dart';
 
-/// 采购记录详情对话框
+/// 采购记录详情对话框（对齐 purchase_dialog_proto/view）。
 class PurchaseDetailDialog extends StatefulWidget {
   final PurchaseRecord record;
   final List<PurchaseItem> purchaseItems;
@@ -24,7 +24,6 @@ class PurchaseDetailDialog extends StatefulWidget {
   @override
   State<PurchaseDetailDialog> createState() => _PurchaseDetailDialogState();
 
-  /// 显示采购记录详情对话框
   static Future<void> show({
     required BuildContext context,
     required PurchaseRecord record,
@@ -54,372 +53,311 @@ class _PurchaseDetailDialogState extends State<PurchaseDetailDialog> {
     super.dispose();
   }
 
+  int get _totalQty =>
+      widget.purchaseItems.fold<int>(0, (s, i) => s + i.quantity);
+
+  double get _totalAmount =>
+      widget.purchaseItems.fold<double>(0, (s, i) => s + i.totalPrice);
+
   @override
   Widget build(BuildContext context) {
-    final exportCallback = widget.onExport;
+    final tokens = context.tokens;
     final record = widget.record;
-    final purchaseItems = widget.purchaseItems;
-    return AlertDialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(24),
+    final items = widget.purchaseItems;
+    final idLabel = record.id != null ? '#${record.id}' : '';
+
+    return ThemedDialogShell(
+      width: 700,
+      header: const ThemedDialogHeader(
+        icon: Icons.visibility_outlined,
+        title: '采购记录详情',
+        subtitle: '身份卡 + 汇总统计 + 明细表',
+        badge: '查看',
       ),
-      title: Row(
-        children: [
-          Icon(DentalIcons.shoppingCart, color: context.colors.primary),
-          const SizedBox(width: 8),
-          const Expanded(
-            child: Text('采购记录详情'),
-          ),
-          // 导出按钮
-          if (exportCallback != null)
-            Container(
-              margin: const EdgeInsets.only(right: 8),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [
-                    context.tokens.success,
-                    context.tokens.secondaryAccent,
-                  ],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: IconButton(
-                onPressed: () => exportCallback(record, purchaseItems),
-                icon: Icon(Icons.download_rounded,
-                    color: context.colors.onPrimary, size: 20),
-                tooltip: '导出为图片',
-                padding: const EdgeInsets.all(8),
-                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-              ),
-            ),
-          IconButton(
-            onPressed: () => Navigator.of(context).pop(),
-            icon: const Icon(Icons.close),
-            tooltip: '关闭',
-          ),
-        ],
-      ),
-      content: SizedBox(
-        width: 688,
-        height: MediaQuery.of(context).size.height * 0.72,
+      body: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
         child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // 采购记录基本信息
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: context.tokens.infoContainer,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: context.tokens.info),
-              ),
-              child: Row(
-                children: [
-                  CircleAvatar(
-                    radius: 25,
-                    backgroundColor: context.colors.primary,
-                    child: Icon(
-                      DentalIcons.shoppingCart,
-                      color: context.colors.onPrimary,
-                      size: 25,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '采购记录 #${record.id}',
-                          style:
-                              Theme.of(context).textTheme.titleLarge?.copyWith(
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                            '采购日期: ${DateFormat('yyyy-MM-dd').format(record.purchaseDate)}'),
-                        if (record.supplier != null)
-                          Text('供应商: ${record.supplier}'),
-                        if (record.doctor != null)
-                          Text('采购医生: ${record.doctor}'),
-                        if (record.notes != null) Text('备注: ${record.notes}'),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
+            _identityCard(context, record, idLabel),
             const SizedBox(height: 12),
-
-            // 采购统计信息
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: context.tokens.successContainer,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: context.tokens.success),
-              ),
+            ThemedDialogSection(
+              icon: Icons.payments_outlined,
+              iconColor: tokens.success,
+              title: '采购汇总',
               child: Row(
                 children: [
                   Expanded(
-                    child: _buildStatItem(
-                      context: context,
-                      icon: Icons.inventory,
+                    child: _statCell(
+                      context,
+                      icon: Icons.inventory_2_outlined,
+                      iconBg: tokens.success,
                       label: '总采购数量',
-                      value: '${record.totalQuantity}',
-                      color: context.tokens.success,
+                      value: '$_totalQty',
+                      valueColor: tokens.success,
                     ),
                   ),
+                  const SizedBox(width: 8),
                   Expanded(
-                    child: _buildStatItem(
-                      context: context,
-                      icon: Icons.attach_money,
+                    child: _statCell(
+                      context,
+                      icon: Icons.attach_money_rounded,
+                      iconBg: tokens.primaryAccent,
                       label: '总采购金额',
-                      value: '¥${record.totalAmount.toStringAsFixed(2)}',
-                      color: context.tokens.info,
+                      value: '¥${_totalAmount.toStringAsFixed(2)}',
+                      valueColor: tokens.primaryAccent,
                     ),
                   ),
+                  const SizedBox(width: 8),
                   Expanded(
-                    child: _buildStatItem(
-                      context: context,
-                      icon: Icons.shopping_cart,
+                    child: _statCell(
+                      context,
+                      icon: Icons.list_alt_outlined,
+                      iconBg: tokens.warning,
                       label: '采购项目数',
-                      value: '${purchaseItems.length}',
-                      color: context.tokens.warning,
+                      value: '${items.length}',
+                      valueColor: context.colors.onSurface,
                     ),
                   ),
                 ],
               ),
             ),
-
             const SizedBox(height: 12),
-
-            // 采购项目列表标题
-            Row(
-              children: [
-                Icon(Icons.list_alt, color: context.tokens.iconMuted, size: 20),
-                const SizedBox(width: 6),
-                Text(
-                  '采购项目明细 (${purchaseItems.length}项)',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                ),
-              ],
-            ),
-
-            const SizedBox(height: 8),
-
-            // 采购项目列表
             Expanded(
-              child: purchaseItems.isEmpty
-                  ? Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
+              child: ThemedDialogSection(
+                icon: Icons.receipt_long_outlined,
+                iconColor: tokens.secondaryAccent,
+                title: '采购项目明细',
+                hint: '${items.length} 项',
+                expandChild: true,
+                child: items.isEmpty
+                    ? Center(
+                        child: Text(
+                          '暂无采购项目',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: tokens.textMuted,
+                          ),
+                        ),
+                      )
+                    : Column(
                         children: [
-                          Icon(
-                            Icons.inventory_2_outlined,
-                            size: 64,
-                            color: context.tokens.iconMuted,
-                          ),
-                          const SizedBox(height: 16),
-                          Text(
-                            '暂无采购项目',
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleMedium
-                                ?.copyWith(
-                                  color: context.colors.onSurfaceVariant,
-                                ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            '点击上方按钮编辑记录添加采购项目',
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodyMedium
-                                ?.copyWith(
-                                  color: context.tokens.textMuted,
-                                ),
-                          ),
-                        ],
-                      ),
-                    )
-                  : Container(
-                      decoration: BoxDecoration(
-                        color: context.tokens.cardBackground,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: context.tokens.border),
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      child: Column(
-                        children: [
-                          // 表头
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 20, vertical: 12),
-                            decoration: BoxDecoration(
-                              color: context.tokens.mutedBackground,
-                              border: Border(
-                                bottom:
-                                    BorderSide(color: context.tokens.border),
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  flex: 7,
-                                  child: Text(
-                                    '材料名称',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      color: context.colors.onSurfaceVariant,
-                                      fontSize: 14,
-                                    ),
-                                  ),
-                                ),
-                                Expanded(
-                                  flex: 3,
-                                  child: Text(
-                                    '数量',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      color: context.colors.onSurfaceVariant,
-                                      fontSize: 14,
-                                    ),
-                                    textAlign: TextAlign.center,
-                                  ),
-                                ),
-                                Expanded(
-                                  flex: 4,
-                                  child: Text(
-                                    '单价',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      color: context.colors.onSurfaceVariant,
-                                      fontSize: 14,
-                                    ),
-                                    textAlign: TextAlign.center,
-                                  ),
-                                ),
-                                Expanded(
-                                  flex: 3,
-                                  child: Text(
-                                    '单位',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      color: context.colors.onSurfaceVariant,
-                                      fontSize: 14,
-                                    ),
-                                    textAlign: TextAlign.center,
-                                  ),
-                                ),
-                                Expanded(
-                                  flex: 4,
-                                  child: Text(
-                                    '总价',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      color: context.colors.onSurfaceVariant,
-                                      fontSize: 14,
-                                    ),
-                                    textAlign: TextAlign.center,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          // 项目列表
+                          _tableHeader(context),
                           Expanded(
                             child: Scrollbar(
                               controller: _itemsScrollController,
-                              thumbVisibility: purchaseItems.length > 5,
+                              thumbVisibility: true,
                               child: ListView.builder(
                                 controller: _itemsScrollController,
-                                itemCount: purchaseItems.length,
-                                itemBuilder: (context, index) {
-                                  final item = purchaseItems[index];
-                                  return _buildDetailItemCard(context, item);
-                                },
+                                itemCount: items.length,
+                                itemBuilder: (context, index) =>
+                                    _tableRow(context, items[index]),
                               ),
                             ),
                           ),
                         ],
                       ),
-                    ),
+              ),
             ),
           ],
         ),
       ),
-      actions: [
-        if (widget.onEdit != null)
-          ElevatedButton.icon(
-            onPressed: widget.onEdit,
-            icon: const Icon(Icons.edit, size: 18),
-            label: const Text('编辑'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: context.colors.primary,
-              foregroundColor: context.colors.onPrimary,
-            ),
-          ),
-        OutlinedButton.icon(
-          onPressed: () => Navigator.of(context).pop(),
-          icon: const Icon(Icons.close, size: 18),
-          label: const Text('取消'),
-        ),
-      ],
+      footer: ThemedDialogFooter(
+        cancelLabel: '关闭',
+        secondaryLabel: widget.onExport != null ? '导出' : null,
+        onSecondary: widget.onExport == null
+            ? null
+            : () => widget.onExport!(widget.record, widget.purchaseItems),
+        primaryLabel: '编辑',
+        primaryEnabled: widget.onEdit != null,
+        onPrimary: widget.onEdit,
+      ),
     );
   }
 
-  Widget _buildStatItem({
-    required BuildContext context,
-    required IconData icon,
-    required String label,
-    required String value,
-    required Color color,
-  }) {
-    return Row(
-      children: [
-        Icon(icon, size: 20, color: color),
-        const SizedBox(width: 8),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                color: context.tokens.textMuted,
-              ),
-            ),
-            Text(
-              value,
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: color,
-              ),
-            ),
+  Widget _identityCard(
+      BuildContext context, PurchaseRecord record, String idLabel) {
+    final tokens = context.tokens;
+    final dateStr = DateFormat('yyyy-MM-dd').format(record.purchaseDate);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            tokens.primaryAccent.withValues(alpha: 0.10),
+            tokens.secondaryAccent.withValues(alpha: 0.08),
           ],
         ),
-      ],
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: tokens.primaryAccent.withValues(alpha: 0.18),
+          width: 1,
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              gradient: LinearGradient(
+                colors: [tokens.primaryAccent, tokens.secondaryAccent],
+              ),
+            ),
+            child: const Icon(Icons.shopping_cart_outlined,
+                color: Colors.white, size: 22),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '采购记录${idLabel.isEmpty ? '' : ' $idLabel'}',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: context.colors.onSurface,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    _chip(context, dateStr),
+                    Text(
+                      '供应商 ${record.supplier?.isNotEmpty == true ? record.supplier! : '—'}',
+                      style: TextStyle(fontSize: 11.5, color: tokens.textMuted),
+                    ),
+                    Text(
+                      '医生 ${record.doctor?.isNotEmpty == true ? record.doctor! : '—'}',
+                      style: TextStyle(fontSize: 11.5, color: tokens.textMuted),
+                    ),
+                    if (record.notes != null && record.notes!.trim().isNotEmpty)
+                      _chip(context, record.notes!.trim(), muted: true),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
-  Widget _buildDetailItemCard(BuildContext context, PurchaseItem item) {
+  Widget _chip(BuildContext context, String text, {bool muted = false}) {
+    final tokens = context.tokens;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
-        color: context.tokens.cardBackground,
+        color: muted
+            ? tokens.mutedBackground
+            : tokens.primaryAccent.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: muted ? tokens.textMuted : tokens.primaryAccent,
+        ),
+      ),
+    );
+  }
+
+  Widget _statCell(
+    BuildContext context, {
+    required IconData icon,
+    required Color iconBg,
+    required String label,
+    required String value,
+    required Color valueColor,
+  }) {
+    final tokens = context.tokens;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+      decoration: BoxDecoration(
+        color: tokens.mutedBackground,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        children: [
+          Container(
+            width: 28,
+            height: 28,
+            decoration: BoxDecoration(
+              color: iconBg,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(icon, size: 14, color: Colors.white),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: tokens.textMuted,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              color: valueColor,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _tableHeader(BuildContext context) {
+    final tokens = context.tokens;
+    TextStyle style() => TextStyle(
+          fontWeight: FontWeight.w600,
+          color: tokens.textMuted,
+          fontSize: 11,
+        );
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+      decoration: BoxDecoration(
+        color: tokens.mutedBackground.withValues(alpha: 0.55),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(8)),
+      ),
+      child: Row(
+        children: [
+          Expanded(flex: 7, child: Text('材料名称', style: style())),
+          Expanded(
+              flex: 3,
+              child: Text('数量', style: style(), textAlign: TextAlign.center)),
+          Expanded(
+              flex: 4,
+              child: Text('单价', style: style(), textAlign: TextAlign.center)),
+          Expanded(
+              flex: 3,
+              child: Text('单位', style: style(), textAlign: TextAlign.center)),
+          Expanded(
+              flex: 4,
+              child: Text('总价', style: style(), textAlign: TextAlign.center)),
+        ],
+      ),
+    );
+  }
+
+  Widget _tableRow(BuildContext context, PurchaseItem item) {
+    final tokens = context.tokens;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+      decoration: BoxDecoration(
         border: Border(
-          bottom: BorderSide(color: context.tokens.divider, width: 0.5),
+          bottom: BorderSide(color: tokens.divider, width: 0.5),
         ),
       ),
       child: Row(
@@ -428,46 +366,37 @@ class _PurchaseDetailDialogState extends State<PurchaseDetailDialog> {
             flex: 7,
             child: Text(
               item.materialName,
-              style: const TextStyle(
-                fontWeight: FontWeight.w500,
-                fontSize: 14,
-              ),
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
             ),
           ),
           Expanded(
             flex: 3,
-            child: Text(
-              '${item.quantity}',
-              style: const TextStyle(fontSize: 14),
-              textAlign: TextAlign.center,
-            ),
+            child: Text('${item.quantity}',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 13)),
           ),
           Expanded(
             flex: 4,
-            child: Text(
-              '¥${item.unitPrice.toStringAsFixed(2)}',
-              style: const TextStyle(fontSize: 14),
-              textAlign: TextAlign.center,
-            ),
+            child: Text('¥${item.unitPrice.toStringAsFixed(2)}',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 13)),
           ),
           Expanded(
             flex: 3,
-            child: Text(
-              item.unit ?? '',
-              style: const TextStyle(fontSize: 14),
-              textAlign: TextAlign.center,
-            ),
+            child: Text(item.unit ?? '',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 13)),
           ),
           Expanded(
             flex: 4,
             child: Text(
               '¥${item.totalPrice.toStringAsFixed(2)}',
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.bold,
-                color: context.tokens.info,
-              ),
               textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: tokens.primaryAccent,
+              ),
             ),
           ),
         ],

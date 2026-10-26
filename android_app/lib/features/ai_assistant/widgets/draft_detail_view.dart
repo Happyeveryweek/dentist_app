@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../ai_rules.dart';
-import '../services/ai_query_executor.dart' show formatAge;
+import '../services/patient_draft_edit.dart' show formatDraftAge;
 import 'assistant_visual.dart';
 import 'compact_dental_chart.dart';
 import 'field_choice_tag.dart';
@@ -258,7 +258,14 @@ class _DraftDetailViewState extends State<DraftDetailView> {
           '库里 ${fmt(c?['db'])} / 纸上 ${fmt(c?['paper'])}',
           '待选择保留哪一个',
         ),
-        _ => (linked && paper == '未填写' ? (old ?? paper) : paper, null),
+        _ => (
+          linked &&
+                  (paper == '未填写' ||
+                      key == 'age' && blankToNull(f[key]?.toString()) == null)
+              ? (old ?? paper)
+              : paper,
+          null,
+        ),
       };
       return _kv(
         label,
@@ -269,9 +276,9 @@ class _DraftDetailViewState extends State<DraftDetailView> {
     }
 
     return [
-      _kv('姓名', shownText(f['name'])),
+      choice('name', '姓名', shownText),
       choice('gender', '性别', shownText),
-      choice('age', '年龄', formatAge),
+      choice('age', '年龄', formatDraftAge),
       choice('phone', '电话', shownText),
       choice('address', '地址', shownText),
       if (linked) _kv('病历号', shownText(db['medicalRecordNumber'])),

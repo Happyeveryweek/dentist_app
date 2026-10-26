@@ -53,66 +53,19 @@ class ProgressiveStatisticsDialog extends StatelessWidget {
     return ValueListenableBuilder<FinancialStatisticsSnapshot>(
       valueListenable: statisticsListenable,
       builder: (context, snapshot, child) {
-        return Stack(
-          children: [
-            FinancialStatisticsDialog(
-              key: ValueKey(
-                '${snapshot.records.length}-${snapshot.itemsMap.length}',
-              ),
-              financialRecords: snapshot.records,
-              recordItemsMap: snapshot.itemsMap,
-              financialProvider: financialProvider,
-              initialStartDate: initialStartDate,
-              initialEndDate: initialEndDate,
-            ),
-            if (snapshot.isLoading || snapshot.errorMessage != null)
-              Positioned(
-                top: 104,
-                left: 0,
-                right: 0,
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color:
-                        snapshot.errorMessage != null
-                            ? Colors.red.shade50
-                            : Colors.blue.shade50,
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        snapshot.errorMessage != null
-                            ? Icons.error_outline
-                            : Icons.insights_outlined,
-                        size: 16,
-                        color:
-                            snapshot.errorMessage != null
-                                ? Colors.red.shade700
-                                : Colors.blue.shade700,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          snapshot.errorMessage ??
-                              '统计图表正在渐进加载：已完成 ${snapshot.loadedRecordCount}${snapshot.totalRecordCount == null ? '' : ' / ${snapshot.totalRecordCount}'} 条记录。',
-                          style: TextStyle(
-                            color:
-                                snapshot.errorMessage != null
-                                    ? Colors.red.shade700
-                                    : Colors.blue.shade700,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-          ],
+        return FinancialStatisticsDialog(
+          key: ValueKey(
+            '${snapshot.records.length}-${snapshot.itemsMap.length}',
+          ),
+          financialRecords: snapshot.records,
+          recordItemsMap: snapshot.itemsMap,
+          financialProvider: financialProvider,
+          initialStartDate: initialStartDate,
+          initialEndDate: initialEndDate,
+          isLoading: snapshot.isLoading,
+          loadedRecordCount: snapshot.loadedRecordCount,
+          totalRecordCount: snapshot.totalRecordCount,
+          errorMessage: snapshot.errorMessage,
         );
       },
     );

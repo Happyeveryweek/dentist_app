@@ -68,41 +68,6 @@ class SQLiteInitializationService {
     }
   }
 
-  /// 初始化 SQLite 并显示通知
-  Future<void> initWithNotification() async {
-    final config = _dbConfig;
-    if (config == null) {
-      throw Exception('数据库配置未设置');
-    }
-
-    try {
-      AppLogger.info('初始化SQLite数据库（带通知）...');
-
-      // 设置数据库路径
-      if (config.sqlite.path.isEmpty) {
-        config.sqlite.path = await DatabaseUtils.getDefaultDatabasePath();
-        await config.saveConfig();
-      }
-      _dbPath = config.sqlite.path;
-      DatabaseHelper.setCustomDbPath(_dbPath);
-
-      // 确保目录存在
-      final dbDir = Directory(path.dirname(_dbPath));
-      if (!dbDir.existsSync()) {
-        await dbDir.create(recursive: true);
-      }
-
-      // 初始化 SQLite 数据库
-      final helper = DatabaseHelper();
-      _dbHelper = helper;
-      await helper.database;
-      AppLogger.info('SQLite数据库初始化成功');
-    } catch (e) {
-      AppLogger.info('SQLite数据库初始化失败: $e');
-      throw Exception('SQLite数据库初始化失败: $e');
-    }
-  }
-
   /// 获取 SQLite 数据库实例
   Future<Database?> getDatabase() async {
     final helper = _dbHelper;

@@ -1,119 +1,135 @@
 import 'package:flutter/material.dart';
 import 'package:dentist_app/theme/app_theme.dart';
 
-/// 患者排序选项组件
-/// 职责：显示排序选项对话框
-class PatientSortOptions extends StatelessWidget {
-  final String currentSort;
-  final bool ascending;
-  final Function(String) onSortChange;
+/// 患者排序：底部弹层（字段 + 升/降序），底部弹出，便于单手点击。
+class PatientSortOptions {
+  PatientSortOptions._();
 
-  const PatientSortOptions({
-    super.key,
-    required this.currentSort,
-    required this.ascending,
-    required this.onSortChange,
-  });
+  static const Map<String, String> sortLabels = {
+    'updated': '修改时间',
+    'age': '年龄',
+    'medical_record': '病历号',
+  };
 
-  static void show(
+  static String labelFor(String sort) => sortLabels[sort] ?? '修改时间';
+
+  /// 紧凑排序弹层：选择字段与升/降序后立即回调。
+  static Future<void> showDialogMenu(
     BuildContext context, {
     required String currentSort,
     required bool ascending,
-    required Function(String) onSortChange,
-  }) {
-    showModalBottomSheet(
+    required void Function(String field, bool ascending) onApply,
+  }) async {
+    var draftSort = currentSort;
+    var draftAscending = ascending;
+
+    await showModalBottomSheet<void>(
       context: context,
+      showDragHandle: true,
+      useSafeArea: true,
+      backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (context) {
-        return PatientSortOptions(
-          currentSort: currentSort,
-          ascending: ascending,
-          onSortChange: onSortChange,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (context, setLocal) {
+            return SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        '排序',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.primaryText,
+                        ),
+                      ),
+                    ),
+                    for (final entry in sortLabels.entries)
+                      ListTile(
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                        ),
+                        title: Text(
+                          entry.value,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight:
+                                draftSort == entry.key
+                                    ? FontWeight.w600
+                                    : FontWeight.w500,
+                            color:
+                                draftSort == entry.key
+                                    ? AppTheme.secondaryColor
+                                    : AppTheme.primaryText,
+                          ),
+                        ),
+                        trailing:
+                            draftSort == entry.key
+                                ? const Icon(
+                                  Icons.check,
+                                  size: 20,
+                                  color: AppTheme.secondaryColor,
+                                )
+                                : null,
+                        onTap: () {
+                          setLocal(() => draftSort = entry.key);
+                          onApply(draftSort, draftAscending);
+                          Navigator.of(ctx).pop();
+                        },
+                      ),
+                    const SizedBox(height: 8),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: SegmentedButton<bool>(
+                        segments: const [
+                          ButtonSegment<bool>(value: true, label: Text('升序')),
+                          ButtonSegment<bool>(value: false, label: Text('降序')),
+                        ],
+                        selected: {draftAscending},
+                        showSelectedIcon: false,
+                        style: ButtonStyle(
+                          visualDensity: VisualDensity.compact,
+                          foregroundColor: WidgetStateProperty.resolveWith((
+                            states,
+                          ) {
+                            if (states.contains(WidgetState.selected)) {
+                              return Colors.white;
+                            }
+                            return AppTheme.secondaryText;
+                          }),
+                          backgroundColor: WidgetStateProperty.resolveWith((
+                            states,
+                          ) {
+                            if (states.contains(WidgetState.selected)) {
+                              return AppTheme.secondaryColor;
+                            }
+                            return Colors.white;
+                          }),
+                        ),
+                        onSelectionChanged: (next) {
+                          final value = next.first;
+                          setLocal(() => draftAscending = value);
+                          onApply(draftSort, draftAscending);
+                          Navigator.of(ctx).pop();
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
         );
       },
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Padding(
-              padding: EdgeInsets.only(bottom: 16),
-              child: Text(
-                '排序选项',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-              ),
-            ),
-            const Divider(height: 1),
-            _buildSortOption(
-              title: '按修改时间排序',
-              icon: Icons.update,
-              isSelected: currentSort == 'updated',
-              isAscending: ascending,
-              onTap: () {
-                onSortChange('updated');
-                Navigator.pop(context);
-              },
-            ),
-            const Divider(height: 1),
-            _buildSortOption(
-              title: '按年龄排序',
-              icon: Icons.sort,
-              isSelected: currentSort == 'age',
-              isAscending: ascending,
-              onTap: () {
-                onSortChange('age');
-                Navigator.pop(context);
-              },
-            ),
-            const Divider(height: 1),
-            _buildSortOption(
-              title: '按病历号排序',
-              icon: Icons.format_list_numbered,
-              isSelected: currentSort == 'medical_record',
-              isAscending: ascending,
-              onTap: () {
-                onSortChange('medical_record');
-                Navigator.pop(context);
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSortOption({
-    required String title,
-    required IconData icon,
-    required bool isSelected,
-    required bool isAscending,
-    required VoidCallback onTap,
-  }) {
-    return ListTile(
-      leading: Icon(
-        icon,
-        color: isSelected ? AppTheme.primaryColor : AppTheme.secondaryText,
-      ),
-      title: Text(title),
-      trailing:
-          isSelected
-              ? Icon(
-                isAscending ? Icons.arrow_upward : Icons.arrow_downward,
-                color: AppTheme.primaryColor,
-                size: 18,
-              )
-              : null,
-      onTap: onTap,
-      selected: isSelected,
-      selectedColor: AppTheme.primaryColor,
     );
   }
 }

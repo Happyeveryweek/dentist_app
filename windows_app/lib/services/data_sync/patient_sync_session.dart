@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
+import '../../utils/datetime_formatter.dart';
 
 import 'package:sqflite/sqflite.dart';
 
@@ -773,7 +774,7 @@ class PatientSyncSession implements SyncSession {
         ? null
         : await _formRevision('appointments', id,
             expectedRevision ?? await _tableRevision('appointments', id));
-    if (offline || await _queueBusy()) {
+    if (offline) {
       return _offlineMutation(
         mutation: mutation,
         fields: values,
@@ -781,6 +782,9 @@ class PatientSyncSession implements SyncSession {
         expectedRevision: expected,
         rootTable: 'appointments',
       );
+    }
+    if (await _queueBusy()) {
+      await _replayParking(await pendingTasks());
     }
     late final int committed;
     try {
@@ -2095,7 +2099,7 @@ class PatientSyncSession implements SyncSession {
   }
 }
 
-const _stamp = '2026-10-18 00:00:00';
+String get _stamp => DateTimeFormatter.nowDbString();
 
 Map<String, Object?> _sqliteRow(Map<String, Object?> row) {
   final copy = <String, Object?>{};

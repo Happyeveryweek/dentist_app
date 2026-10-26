@@ -34,6 +34,12 @@ class AppPaths {
     return path.join(appPath, 'sync_config.json');
   }
 
+  /// 首次安装默认独立库路径（应用私有目录）。
+  static Future<String> get defaultStandaloneSqlitePath async {
+    final directory = await getApplicationDocumentsDirectory();
+    return path.join(directory.path, 'dentist_standalone.db');
+  }
+
   /// 数据库文件路径
   static Future<String> get databasePath async {
     final appPath = await appDataPath;

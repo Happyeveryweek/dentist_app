@@ -21,6 +21,7 @@ import '../../appointments/widgets/appointment_treatment_utils.dart';
 import '../models/patient_form_state.dart';
 import '../services/patient_default_doctor_resolver.dart';
 import 'patient_form_components.dart';
+import '../../../widgets/themed_dialog_shell.dart';
 import '../../../utils/permission_utils.dart';
 import '../../../utils/log_manager.dart';
 import '../../../utils/datetime_formatter.dart';
@@ -975,134 +976,135 @@ class _PatientFormDialogState extends State<PatientFormDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
-      backgroundColor: Colors.transparent,
-      child: Container(
-        width: MediaQuery.of(context).size.width * 0.8,
-        height: MediaQuery.of(context).size.height * 0.95,
-        decoration: BoxDecoration(
-          gradient: context.tokens.primaryHeaderGradient,
-          borderRadius: BorderRadius.circular(20),
-          boxShadow: [
-            BoxShadow(
-              color: context.tokens.primaryAccent.withValues(alpha: 0.2),
-              blurRadius: 20,
-              offset: const Offset(0, 10),
-              spreadRadius: 0,
-            ),
-            BoxShadow(
-              color: context.tokens.primaryAccent.withValues(alpha: 0.1),
-              blurRadius: 40,
-              offset: const Offset(0, 20),
-              spreadRadius: 0,
-            ),
-          ],
-        ),
-        child: Container(
-          decoration: BoxDecoration(
-            color: context.tokens.cardBackground.withValues(alpha: 0.95),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: context.tokens.primaryAccent.withValues(alpha: 0.1),
-              width: 1,
-            ),
-          ),
+    final isNew = widget.patient == null;
+    final editingName = _formState.editingExistingPatient?.name ??
+        widget.patient?.name ??
+        _formState.nameController.text.trim();
+    final mr = _formState.medicalRecordController.text.trim();
+    final heroTitle = isNew
+        ? (editingName.isNotEmpty ? editingName : '新患者档案')
+        : (editingName.isNotEmpty ? editingName : '患者档案');
+    final heroSubtitle =
+        isNew ? '病历号自动生成 · 首诊信息与牙齿状况可同屏录入' : '编辑现有档案 · 同名校验与权限规则保持不变';
+    final heroGlyph = isNew
+        ? (editingName.isNotEmpty ? editingName : '新')
+        : (editingName.isNotEmpty ? editingName : '患');
+
+    return ThemedDialogShell(
+      width: 980,
+      maxHeight: MediaQuery.of(context).size.height * 0.92,
+      header: PatientFormHeader(
+        isEditingExistingPatient: _formState.editingExistingPatient != null,
+        isNewPatient: isNew,
+        editingPatientName:
+            _formState.editingExistingPatient?.name ?? widget.patient?.name,
+        onClose: () => Navigator.of(context).pop(),
+      ),
+      body: Form(
+        key: _formState.formKey,
+        child: SingleChildScrollView(
+          controller: _formState.scrollController,
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
           child: Column(
-            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              PatientFormHeader(
-                isEditingExistingPatient:
-                    _formState.editingExistingPatient != null,
-                isNewPatient: widget.patient == null,
-                editingPatientName: _formState.editingExistingPatient?.name,
-                onClose: () => Navigator.of(context).pop(),
+              if (!_formState.canEditBasicInfo) ...[
+                const PatientFormPermissionNotice(),
+                const SizedBox(height: 12),
+              ],
+              PatientFormHeroBanner(
+                title: heroTitle,
+                subtitle: heroSubtitle,
+                medicalRecordLabel: mr.isEmpty ? null : '# $mr',
+                avatarGlyph: heroGlyph,
               ),
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsets.all(24),
-                  child: Form(
-                    key: _formState.formKey,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (!_formState.canEditBasicInfo)
-                          const PatientFormPermissionNotice(),
-                        Expanded(
-                          child: SingleChildScrollView(
-                            controller: _formState.scrollController,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                PatientFormBasicSection(
-                                  medicalRecordController:
-                                      _formState.medicalRecordController,
-                                  nameController: _formState.nameController,
-                                  ageController: _formState.ageController,
-                                  doctorController: _formState.doctorController,
-                                  nameFieldKey: _formState.nameFieldKey,
-                                  canEditBasicInfo: _formState.canEditBasicInfo,
-                                  gender: _formState.gender,
-                                  firstVisitDate: _formState.firstVisitDate,
-                                  onNameTap: () =>
-                                      _hideExistingPatientOverlay(),
-                                  onNameSubmitted: (value) =>
-                                      _checkNameExists(),
-                                  onGenderChanged: (value) {
-                                    if (value != null) {
-                                      setState(() => _formState.gender = value);
-                                    }
-                                  },
-                                  onSelectDate: () => _selectDate(context),
-                                ),
-                                const SizedBox(height: 12),
-                                PatientFormContactSection(
-                                  primaryPhoneController:
-                                      _formState.primaryPhoneController,
-                                  backupPhoneController:
-                                      _formState.backupPhoneController,
-                                  idNumberController:
-                                      _formState.idNumberController,
-                                  addressController:
-                                      _formState.addressController,
-                                  hasBackupPhone: _formState.hasBackupPhone,
-                                  canEditBasicInfo: _formState.canEditBasicInfo,
-                                  onToggleBackupPhone: () {
-                                    setState(() {
-                                      _formState.hasBackupPhone =
-                                          !_formState.hasBackupPhone;
-                                      if (!_formState.hasBackupPhone) {
-                                        _formState.backupPhoneController
-                                            .clear();
-                                      }
-                                    });
-                                  },
-                                ),
-                                const SizedBox(height: 16),
-                                PatientFormDentalConditionSection(
-                                  child: _buildDentalConditionSection(),
-                                ),
-                                const SizedBox(height: 16),
-                                PatientFormTreatmentSection(
-                                  treatmentItemsController:
-                                      _formState.treatmentItemsController,
-                                  canEditBasicInfo: _formState.canEditBasicInfo,
-                                ),
-                                const SizedBox(height: 16),
-                              ],
-                            ),
-                          ),
-                        ),
-                        PatientFormActions(
-                          isLoading: _formState.isLoading,
-                          isEditMode: widget.patient != null,
-                          onCancel: () => Navigator.of(context).pop(),
-                          onSave: _handleSave,
-                        ),
-                      ],
-                    ),
-                  ),
+              const SizedBox(height: 12),
+              PatientFormBasicSection(
+                medicalRecordController: _formState.medicalRecordController,
+                nameController: _formState.nameController,
+                ageController: _formState.ageController,
+                doctorController: _formState.doctorController,
+                nameFieldKey: _formState.nameFieldKey,
+                canEditBasicInfo: _formState.canEditBasicInfo,
+                gender: _formState.gender,
+                firstVisitDate: _formState.firstVisitDate,
+                onNameTap: () => _hideExistingPatientOverlay(),
+                onNameSubmitted: (value) => _checkNameExists(),
+                onGenderChanged: (value) {
+                  if (value != null) {
+                    setState(() => _formState.gender = value);
+                  }
+                },
+                onSelectDate: () => _selectDate(context),
+              ),
+              const SizedBox(height: 12),
+              PatientFormContactSection(
+                primaryPhoneController: _formState.primaryPhoneController,
+                backupPhoneController: _formState.backupPhoneController,
+                idNumberController: _formState.idNumberController,
+                addressController: _formState.addressController,
+                hasBackupPhone: _formState.hasBackupPhone,
+                canEditBasicInfo: _formState.canEditBasicInfo,
+                onToggleBackupPhone: () {
+                  setState(() {
+                    _formState.hasBackupPhone = !_formState.hasBackupPhone;
+                    if (!_formState.hasBackupPhone) {
+                      _formState.backupPhoneController.clear();
+                    }
+                  });
+                },
+              ),
+              const SizedBox(height: 12),
+              PatientFormDentalConditionSection(
+                trailing: _buildDentalAddButton(context),
+                child: _buildDentalConditionSection(),
+              ),
+              const SizedBox(height: 12),
+              PatientFormTreatmentSection(
+                treatmentItemsController: _formState.treatmentItemsController,
+                canEditBasicInfo: _formState.canEditBasicInfo,
+              ),
+            ],
+          ),
+        ),
+      ),
+      footer: PatientFormActions(
+        isLoading: _formState.isLoading,
+        isEditMode: widget.patient != null,
+        onCancel: () => Navigator.of(context).pop(),
+        onSave: _handleSave,
+      ),
+    );
+  }
+
+  Widget _buildDentalAddButton(BuildContext context) {
+    final tokens = context.tokens;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: _addNewDentalChartRow,
+        borderRadius: BorderRadius.circular(9),
+        mouseCursor: SystemMouseCursors.click,
+        child: Ink(
+          height: 30,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(9),
+            gradient: LinearGradient(
+              colors: [tokens.primaryAccent, tokens.secondaryAccent],
+            ),
+          ),
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.add_rounded, size: 16, color: Colors.white),
+              SizedBox(width: 4),
+              Text(
+                '添加记录',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
                 ),
               ),
             ],
@@ -1319,7 +1321,6 @@ class _PatientFormDialogState extends State<PatientFormDialog> {
   Widget _buildDentalConditionSection() {
     return PatientFormDentalSection(
       rows: _formState.dentalChartRows,
-      onAddRow: _addNewDentalChartRow,
       onSelectDate: (row) => _selectChartDate(context, row),
       onDeleteRow: (row) {
         setState(() {

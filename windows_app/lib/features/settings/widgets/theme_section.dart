@@ -125,12 +125,13 @@ class ThemeSection extends StatelessWidget {
         );
     return DataSettingsCard(
       key: const ValueKey('settings-theme-card'),
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         DataSettingsHeading(
             title: '外观主题',
             icon: Icons.palette_outlined,
             trailing: DataSettingsBadge('当前：${_titles[currentVariant]}')),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         LayoutBuilder(builder: (context, constraints) {
           const spacing = 12.0;
           const minWidth = 112.0;

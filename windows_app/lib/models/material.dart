@@ -10,7 +10,7 @@ class MaterialInfo {
   final String? materialCode;
   final String materialType; // 材料类型
   final String? specification; // 规格说明
-  final String unit;
+  final String? unit;
   final double defaultPrice;
   final int stockQuantity; // 库存数量
   final int minStock; // 最小库存
@@ -54,15 +54,15 @@ class MaterialInfo {
     return MaterialInfo(
       id: p.optional('id', (v) => v as int),
       materialName: p.string('material_name'),
-      materialCode: p.string('material_code'),
+      materialCode: p.optional('material_code', (v) => v.toString()),
       materialType: p.string('material_type', defaultValue: '其他'),
       specification: p.optional('specification', (v) => v.toString()),
-      unit: p.string('unit', defaultValue: '个'),
+      unit: p.optional('unit', (v) => v.toString()),
       defaultPrice: p.decimal('default_price'),
       stockQuantity: p.integer('stock_quantity'),
       minStock: p.integer('min_stock'),
       supplier: p.optional('supplier', (v) => v.toString()),
-      description: p.string('description'),
+      description: p.optional('description', (v) => v.toString()),
       createdAt: _parseDateTime(map['created_at']),
       updatedAt: _parseDateTime(map['updated_at']),
     );

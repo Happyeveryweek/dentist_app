@@ -10,34 +10,29 @@ class FinancialDetailService {
 
   FinancialDetailService({required this.financialProvider});
 
-  /// 加载患者财务记录
+  /// 加载患者财务记录（优先 SQLite 本地副本 + 本地优先明细，避免详情首屏等 MySQL）。
   Future<List<Map<String, dynamic>>> loadPatientRecords(
     int patientId,
     int? initialRecordId,
   ) async {
     try {
-      final allRecords = await financialProvider.getAllFinancialRecords();
-
-      // 获取该患者的所有财务记录
-      final patientRecords =
-          allRecords.where((record) => record.patientId == patientId).toList();
+      final patientRecords = await financialProvider
+          .getFinancialRecordsByPatientIdLocalFirst(patientId);
 
       // 按日期排序，最新的在前面
       patientRecords.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
 
-      // 为每个财务记录加载其明细项
+      // 为每个财务记录加载其明细项（getFinancialItemsByRecordId 已本地优先）
       final List<Map<String, dynamic>> detailedRecords = [];
 
       for (final record in patientRecords) {
         final recordId = record.id;
         if (recordId == null) continue;
 
-        // 获取该财务记录的所有明细项
         final items =
             await financialProvider.getFinancialItemsByRecordId(recordId);
 
         if (items.isNotEmpty) {
-          // 如果有明细项，为每个明细项创建一个显示记录
           for (final item in items) {
             detailedRecords.add({
               'record': record,
@@ -48,7 +43,6 @@ class FinancialDetailService {
             });
           }
         } else {
-          // 如果没有明细项，显示主记录
           detailedRecords.add({
             'record': record,
             'item': null,

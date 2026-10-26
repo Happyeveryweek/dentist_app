@@ -83,7 +83,7 @@ class MySqlPurchaseDataSource extends BaseMySqlDataSource
   Future<List<PurchaseRecord>> getAllPurchases({String? doctorFilter}) async {
     final parts = _buildPurchaseQueryParts(doctorFilter: doctorFilter);
     final results = await executeQuery(
-      'SELECT id, purchase_date, total_quantity, total_amount, supplier, doctor, notes, created_at, updated_at FROM purchase_records${parts.whereClause} ORDER BY updated_at DESC',
+      'SELECT id, purchase_date, total_quantity, total_amount, supplier, doctor, notes, created_at, updated_at, (SELECT COUNT(*) FROM purchase_items WHERE purchase_record_id = purchase_records.id) AS item_count FROM purchase_records${parts.whereClause} ORDER BY updated_at DESC',
       parts.whereArgs,
     );
     return results
@@ -94,7 +94,8 @@ class MySqlPurchaseDataSource extends BaseMySqlDataSource
   @override
   Future<PurchaseRecord?> getPurchaseById(int id) async {
     final results = await executeQuery('''
-      SELECT id, purchase_date, total_quantity, total_amount, supplier, doctor, notes, created_at, updated_at
+      SELECT id, purchase_date, total_quantity, total_amount, supplier, doctor, notes, created_at, updated_at,
+        (SELECT COUNT(*) FROM purchase_items WHERE purchase_record_id = purchase_records.id) AS item_count
       FROM purchase_records 
       WHERE id = ?
     ''', [id]);
@@ -169,7 +170,7 @@ class MySqlPurchaseDataSource extends BaseMySqlDataSource
       includeSearchFields: true,
     );
     final results = await executeQuery(
-      'SELECT id, purchase_date, total_quantity, total_amount, supplier, doctor, notes, created_at, updated_at FROM purchase_records${parts.whereClause} ORDER BY updated_at DESC',
+      'SELECT id, purchase_date, total_quantity, total_amount, supplier, doctor, notes, created_at, updated_at, (SELECT COUNT(*) FROM purchase_items WHERE purchase_record_id = purchase_records.id) AS item_count FROM purchase_records${parts.whereClause} ORDER BY updated_at DESC',
       parts.whereArgs,
     );
     return results
@@ -204,7 +205,7 @@ class MySqlPurchaseDataSource extends BaseMySqlDataSource
       endDate: endDate,
     );
     final results = await executeQuery(
-      'SELECT id, purchase_date, total_quantity, total_amount, supplier, doctor, notes, created_at, updated_at FROM purchase_records${parts.whereClause} ORDER BY updated_at DESC',
+      'SELECT id, purchase_date, total_quantity, total_amount, supplier, doctor, notes, created_at, updated_at, (SELECT COUNT(*) FROM purchase_items WHERE purchase_record_id = purchase_records.id) AS item_count FROM purchase_records${parts.whereClause} ORDER BY updated_at DESC',
       parts.whereArgs,
     );
     return results
@@ -252,7 +253,7 @@ class MySqlPurchaseDataSource extends BaseMySqlDataSource
     final orderBy = '$sortBy $sortOrder';
     final offset = (page - 1) * pageSize;
     final results = await executeQuery(
-      'SELECT id, purchase_date, total_quantity, total_amount, supplier, doctor, notes, created_at, updated_at FROM purchase_records${parts.whereClause} ORDER BY $orderBy LIMIT $offset, $pageSize',
+      'SELECT id, purchase_date, total_quantity, total_amount, supplier, doctor, notes, created_at, updated_at, (SELECT COUNT(*) FROM purchase_items WHERE purchase_record_id = purchase_records.id) AS item_count FROM purchase_records${parts.whereClause} ORDER BY $orderBy LIMIT $offset, $pageSize',
       parts.whereArgs,
     );
 

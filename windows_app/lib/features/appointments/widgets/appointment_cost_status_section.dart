@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
 import 'package:dentist_app_windows/widgets/compact_dropdown_form_field.dart';
 import '../../../models/appointment_status.dart';
+import '../../../widgets/themed_dialog_shell.dart';
 
 class AppointmentCostStatusSection extends StatelessWidget {
   final TextEditingController costController;
@@ -15,8 +16,27 @@ class AppointmentCostStatusSection extends StatelessWidget {
     required this.onStatusChanged,
   }) : super(key: key);
 
+  InputDecoration _dec(BuildContext context, String label, {String? hint}) {
+    final tokens = context.tokens;
+    return InputDecoration(
+      labelText: label,
+      hintText: hint,
+      isDense: true,
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: tokens.border),
+      ),
+      filled: true,
+      fillColor: tokens.inputBackground,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      labelStyle: TextStyle(fontSize: 12, color: tokens.textMuted),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final tokens = context.tokens;
     final parsedStatus = AppointmentStatus.tryParse(status);
     final statusItems = [
       if (parsedStatus == null)
@@ -26,83 +46,37 @@ class AppointmentCostStatusSection extends StatelessWidget {
           child: Text(status),
         ),
       ...AppointmentStatus.values.map(
-        (status) => CompactDropdownItem<String>(
-          value: status.storageValue,
-          child: Text(status.displayName),
+        (s) => CompactDropdownItem<String>(
+          value: s.storageValue,
+          child: Text(s.displayName),
         ),
       ),
     ];
 
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: context.tokens.mutedBackground,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: context.tokens.border),
-      ),
-      child: Column(
+    return ThemedDialogSection(
+      icon: Icons.payments_rounded,
+      iconColor: tokens.success,
+      title: '费用与状态',
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(
-                Icons.attach_money,
-                color: context.tokens.success,
-                size: 18,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                '费用与状态',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: context.tokens.success,
-                ),
-              ),
-            ],
+          Expanded(
+            child: TextFormField(
+              controller: costController,
+              decoration: _dec(context, '费用估计', hint: '0.00'),
+              keyboardType: TextInputType.number,
+              style: const TextStyle(fontSize: 13),
+            ),
           ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: TextFormField(
-                  controller: costController,
-                  decoration: InputDecoration(
-                    labelText: '费用估计',
-                    hintText: '预估费用(可选)',
-                    prefixText: '¥ ',
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    filled: true,
-                    fillColor: context.tokens.cardBackground,
-                    contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16, vertical: 16),
-                  ),
-                  keyboardType: TextInputType.number,
-                ),
-              ),
-              const SizedBox(width: 16),
-              SizedBox(
-                width: 180,
-                child: CompactDropdownFormField<String>(
-                  value: status,
-                  menuMaxHeight: 160,
-                  decoration: InputDecoration(
-                    labelText: '预约状态',
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    filled: true,
-                    fillColor: context.tokens.cardBackground,
-                    contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16, vertical: 16),
-                  ),
-                  items: statusItems,
-                  onChanged: onStatusChanged,
-                ),
-              ),
-            ],
+          const SizedBox(width: 12),
+          Expanded(
+            child: CompactDropdownFormField<String>(
+              value: status,
+              menuMaxHeight: 160,
+              decoration: _dec(context, '预约状态'),
+              items: statusItems,
+              onChanged: onStatusChanged,
+            ),
           ),
         ],
       ),
