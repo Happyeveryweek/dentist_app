@@ -105,7 +105,7 @@ class _AppointmentSearchFilterBarState
     var draftStatus = widget.filterStatus;
     const accent = AppTheme.primaryColor;
 
-    await showDialog<void>(
+    await showPickerSheet<void>(
       context: context,
       builder: (ctx) {
         return Dialog(
@@ -119,10 +119,11 @@ class _AppointmentSearchFilterBarState
                     isStart
                         ? (draftStart ?? DateTime.now())
                         : (draftEnd ?? draftStart ?? DateTime.now());
-                final picked = await showDialog<DateTime>(
+                final picked = await showPickerSheet<DateTime>(
                   context: context,
                   builder:
                       (_) => ModernDatePickerDialog(
+                        accentColor: AppTheme.pageAppointment,
                         initialDate: initial,
                         firstDate:
                             isStart
@@ -135,7 +136,7 @@ class _AppointmentSearchFilterBarState
                         title: isStart ? '选择开始日期' : '选择结束日期',
                       ),
                 );
-                if (picked == null) return;
+                if (picked == null || !context.mounted) return;
                 setLocal(() {
                   draftPreset = AppointmentTimePreset.custom;
                   if (isStart) {
@@ -267,7 +268,11 @@ class _AppointmentSearchFilterBarState
                     ),
                     child: Row(
                       children: [
-                        const Icon(Icons.calendar_today, size: 18, color: accent),
+                        const Icon(
+                          Icons.calendar_today,
+                          size: 18,
+                          color: accent,
+                        ),
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(

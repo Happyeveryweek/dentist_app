@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>用户管理 · Android UI 设计</title><link rel="stylesheet" href="styles.css"><script src="users.js" defer></script></head>
+<body class="users">
+  <header class="preview-head"><div><p class="eyebrow">ANDROID · USER MANAGEMENT</p><h1>用户管理<span>界面设计</span></h1><p>借鉴 Windows 的紧凑信息层级，统一 Android 的白色标题栏与分组表单。</p></div><div class="preview-tools"><nav aria-label="设计页面"><button class="active" data-view="all">四页对照</button><button data-view="list">用户列表</button><button data-view="detail">查看用户</button><button data-view="add">添加用户</button><button data-view="edit">编辑用户</button></nav><div class="tool-row"><label><input type="checkbox" id="offline-toggle">显示离线提示</label><button id="reset-demo">重置示例</button><a href="patient.html">患者详情设计 →</a></div></div></header>
+  <main class="gallery four" id="gallery" data-view="all"></main>
+  <footer class="preview-note">本地 UI 设计示例 · 不含权限分配 · 虚构账号与头像，不连接真实账号或数据库，刷新后恢复</footer>
+  <template id="screen-template"><section class="screen"><div class="caption"><span class="caption-index"></span><div><h2></h2><p></p></div></div><div class="phone"><div class="status"><span>9:41</span><div class="status-icons"><span class="mi" aria-hidden="true">signal_cellular_alt</span><span class="mi" aria-hidden="true">wifi</span><span class="mi" aria-hidden="true">battery_full</span></div></div><div class="offline" hidden><span class="mi" aria-hidden="true">cloud_off</span>当前离线，正在使用本机数据</div><header class="app-bar"></header><div class="content"></div><footer class="app-footer" hidden></footer><div class="toast" role="status" hidden></div><dialog class="sheet"></dialog></div></section></template>
+</body></html>

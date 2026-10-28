@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import '../../../models/purchase_record.dart';
-import '../../../widgets/app_card.dart';
-import 'purchase_amount_item.dart';
+import '../../../widgets/single_line_amount_text.dart';
 import '../services/purchase_amount_formatter.dart';
+import 'purchase_ui_style.dart';
 
-/// 采购金额统计卡片
+/// 采购汇总卡片（详情）
 class PurchaseAmountCard extends StatelessWidget {
   final PurchaseRecord record;
   final int itemCount;
@@ -17,44 +17,114 @@ class PurchaseAmountCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AppCard(
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: PurchaseUiStyle.cardDecoration(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            '金额信息',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          Row(
+            children: [
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: PurchaseUiStyle.accentSoft,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.bar_chart_rounded,
+                  size: 16,
+                  color: PurchaseUiStyle.accent,
+                ),
+              ),
+              const SizedBox(width: 10),
+              const Text(
+                '采购汇总',
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
+              ),
+            ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           Row(
             children: [
               Expanded(
-                child: PurchaseAmountItem(
+                child: _stat(
                   '总金额',
                   PurchaseAmountFormatter.formatCurrency(record.totalAmount),
-                  icon: Icons.account_balance_wallet,
-                  color: Colors.green,
+                  PurchaseUiStyle.totalGreenBg,
+                  PurchaseUiStyle.totalGreenBorder,
+                  PurchaseUiStyle.accentDark,
+                  isAmount: true,
                 ),
               ),
+              const SizedBox(width: 8),
               Expanded(
-                child: PurchaseAmountItem(
+                child: _stat(
                   '总数量',
                   record.totalQuantity.toString(),
-                  icon: Icons.inventory,
-                  color: Colors.blue,
+                  PurchaseUiStyle.qtyBlueBg,
+                  PurchaseUiStyle.qtyBlueBorder,
+                  PurchaseUiStyle.qtyBlue,
                 ),
               ),
+              const SizedBox(width: 8),
               Expanded(
-                child: PurchaseAmountItem(
+                child: _stat(
                   '项目数',
                   itemCount.toString(),
-                  icon: Icons.list,
-                  color: Colors.orange,
+                  PurchaseUiStyle.priceOrangeBg,
+                  PurchaseUiStyle.priceOrangeBorder,
+                  PurchaseUiStyle.priceOrange,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 16),
+        ],
+      ),
+    );
+  }
+
+  Widget _stat(
+    String title,
+    String value,
+    Color bg,
+    Color border,
+    Color color, {
+    bool isAmount = false,
+  }) {
+    final style = TextStyle(
+      fontSize: 16,
+      fontWeight: FontWeight.w800,
+      color: color,
+    );
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 8),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: border, width: 1.5),
+      ),
+      child: Column(
+        children: [
+          Text(
+            title,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: color,
+            ),
+          ),
+          const SizedBox(height: 5),
+          if (isAmount)
+            SingleLineAmountText(
+              text: value,
+              style: style,
+              textAlign: TextAlign.center,
+              alignment: Alignment.center,
+            )
+          else
+            Text(value, style: style, textAlign: TextAlign.center),
         ],
       ),
     );

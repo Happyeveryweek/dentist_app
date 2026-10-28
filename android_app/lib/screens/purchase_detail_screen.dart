@@ -8,12 +8,15 @@ import 'package:dentist_app/features/purchases/widgets/purchase_item_dialog.dart
 import 'package:dentist_app/features/purchases/widgets/purchase_record_dialog.dart';
 import '../widgets/toast_manager.dart';
 import '../widgets/confirm_dialogs.dart';
+import '../widgets/list_card_icon_action.dart';
+import '../theme/app_theme.dart';
 import '../utils/permission_utils.dart';
 import '../utils/datetime_formatter.dart';
 import '../features/purchases/widgets/purchase_basic_info_card.dart';
 import '../features/purchases/widgets/purchase_items_card.dart';
 import '../features/purchases/widgets/purchase_amount_card.dart';
 import '../features/purchases/widgets/purchase_export_options_dialog.dart';
+import '../features/purchases/widgets/purchase_ui_style.dart';
 import '../features/purchases/services/purchase_export_service.dart';
 import '../utils/app_logger.dart';
 
@@ -61,7 +64,6 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
         listen: false,
       );
 
-      // ✅ 检查数据库连接状态
       if (!purchaseProvider.isInitialized) {
         throw Exception('数据库未初始化，请检查数据库连接');
       }
@@ -75,7 +77,6 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
               ? await purchaseProvider.getPurchaseRecordById(_recordId)
               : null;
 
-      // ✅ 按更新时间降序排序，确保最新添加/更新的项目显示在最上面
       items.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
 
       AppLogger.info('✅ 成功加载 ${items.length} 个采购项目，按更新时间排序');
@@ -108,15 +109,34 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
         }
       },
       child: Scaffold(
+        backgroundColor: PurchaseUiStyle.pageBg,
         appBar: AppBar(
-          title: Text('采购记录详情 #${_purchaseRecord.id}'),
-          backgroundColor: Theme.of(context).primaryColor,
-          foregroundColor: Colors.white,
+          title: Text(
+            '采购详情 #${_purchaseRecord.id}',
+            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+          ),
+          centerTitle: true,
+          backgroundColor: Colors.white,
+          foregroundColor: AppTheme.primaryText,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back_ios_new, size: 18),
+            onPressed: () => Navigator.of(context).pop(_dataChanged),
+            tooltip: '返回',
+          ),
           actions: [
-            IconButton(
-              icon: const Icon(Icons.image),
-              onPressed: () => _showExportOptions(context),
-              tooltip: '导出为图片',
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: Center(
+                child: ListCardIconAction(
+                  icon: Icons.image_outlined,
+                  iconColor: PurchaseUiStyle.accent,
+                  borderColor: PurchaseUiStyle.accent.withValues(alpha: 0.3),
+                  onPressed: () => _showExportOptions(context),
+                  tooltip: '导出为图片',
+                ),
+              ),
             ),
             PermissionWrapper(
               module: 'purchase',
@@ -128,32 +148,43 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
                   customMessage: '您只能编辑自己的采购记录',
                 );
               },
-              child: IconButton(
-                icon: const Icon(Icons.edit),
-                onPressed: () => _editPurchaseRecord(context),
+              child: Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: Center(
+                  child: ListCardIconAction(
+                    icon: Icons.edit_outlined,
+                    iconColor: PurchaseUiStyle.accent,
+                    borderColor: PurchaseUiStyle.accent.withValues(alpha: 0.3),
+                    onPressed: () => _editPurchaseRecord(context),
+                    tooltip: '编辑整单',
+                  ),
+                ),
               ),
             ),
-            IconButton(
-              icon: const Icon(Icons.delete),
-              onPressed: () => _deletePurchaseRecord(context),
+            Padding(
+              padding: const EdgeInsets.only(right: 10),
+              child: Center(
+                child: ListCardIconAction(
+                  icon: Icons.delete_outline,
+                  iconColor: AppTheme.errorColor,
+                  borderColor: AppTheme.errorColor.withValues(alpha: 0.3),
+                  onPressed: () => _deletePurchaseRecord(context),
+                  tooltip: '删除整条',
+                ),
+              ),
             ),
           ],
         ),
         body: SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 基本信息
               _buildBasicInfoCard(),
-              const SizedBox(height: 16),
-
-              // 采购项目明细
-              _buildItemsCard(),
-              const SizedBox(height: 16),
-
-              // 金额信息
+              const SizedBox(height: 10),
               _buildAmountCard(),
+              const SizedBox(height: 10),
+              _buildItemsCard(),
             ],
           ),
         ),
@@ -173,6 +204,8 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
       errorMessage: _errorMessage,
       onRetry: _loadPurchaseItems,
       onAddItem: () => _addPurchaseItem(context),
+      onEditItem: (item) => _editPurchaseItem(context, item),
+      onDeleteItem: (item) => _deletePurchaseItem(context, item),
     );
   }
 
@@ -184,24 +217,20 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
   }
 
   void _addPurchaseItem(BuildContext context) async {
-    final result = await showDialog<PurchaseItem>(
-      context: context,
-      builder:
-          (context) => PurchaseItemDialog(
-            purchaseRecordId: _recordId, // ✅ 传递采购记录ID
-          ),
+    final result = await PurchaseItemDialog.show(
+      context,
+      purchaseRecordId: _recordId,
+      persistImmediately: true,
     );
 
     if (result != null) {
       if (!context.mounted) return;
-      // 添加采购项目到数据库
       try {
         final purchaseProvider = Provider.of<PurchaseProvider>(
           context,
           listen: false,
         );
 
-        // ✅ 确保项目有正确的采购记录ID和统一的时间格式
         final now = DateTimeFormatter.nowLocal();
         final purchaseItem = result.copyWith(
           purchaseRecordId: _recordId,
@@ -211,13 +240,10 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
 
         final itemId = await purchaseProvider.addPurchaseItem(purchaseItem);
         if (itemId > 0 || (itemId < 0 && boundReplicaSession != null)) {
-          // 重新加载采购项目
           await _loadPurchaseItems(refreshRecord: true);
           _dataChanged = true;
 
-          // ✅ 显示成功提示
           if (context.mounted) {
-            // 使用公共组件的绿色背景成功提示
             SuccessToastManager.show(
               context,
               message: '采购项目添加成功',
@@ -230,7 +256,6 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
       } catch (e) {
         AppLogger.info('添加采购项目失败: $e');
         if (context.mounted) {
-          // 使用公共组件的错误提示
           SuccessToastManager.showError(
             context,
             message: '添加失败: $e',
@@ -241,18 +266,101 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
     }
   }
 
+  void _editPurchaseItem(BuildContext context, PurchaseItem item) async {
+    final result = await PurchaseItemDialog.show(
+      context,
+      item: item,
+      isEditing: true,
+      purchaseRecordId: _recordId,
+      persistImmediately: true,
+    );
+
+    if (result == null || !context.mounted) return;
+
+    try {
+      final purchaseProvider = Provider.of<PurchaseProvider>(
+        context,
+        listen: false,
+      );
+      final updated = result.copyWith(
+        id: item.id,
+        purchaseRecordId: _recordId,
+        createdAt: item.createdAt,
+        updatedAt: DateTimeFormatter.nowLocal(),
+      );
+      final ok = await purchaseProvider.updatePurchaseItem(updated);
+      if (ok > 0 || (ok < 0 && boundReplicaSession != null)) {
+        await _loadPurchaseItems(refreshRecord: true);
+        _dataChanged = true;
+        if (context.mounted) {
+          SuccessToastManager.show(
+            context,
+            message: '采购项目已更新',
+            duration: const Duration(seconds: 2),
+          );
+        }
+      } else {
+        throw Exception('更新失败');
+      }
+    } catch (e) {
+      AppLogger.info('更新采购项目失败: $e');
+      if (context.mounted) {
+        SuccessToastManager.showError(context, message: '更新失败: $e');
+      }
+    }
+  }
+
+  void _deletePurchaseItem(BuildContext context, PurchaseItem item) async {
+    final itemId = item.id;
+    if (itemId == null) {
+      SuccessToastManager.showError(context, message: '项目ID无效');
+      return;
+    }
+
+    final confirmed = await DeleteConfirmDialogManager.show(
+      context,
+      title: '删除采购项目？',
+      message: '确定删除「${item.materialName}」吗？此操作不可撤销。',
+      confirmText: '删除',
+    );
+    if (confirmed != true || !context.mounted) return;
+
+    try {
+      final purchaseProvider = Provider.of<PurchaseProvider>(
+        context,
+        listen: false,
+      );
+      final ok = await purchaseProvider.deletePurchaseItem(
+        itemId,
+        purchaseRecordId: _recordId,
+      );
+      if (ok > 0 || (ok < 0 && boundReplicaSession != null)) {
+        await _loadPurchaseItems(refreshRecord: true);
+        _dataChanged = true;
+        if (context.mounted) {
+          SuccessToastManager.show(context, message: '采购项目已删除');
+        }
+      } else {
+        throw Exception('删除失败');
+      }
+    } catch (e) {
+      AppLogger.info('删除采购项目失败: $e');
+      if (context.mounted) {
+        SuccessToastManager.showError(context, message: '删除失败: $e');
+      }
+    }
+  }
+
   void _editPurchaseRecord(BuildContext context) async {
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (context) => PurchaseRecordDialog(record: _purchaseRecord),
+    final result = await PurchaseRecordDialog.openEditPage(
+      context,
+      record: _purchaseRecord,
     );
 
     if (result == true) {
-      // 编辑成功，重新加载数据
       await _loadPurchaseItems(refreshRecord: true);
       _dataChanged = true;
       if (!context.mounted) return;
-      // 使用公共组件的绿色背景成功提示
       SuccessToastManager.show(
         context,
         message: '采购记录已更新',
@@ -262,7 +370,6 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
   }
 
   void _deletePurchaseRecord(BuildContext context) async {
-    // 使用公共的删除确认框组件
     final confirmed = await ModernDeleteDialogManager.showPurchaseDelete(
       context,
       purchaseInfo: '采购记录 #${_purchaseRecord.id}',
@@ -279,7 +386,6 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
 
         if (success > 0) {
           if (context.mounted) {
-            // 删除成功后返回上一页，并传递删除成功的标志
             Navigator.of(context).pop(true);
             DeleteSuccessToastManager.show(context, message: '采购记录已删除');
           }
@@ -296,28 +402,23 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
     }
   }
 
-  // 显示导出选项对话框
   Future<void> _showExportOptions(BuildContext context) async {
     final result = await showDialog<Map<String, bool>>(
       context: context,
       builder: (context) => const PurchaseExportOptionsDialog(),
     );
 
-    // 如果用户选择了导出选项，则执行导出
     if (result != null) {
       _exportPurchaseRecordAsImage(result);
     }
   }
 
-  /// 导出采购记录为图片
   Future<void> _exportPurchaseRecordAsImage(
     Map<String, bool> exportOptions,
   ) async {
     try {
-      // 显示加载提示
       SuccessToastManager.showInfo(context, message: '正在生成图片...');
 
-      // 使用导出服务生成图片数据
       final exportService = PurchaseExportService();
       final imageData = await exportService.generatePurchaseRecordImage(
         _purchaseRecord,
@@ -325,15 +426,12 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
         exportOptions,
       );
 
-      // 保存图片
       final result = await exportService.saveImageToDownloads(imageData);
 
       if (mounted) {
         if (result != null) {
-          // 显示成功提示
           SuccessToastManager.show(context, message: '图片已保存到: $result');
         } else {
-          // 显示失败提示
           SuccessToastManager.showError(context, message: '图片保存失败');
         }
       }

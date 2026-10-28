@@ -48,7 +48,7 @@ class MaterialStatisticsDialog extends StatelessWidget {
 
     return Scaffold(
       backgroundColor: StatsMobileTheme.bg,
-      appBar: StatsGradientAppBar(
+      appBar: const StatsGradientAppBar(
         title: '\u6750\u6599\u7edf\u8ba1',
         gradient: _gradient,
         accent: _accent,

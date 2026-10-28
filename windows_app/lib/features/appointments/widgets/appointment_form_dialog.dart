@@ -297,31 +297,17 @@ class _AppointmentFormDialogState extends State<AppointmentFormDialog> {
 
   // 选择时间
   Future<void> _selectTime(BuildContext context) async {
-    showDialog(
-      context: context,
-      builder: (BuildContext context) {
-        return ModernTimePickerDialog(
-          initialTime: _time,
-          onTimeSelected: (TimeOfDay time) {
-            setState(() => _time = time);
-            Navigator.of(context).pop();
-          },
-        );
-      },
-    );
+    final time = await ModernTimePickerDialog.show(context, initialTime: _time);
+    if (time != null && mounted) setState(() => _time = time);
   }
 
   // 选择日期
   Future<void> _selectDate(BuildContext context) async {
-    final DateTime? picked = await showDialog<DateTime>(
-      context: context,
-      builder: (BuildContext context) {
-        return ModernDatePickerDialog(
-          initialDate: _date,
-          firstDate: DateTime(2000),
-          lastDate: DateTime(2100),
-        );
-      },
+    final DateTime? picked = await ModernDatePickerDialog.show(
+      context,
+      initialDate: _date,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
     );
 
     if (picked != null && picked != _date) {
@@ -492,7 +478,11 @@ class _AppointmentFormDialogState extends State<AppointmentFormDialog> {
 
     final Patient? selected = await showDialog<Patient>(
       context: context,
-      builder: (context) => PatientSelectionDialog(patients: _patients),
+      builder: (context) => PatientSelectionDialog(
+        patients: _patients,
+        subtitle: '为本次预约选择患者',
+        selectedPatientId: _selectedPatient?.id,
+      ),
     );
 
     if (selected != null && mounted) {

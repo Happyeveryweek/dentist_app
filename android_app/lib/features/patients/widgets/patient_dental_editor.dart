@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:dentist_app/widgets/confirm_dialogs.dart';
 import 'package:dentist_app/widgets/modern_date_picker.dart';
 
+import '../../../theme/app_theme.dart';
 import '../models/dental_chart_data.dart';
 import 'dental_cross_view.dart';
 import 'tooth_picker_sheet.dart';
@@ -60,10 +61,11 @@ class _PatientDentalEditorState extends State<PatientDentalEditor> {
   }
 
   Future<void> _changeDate(int index) async {
-    final picked = await showDialog<DateTime>(
+    final picked = await showPickerSheet<DateTime>(
       context: context,
       builder:
           (_) => ModernDatePickerDialog(
+            accentColor: AppTheme.pagePatient,
             initialDate: _visits[index].date,
             firstDate: DateTime(2000),
             lastDate: DateTime(2100),
@@ -135,7 +137,7 @@ class _PatientDentalEditorState extends State<PatientDentalEditor> {
                     label: Text(_visits[i].dateLabel),
                     selected: i == _selected,
                     showCheckmark: false,
-                    selectedColor: kDentalText,
+                    selectedColor: AppTheme.pagePatient,
                     labelStyle: TextStyle(
                       color: i == _selected ? Colors.white : kDentalSubText,
                     ),
@@ -144,10 +146,14 @@ class _PatientDentalEditorState extends State<PatientDentalEditor> {
                 ),
               ActionChip(
                 key: const ValueKey('add-visit'),
-                avatar: const Icon(Icons.add, size: 16, color: kDentalPrimary),
+                avatar: const Icon(
+                  Icons.add,
+                  size: 16,
+                  color: AppTheme.pagePatient,
+                ),
                 label: const Text(
                   '新增就诊',
-                  style: TextStyle(color: kDentalPrimary),
+                  style: TextStyle(color: AppTheme.pagePatient),
                 ),
                 onPressed: _addVisit,
               ),
@@ -290,17 +296,21 @@ class DoctorChip extends StatelessWidget {
       margin: const EdgeInsets.only(top: 4),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: const Color(0xFFE8F0FE),
+        color: AppTheme.patientSoft,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.person_outline, size: 13, color: kDentalPrimary),
+          const Icon(
+            Icons.person_outline,
+            size: 13,
+            color: AppTheme.pagePatient,
+          ),
           const SizedBox(width: 3),
           Text(
             '创建医生: $name',
-            style: const TextStyle(fontSize: 12, color: kDentalPrimary),
+            style: const TextStyle(fontSize: 12, color: AppTheme.pagePatient),
           ),
         ],
       ),

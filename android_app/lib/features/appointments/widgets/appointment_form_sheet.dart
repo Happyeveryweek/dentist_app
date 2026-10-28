@@ -16,9 +16,9 @@ import 'package:dentist_app/features/appointments/services/latest_patient_teeth.
 import 'package:dentist_app/features/appointments/widgets/appointment_teeth_crosses.dart';
 import 'package:dentist_app/features/appointments/widgets/treatment_items_input.dart';
 import 'package:dentist_app/utils/toast_util.dart';
-import 'package:dentist_app/widgets/date_time_card.dart';
 import '../../../utils/app_logger.dart';
 
+/// 预约新建/编辑表单（共享骨架，按设计稿 A/B）。
 class AppointmentFormSheet extends StatefulWidget {
   final Appointment? appointment;
   final Function(bool isSuccess, String message) onSaved;
@@ -37,9 +37,14 @@ class AppointmentFormSheet extends StatefulWidget {
 
 class _AppointmentFormSheetState extends State<AppointmentFormSheet>
     with ReplicaFormMixin<AppointmentFormSheet> {
+  static const Color _accent = AppTheme.pageAppointment;
+  static const Color _soft = Color(0xFFE8F0FF);
+  static const Color _pageBg = Color(0xFFF3F5F9);
+  static const Color _fieldBg = Color(0xFFF6F8FB);
+  static const Color _fieldBorder = Color(0xFFE8ECF2);
+
   final _formKey = GlobalKey<FormState>();
 
-  // 表单数据
   DateTime _selectedDate = DateTime.now();
   TimeOfDay _selectedTime = const TimeOfDay(hour: 9, minute: 0);
   late DateTime _defaultDate;
@@ -49,39 +54,52 @@ class _AppointmentFormSheetState extends State<AppointmentFormSheet>
   String _notes = '';
   double _cost = 0.0;
 
-  // 牙齿情况数据。版本号只在按患者重新加载时递增，避免输入框保留旧牙位。
   List<Map<String, String>> _teethData = blankAppointmentTeethData();
   int _teethDataVersion = 0;
 
-  // 治疗项目
   List<String> _selectedTreatments = [];
   List<String> _treatmentSuggestions = [];
 
-  // 患者相关
   bool _isLoading = true;
+  bool _isSaving = false;
   String _selectedPatientName = '';
+  int? _selectedPatientAge;
+  String _selectedPatientGender = '';
+  int? _selectedPatientRecordNumber;
   final TextEditingController _patientNameController = TextEditingController();
   final TextEditingController _treatmentTypeController =
       TextEditingController();
   final TextEditingController _costController = TextEditingController();
   final TextEditingController _notesController = TextEditingController();
 
-  // 状态映射
   final Map<String, String> _statusMapping = {
     '已预约': 'scheduled',
     '已完成': 'completed',
     '已取消': 'cancelled',
+    '未到诊': 'no_show',
     'scheduled': 'scheduled',
     'completed': 'completed',
     'cancelled': 'cancelled',
+    'no_show': 'no_show',
+    'missed': 'no_show',
   };
 
-  // 反向状态映射
-  final Map<String, String> _reverseStatusMapping = {
-    'scheduled': '已预约',
-    'completed': '已完成',
-    'cancelled': '已取消',
+  /// 写入库时与快捷改状态对齐：英文键（未到诊用 no_show）。
+  final Map<String, String> _persistStatusMapping = {
+    'scheduled': 'scheduled',
+    'completed': 'completed',
+    'cancelled': 'cancelled',
+    'no_show': 'no_show',
   };
+
+  static const _statusOptions = <(String, String)>[
+    ('scheduled', '已预约'),
+    ('completed', '已完成'),
+    ('cancelled', '已取消'),
+    ('no_show', '未到诊'),
+  ];
+
+  bool get _isEdit => widget.appointment != null;
 
   @override
   void initState() {
@@ -94,44 +112,34 @@ class _AppointmentFormSheetState extends State<AppointmentFormSheet>
       },
     );
     _loadTreatmentSuggestions();
-    // 不再自动加载患者数据，只在需要时加载
 
-    // 如果是编辑模式，初始化表单数据
     final existingAppointment = widget.appointment;
     if (existingAppointment != null) {
       final appointment = existingAppointment;
       _selectedDate = appointment.appointmentDate;
       _selectedTime = TimeOfDay.fromDateTime(appointment.appointmentDate);
       _selectedPatientId = appointment.patientId;
-      // 将数据库中的状态值映射到表单值
       _status = _statusMapping[appointment.status] ?? 'scheduled';
       _notes = appointment.notes ?? '';
       _cost = appointment.cost;
 
-      // 解析 treatment_type 字段
       final treatmentType = appointment.treatmentType;
       if (treatmentType != null && treatmentType.isNotEmpty) {
         _parseTreatmentTypeData(treatmentType);
       }
 
-      // 设置控制器值
       _costController.text = _cost.toString();
       _notesController.text = _notes;
 
-      // 编辑模式下只加载当前患者姓名，避免打开表单时全量拉取患者列表
       _loadSelectedPatientName();
     } else {
-      // 新建预约模式，不预加载患者数据
-      // 设置加载状态为false，因为不需要加载患者数据
       _isLoading = false;
 
-      // 如果有初始日期参数，使用它
       final initialDate = widget.initialDate;
       if (initialDate != null) {
         _selectedDate = initialDate;
         _selectedTime = const TimeOfDay(hour: 9, minute: 0);
       } else {
-        // 新建预约，默认为当前时间后一小时，向上取整到30分钟
         final now = DateTime.now();
         final minutes = now.minute;
         final roundedMinutes = (minutes / 30).ceil() * 30;
@@ -153,7 +161,12 @@ class _AppointmentFormSheetState extends State<AppointmentFormSheet>
         context,
         listen: false,
       );
-      final appointments = await appointmentsProvider.getAllAppointments();
+      final appointments = appointmentsProvider.cachedAppointments;
+      if (appointments == null || !appointmentsProvider.isCacheValid()) {
+        if (!mounted) return;
+        setState(() => _treatmentSuggestions = []);
+        return;
+      }
       final suggestions = <String>{};
 
       for (final appointment in appointments) {
@@ -195,8 +208,7 @@ class _AppointmentFormSheetState extends State<AppointmentFormSheet>
       ).getPatientById(selectedPatientId);
       setState(() {
         if (patient != null) {
-          _selectedPatientName = patient.name;
-          _patientNameController.text = patient.name;
+          _applyPatientMeta(patient);
         }
         _isLoading = false;
       });
@@ -208,13 +220,18 @@ class _AppointmentFormSheetState extends State<AppointmentFormSheet>
     }
   }
 
-  // 解析 treatment_type 字段中的数据
+  void _applyPatientMeta(Patient patient) {
+    _selectedPatientName = patient.name;
+    _patientNameController.text = patient.name;
+    _selectedPatientAge = patient.age;
+    _selectedPatientGender = patient.gender;
+    _selectedPatientRecordNumber = patient.medicalRecordNumber;
+  }
+
   void _parseTreatmentTypeData(String treatmentTypeStr) {
     try {
-      // 尝试解析为JSON
       Map<String, dynamic> data = json.decode(treatmentTypeStr);
 
-      // 提取牙齿情况数据
       if (data.containsKey('teethData')) {
         var teethJsonData = data['teethData'];
         _teethData = normalizeAppointmentTeethData(
@@ -224,7 +241,6 @@ class _AppointmentFormSheetState extends State<AppointmentFormSheet>
         );
       }
 
-      // 提取治疗项目数据
       if (data.containsKey('treatments')) {
         _selectedTreatments = _normalizeTreatmentItems(
           List<String>.from(data['treatments']),
@@ -232,13 +248,11 @@ class _AppointmentFormSheetState extends State<AppointmentFormSheet>
         _updateTreatmentTypeController();
       }
     } catch (e) {
-      // 如果解析失败，可能是旧数据格式，直接设为治疗项目
       AppLogger.info('解析treatment_type失败: $e');
       _selectedTreatments = _extractTreatmentItems(treatmentTypeStr);
     }
   }
 
-  // 更新治疗项目控制器
   void _updateTreatmentTypeController() {
     _treatmentTypeController.clear();
   }
@@ -281,7 +295,6 @@ class _AppointmentFormSheetState extends State<AppointmentFormSheet>
     _treatmentTypeController.clear();
   }
 
-  // 准备 treatment_type 数据，将牙齿情况和治疗项目合并为一个 JSON 字符串
   String _buildTreatmentTypeData() {
     Map<String, dynamic> data = {
       'teethData': _teethData,
@@ -301,15 +314,13 @@ class _AppointmentFormSheetState extends State<AppointmentFormSheet>
       return;
     }
 
-    // 设置加载状态
     setState(() {
-      _isLoading = true;
+      _isSaving = true;
     });
 
     try {
       _ensurePendingTreatmentInputIncluded();
 
-      // 合并日期和时间
       final appointmentDate = DateTime(
         _selectedDate.year,
         _selectedDate.month,
@@ -330,8 +341,7 @@ class _AppointmentFormSheetState extends State<AppointmentFormSheet>
         id: widget.appointment?.id,
         patientId: selectedPatientId,
         appointmentDate: appointmentDate,
-        // 将表单状态值映射回数据库状态值
-        status: _reverseStatusMapping[_status] ?? _status,
+        status: _persistStatusMapping[_status] ?? _status,
         treatmentType: _buildTreatmentTypeData(),
         notes: _notesController.text.isEmpty ? null : _notesController.text,
         cost: double.tryParse(_costController.text) ?? 0.0,
@@ -343,42 +353,36 @@ class _AppointmentFormSheetState extends State<AppointmentFormSheet>
       );
 
       if (widget.appointment == null) {
-        // 新建预约
         await appointmentsProvider.addAppointment(appointment);
       } else {
-        // 更新预约
         await appointmentsProvider.updateAppointment(appointment);
       }
 
-      // 重置加载状态
       setState(() {
-        _isLoading = false;
+        _isSaving = false;
       });
 
-      // 先关闭表单
       if (mounted && Navigator.canPop(context)) {
         Navigator.pop(context);
       }
 
-      // 通知父组件刷新并显示成功消息
       widget.onSaved(true, widget.appointment == null ? '预约创建成功' : '预约更新成功');
     } catch (e) {
-      // 重置加载状态
       setState(() {
-        _isLoading = false;
+        _isSaving = false;
       });
 
-      // 通知父组件显示错误消息
       widget.onSaved(false, '保存失败: $e');
       AppLogger.info('保存预约错误: $e');
     }
   }
 
   Future<void> _selectDate(BuildContext context) async {
-    final DateTime? picked = await showDialog<DateTime>(
+    final DateTime? picked = await showPickerSheet<DateTime>(
       context: context,
       builder: (BuildContext context) {
         return ModernDatePickerDialog(
+          accentColor: AppTheme.pageAppointment,
           initialDate: _selectedDate,
           firstDate: DateTime.now().subtract(const Duration(days: 365)),
           lastDate: DateTime.now().add(const Duration(days: 365)),
@@ -387,7 +391,7 @@ class _AppointmentFormSheetState extends State<AppointmentFormSheet>
       },
     );
 
-    if (picked != null && picked != _selectedDate) {
+    if (mounted && picked != null && picked != _selectedDate) {
       setState(() {
         _selectedDate = picked;
       });
@@ -395,14 +399,14 @@ class _AppointmentFormSheetState extends State<AppointmentFormSheet>
   }
 
   Future<void> _selectTime(BuildContext context) async {
-    final newTime = await showDialog<TimeOfDay>(
+    final newTime = await showPickerSheet<TimeOfDay>(
       context: context,
       builder:
           (context) =>
               custom.CustomTimePickerDialog(initialTime: _selectedTime),
     );
 
-    if (newTime != null && newTime != _selectedTime) {
+    if (mounted && newTime != null && newTime != _selectedTime) {
       setState(() {
         _selectedTime = newTime;
       });
@@ -412,117 +416,124 @@ class _AppointmentFormSheetState extends State<AppointmentFormSheet>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: _pageBg,
+      resizeToAvoidBottomInset: true,
       appBar: AppBar(
-        title: Text(widget.appointment == null ? '新建预约' : '编辑预约'),
-        centerTitle: true,
-      ),
-      body: SingleChildScrollView(
-        padding: EdgeInsets.only(
-          left: 20,
-          right: 20,
-          bottom: 20 + MediaQuery.of(context).viewInsets.bottom,
-          top: 20,
-        ),
-        child: Form(
-          key: _formKey,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // 患者选择区域
-              _buildModernSection(
-                title: '患者信息',
-                icon: Icons.person_outline_rounded,
-                child: _buildPatientSelection(),
-              ),
-              const SizedBox(height: 20),
-
-              // 预约时间区域
-              _buildModernSection(
-                title: '预约时间',
-                icon: Icons.access_time_rounded,
-                child: _buildDateTimeSelection(),
-              ),
-              const SizedBox(height: 20),
-
-              // 状态区域
-              _buildModernSection(
-                title: '预约状态',
-                icon: Icons.flag_outlined,
-                child: _buildStatusSelection(),
-              ),
-              const SizedBox(height: 20),
-
-              // 牙位情况区域
-              _buildModernSection(
-                title: '牙位情况',
-                icon: Icons.medical_services_outlined,
-                child: AppointmentTeethCrosses(
-                  key: ValueKey('appointment-teeth-$_teethDataVersion'),
-                  teethData: _teethData,
-                  onChanged: (newData) {
-                    setState(() {
-                      _teethData = newData;
-                    });
-                  },
-                ),
-              ),
-              const SizedBox(height: 20),
-
-              // 治疗信息区域
-              _buildModernSection(
-                title: '治疗项目',
-                icon: Icons.healing_outlined,
-                child: TreatmentItemsInput(
-                  controller: _treatmentTypeController,
-                  selectedTreatments: _selectedTreatments,
-                  suggestions: _treatmentSuggestions,
-                  onChanged: (newTreatments) {
-                    setState(() {
-                      _selectedTreatments = _normalizeTreatmentItems(
-                        newTreatments,
-                      );
-                      _updateTreatmentTypeController();
-                    });
-                  },
-                ),
-              ),
-              const SizedBox(height: 20),
-
-              // 备注区域
-              _buildModernSection(
-                title: '备注',
-                icon: Icons.notes_outlined,
-                child: _buildNotesSection(),
-              ),
-              const SizedBox(height: 24),
-
-              // 底部操作按钮
-              _buildModernActionButtons(),
-            ],
+        title: Text(
+          _isEdit ? '编辑预约' : '新建预约',
+          style: const TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w800,
+            color: Color(0xFF111827),
           ),
         ),
+        centerTitle: true,
+        backgroundColor: Colors.white,
+        foregroundColor: const Color(0xFF374151),
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(height: 1, color: const Color(0xFFEEF0F4)),
+        ),
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildSectionCard(
+                      icon: Icons.person_outline_rounded,
+                      title: '患者信息',
+                      hint: _isEdit ? '可更换' : '必选',
+                      child: _buildPatientSelection(),
+                    ),
+                    const SizedBox(height: 10),
+                    _buildSectionCard(
+                      icon: Icons.access_time_rounded,
+                      title: '预约安排',
+                      child: Column(
+                        children: [
+                          _buildDateTimeRow(),
+                          const SizedBox(height: 10),
+                          _buildStatusSegment(),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    _buildSectionCard(
+                      icon: Icons.medical_services_outlined,
+                      title: '牙位情况',
+                      hint: '点格填写',
+                      child: AppointmentTeethCrosses(
+                        key: ValueKey('appointment-teeth-$_teethDataVersion'),
+                        teethData: _teethData,
+                        onChanged: (newData) {
+                          setState(() {
+                            _teethData = newData;
+                          });
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    _buildSectionCard(
+                      icon: Icons.medication_outlined,
+                      title: '治疗项目',
+                      child: TreatmentItemsInput(
+                        controller: _treatmentTypeController,
+                        selectedTreatments: _selectedTreatments,
+                        suggestions: _treatmentSuggestions,
+                        onChanged: (newTreatments) {
+                          setState(() {
+                            _selectedTreatments = _normalizeTreatmentItems(
+                              newTreatments,
+                            );
+                            _updateTreatmentTypeController();
+                          });
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    _buildSectionCard(
+                      icon: Icons.notes_outlined,
+                      title: '备注',
+                      hint: '可选',
+                      child: _buildNotesSection(),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          _buildFixedFooter(),
+        ],
       ),
     );
   }
 
-  // 现代化区域包装器
-  Widget _buildModernSection({
-    required String title,
+  Widget _buildSectionCard({
     required IconData icon,
+    required String title,
     required Widget child,
+    String? hint,
   }) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 13),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.withValues(alpha: 0.1), width: 1),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFEEF0F4)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 10,
-            offset: const Offset(0, 2),
+            color: const Color(0xFF142850).withValues(alpha: 0.055),
+            blurRadius: 4,
+            offset: const Offset(0, 1),
           ),
         ],
       ),
@@ -532,315 +543,424 @@ class _AppointmentFormSheetState extends State<AppointmentFormSheet>
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(8),
+                width: 30,
+                height: 30,
                 decoration: BoxDecoration(
-                  color: AppTheme.primaryColor.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
+                  color: _soft,
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                child: Icon(icon, size: 20, color: AppTheme.primaryColor),
+                child: Icon(icon, size: 16, color: _accent),
               ),
-              const SizedBox(width: 12),
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: AppTheme.primaryText,
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF111827),
+                  ),
                 ),
               ),
+              if (hint != null)
+                Text(
+                  hint,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF9CA3AF),
+                  ),
+                ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           child,
         ],
       ),
     );
   }
 
-  // 患者选择区域
   Widget _buildPatientSelection() {
     if (_isLoading) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(20),
-          child: CircularProgressIndicator(),
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 12),
+        child: Center(
+          child: SizedBox(
+            width: 22,
+            height: 22,
+            child: CircularProgressIndicator(strokeWidth: 2, color: _accent),
+          ),
         ),
       );
     }
 
+    final hasPatient =
+        _selectedPatientId != null && _selectedPatientName.isNotEmpty;
+
     return InkWell(
       onTap: _showPatientSelectionDialog,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(13),
       child: Container(
-        padding: const EdgeInsets.all(16),
+        height: 48,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
         decoration: BoxDecoration(
-          color: AppTheme.backgroundColor,
-          borderRadius: BorderRadius.circular(12),
+          color: hasPatient ? Colors.white : _fieldBg,
+          borderRadius: BorderRadius.circular(13),
           border: Border.all(
-            color:
-                _selectedPatientId != null
-                    ? AppTheme.primaryColor.withValues(alpha: 0.3)
-                    : Colors.grey.withValues(alpha: 0.2),
+            color: hasPatient ? _accent.withValues(alpha: 0.35) : _fieldBorder,
+            width: 1.5,
           ),
         ),
         child: Row(
           children: [
-            Icon(
-              Icons.person_rounded,
-              color:
-                  _selectedPatientId != null
-                      ? AppTheme.primaryColor
-                      : AppTheme.secondaryText,
-              size: 20,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
+            Container(
+              width: 30,
+              height: 30,
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                color: _soft,
+              ),
+              alignment: Alignment.center,
               child: Text(
-                _selectedPatientName.isNotEmpty
-                    ? _selectedPatientName
-                    : '请选择患者',
+                hasPatient ? _selectedPatientName.characters.first : '+',
                 style: TextStyle(
-                  fontSize: 16,
-                  color:
-                      _selectedPatientName.isNotEmpty
-                          ? AppTheme.primaryText
-                          : AppTheme.secondaryText,
-                  fontWeight:
-                      _selectedPatientName.isNotEmpty
-                          ? FontWeight.w500
-                          : FontWeight.normal,
+                  fontSize: hasPatient ? 13 : 16,
+                  fontWeight: FontWeight.w800,
+                  color: _accent,
                 ),
               ),
             ),
-            const SizedBox(width: 12),
-            const Icon(
-              Icons.person_search_rounded,
-              color: AppTheme.primaryColor,
-              size: 22,
+            const SizedBox(width: 10),
+            Expanded(
+              child:
+                  hasPatient
+                      ? Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _patientTitleLine,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF111827),
+                              height: 1.2,
+                            ),
+                          ),
+                          if (_patientSubLine.isNotEmpty)
+                            Text(
+                              _patientSubLine,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFF9CA3AF),
+                              ),
+                            ),
+                        ],
+                      )
+                      : const Text(
+                        '请选择患者',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF9CA3AF),
+                        ),
+                      ),
             ),
+            const Icon(Icons.search_rounded, color: _accent, size: 20),
           ],
         ),
       ),
     );
   }
 
-  // 日期时间选择区域
-  Widget _buildDateTimeSelection() {
-    return Column(
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: DateTimeCard(
-                title: '日期',
-                value: DateFormat('yyyy-MM-dd').format(_selectedDate),
-                icon: Icons.calendar_today_rounded,
-                onTap: () => _selectDate(context),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: DateTimeCard(
-                title: '时间',
-                value: _selectedTime.format(context),
-                icon: Icons.access_time_rounded,
-                onTap: () => _selectTime(context),
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
+  String get _patientTitleLine {
+    final age = _selectedPatientAge;
+    if (age != null) {
+      return '$_selectedPatientName · $age岁';
+    }
+    return _selectedPatientName;
   }
 
-  // 状态选择区域
-  Widget _buildStatusSelection() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: DropdownButtonFormField<String>(
-        initialValue: _status,
-        decoration: InputDecoration(
-          hintText: '选择状态',
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide(color: Colors.grey.withValues(alpha: 0.2)),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide(color: Colors.grey.withValues(alpha: 0.2)),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(
-              color: AppTheme.primaryColor,
-              width: 2,
-            ),
-          ),
-          filled: true,
-          fillColor: AppTheme.backgroundColor,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 16,
-          ),
-        ),
-        items: [
-          _buildModernDropdownItem(
-            'scheduled',
-            '已预约',
-            Icons.schedule_rounded,
-            AppTheme.infoColor,
-          ),
-          _buildModernDropdownItem(
-            'completed',
-            '已完成',
-            Icons.check_circle_rounded,
-            AppTheme.successColor,
-          ),
-          _buildModernDropdownItem(
-            'cancelled',
-            '已取消',
-            Icons.cancel_rounded,
-            AppTheme.errorColor,
-          ),
-        ],
-        onChanged: (value) {
-          if (value == null) return;
-          setState(() {
-            _status = value;
-          });
-        },
-        icon: const Icon(Icons.keyboard_arrow_down_rounded),
-      ),
-    );
+  String get _patientSubLine {
+    final parts = <String>[];
+    final record = _selectedPatientRecordNumber;
+    if (record != null) {
+      parts.add('病历号 $record');
+    }
+    if (_selectedPatientGender.isNotEmpty && _selectedPatientGender != '未知') {
+      parts.add(_selectedPatientGender);
+    }
+    return parts.join(' · ');
   }
 
-  // 现代化下拉菜单项
-  DropdownMenuItem<String> _buildModernDropdownItem(
-    String value,
-    String text,
-    IconData icon,
-    Color color,
-  ) {
-    return DropdownMenuItem<String>(
-      value: value,
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(6),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Icon(icon, size: 16, color: color),
-          ),
-          const SizedBox(width: 12),
-          Text(
-            text,
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // 备注信息区域
-  Widget _buildNotesSection() {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppTheme.backgroundColor,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey.withValues(alpha: 0.2)),
-      ),
-      child: TextFormField(
-        controller: _notesController,
-        decoration: InputDecoration(
-          hintText: '输入备注信息',
-          hintStyle: const TextStyle(color: AppTheme.secondaryText),
-          prefixIcon: Container(
-            margin: const EdgeInsets.all(8),
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: AppTheme.primaryColor.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: const Icon(
-              Icons.note_alt_rounded,
-              color: AppTheme.primaryColor,
-              size: 18,
-            ),
-          ),
-          border: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 16,
-          ),
-        ),
-        maxLines: 3,
-        style: const TextStyle(fontSize: 16, color: AppTheme.primaryText),
-      ),
-    );
-  }
-
-  // 现代化操作按钮
-  Widget _buildModernActionButtons() {
+  Widget _buildDateTimeRow() {
     return Row(
       children: [
         Expanded(
-          child: OutlinedButton(
-            onPressed: () => Navigator.pop(context),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppTheme.secondaryText,
-              side: BorderSide(
-                color: AppTheme.secondaryText.withValues(alpha: 0.3),
-              ),
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            child: const Text(
-              '取消',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-            ),
+          child: _buildDateTimeTile(
+            label: '日期',
+            value: DateFormat('yyyy-MM-dd').format(_selectedDate),
+            icon: Icons.calendar_today_rounded,
+            onTap: () => _selectDate(context),
           ),
         ),
-        const SizedBox(width: 16),
+        const SizedBox(width: 8),
         Expanded(
-          child: ElevatedButton(
-            onPressed: _isLoading ? null : _saveAppointment,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.primaryColor,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            child:
-                _isLoading
-                    ? const SizedBox(
-                      height: 20,
-                      width: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                      ),
-                    )
-                    : Text(
-                      widget.appointment == null ? '创建预约' : '更新预约',
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
+          child: _buildDateTimeTile(
+            label: '时间',
+            value: _formatTimeOfDay(_selectedTime),
+            icon: Icons.access_time_rounded,
+            onTap: () => _selectTime(context),
           ),
         ),
       ],
     );
   }
 
-  // 显示患者选择对话框
+  String _formatTimeOfDay(TimeOfDay t) {
+    final h = t.hour.toString().padLeft(2, '0');
+    final m = t.minute.toString().padLeft(2, '0');
+    return '$h:$m';
+  }
+
+  Widget _buildDateTimeTile({
+    required String label,
+    required String value,
+    required IconData icon,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(13),
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 62),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
+        decoration: BoxDecoration(
+          color: _fieldBg,
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(color: _fieldBorder, width: 1.5),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: 12, color: _accent),
+                const SizedBox(width: 5),
+                Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF9CA3AF),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              value,
+              style: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+                color: Color(0xFF111827),
+                letterSpacing: -0.1,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStatusSegment() {
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF3F5F9),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          for (final opt in _statusOptions)
+            Expanded(child: _buildStatusSegItem(value: opt.$1, label: opt.$2)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStatusSegItem({required String value, required String label}) {
+    final selected = _status == value;
+    Color fg = const Color(0xFF6B7280);
+    if (selected) {
+      switch (value) {
+        case 'completed':
+          fg = const Color(0xFF15803D);
+          break;
+        case 'cancelled':
+          fg = const Color(0xFFDC2626);
+          break;
+        case 'no_show':
+          fg = const Color(0xFFEA580C);
+          break;
+        default:
+          fg = _accent;
+      }
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 1),
+      child: Material(
+        color: selected ? Colors.white : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        elevation: selected ? 1 : 0,
+        shadowColor: fg.withValues(alpha: 0.25),
+        child: InkWell(
+          onTap: () => setState(() => _status = value),
+          borderRadius: BorderRadius.circular(10),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 9),
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: fg,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNotesSection() {
+    return Container(
+      decoration: BoxDecoration(
+        color: _fieldBg,
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: _fieldBorder, width: 1.5),
+      ),
+      child: TextFormField(
+        controller: _notesController,
+        decoration: const InputDecoration(
+          hintText: '输入备注信息…',
+          hintStyle: TextStyle(
+            color: Color(0xFF6B7280),
+            fontSize: 13.5,
+            fontWeight: FontWeight.w500,
+          ),
+          border: InputBorder.none,
+          contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+        ),
+        maxLines: 3,
+        minLines: 3,
+        style: const TextStyle(
+          fontSize: 13.5,
+          color: Color(0xFF111827),
+          fontWeight: FontWeight.w500,
+          height: 1.5,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFixedFooter() {
+    return Container(
+      padding: EdgeInsets.fromLTRB(
+        14,
+        10,
+        14,
+        12 + MediaQuery.of(context).padding.bottom,
+      ),
+      decoration: const BoxDecoration(
+        color: _pageBg,
+        border: Border(top: BorderSide(color: Color(0xFFEEF0F4))),
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 96,
+            height: 48,
+            child: OutlinedButton(
+              onPressed: _isSaving ? null : () => Navigator.pop(context),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFF4B5563),
+                side: const BorderSide(color: Color(0xFFE5E7EB), width: 1.5),
+                backgroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              child: const Text(
+                '取消',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: SizedBox(
+              height: 48,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF2563EB), Color(0xFF3B82F6)],
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: _accent.withValues(alpha: 0.32),
+                      blurRadius: 20,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
+                ),
+                child: ElevatedButton(
+                  onPressed: _isSaving ? null : _saveAppointment,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.transparent,
+                    shadowColor: Colors.transparent,
+                    foregroundColor: Colors.white,
+                    disabledForegroundColor: Colors.white70,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  child:
+                      _isSaving
+                          ? const SizedBox(
+                            height: 20,
+                            width: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                Colors.white,
+                              ),
+                            ),
+                          )
+                          : Text(
+                            _isEdit ? '保存修改' : '创建预约',
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _showPatientSelectionDialog() async {
     final patientProvider = Provider.of<PatientProvider>(
       context,
@@ -852,6 +972,7 @@ class _AppointmentFormSheetState extends State<AppointmentFormSheet>
       builder:
           (context) => PatientSelectionDialog(
             patients: const [],
+            selectedPatientId: _selectedPatientId,
             onLoadPatients:
                 () => patientProvider.getPatientsPage(
                   1,
@@ -864,14 +985,27 @@ class _AppointmentFormSheetState extends State<AppointmentFormSheet>
     );
 
     if (selectedPatient != null && mounted) {
+      final selectedId = selectedPatient.id;
       setState(() {
-        _selectedPatientId = selectedPatient.id;
-        _selectedPatientName = selectedPatient.name;
-        _patientNameController.text = _selectedPatientName;
-        if (widget.appointment == null) {
-          _applyLatestPatientDentalRecord(selectedPatient);
-        }
+        _selectedPatientId = selectedId;
+        _applyPatientMeta(selectedPatient);
       });
+      // 分页列表已去掉 dental_condition 大字段；新建预约补牙位时再按 ID 读全量副本行。
+      // 编辑时可更换患者，但不自动覆盖已填牙位。
+      if (!_isEdit && selectedId != null) {
+        try {
+          final full = await patientProvider.getPatientById(selectedId);
+          if (!mounted) return;
+          if (full != null) {
+            setState(() {
+              _applyPatientMeta(full);
+              _applyLatestPatientDentalRecord(full);
+            });
+          }
+        } catch (e) {
+          AppLogger.info('加载所选患者牙位失败: $e');
+        }
+      }
     }
   }
 

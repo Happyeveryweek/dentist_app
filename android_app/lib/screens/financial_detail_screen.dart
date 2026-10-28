@@ -18,6 +18,8 @@ import '../features/financial/widgets/patient_info_card.dart';
 import '../features/financial/widgets/financial_summary_card.dart';
 import '../features/financial/widgets/payment_history_card.dart';
 import '../features/financial/widgets/financial_item_card.dart';
+import '../features/financial/widgets/finance_outlined_icon_button.dart';
+import '../features/financial/widgets/finance_ui_style.dart';
 import '../utils/app_logger.dart';
 
 /// 财务记录详情页面
@@ -54,89 +56,104 @@ class _FinancialDetailScreenState extends State<FinancialDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, result) {
-        if (!didPop) {
-          Navigator.of(context).pop(_dataChanged ? true : null);
-        }
-      },
-      child: Scaffold(
-        appBar: AppBar(
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back),
-            onPressed: () => Navigator.of(context).pop(_dataChanged),
-            tooltip: '返回',
-          ),
-          title: Text(
-            '${widget.record.patientName ?? _patient?.name ?? '患者'} - 财务详情',
-          ),
-          backgroundColor: Theme.of(context).primaryColor,
-          foregroundColor: Colors.white,
-          actions: [
-            FutureBuilder<String?>(
-              future: _recordPatientDoctorFuture,
-              builder: (context, snapshot) {
-                final patientDoctor = snapshot.data;
-                return PermissionWrapper(
-                  module: 'financial',
-                  action: 'edit',
-                  recordDoctor: patientDoctor,
-                  onPermissionDenied: () {
-                    PermissionUtils.showPermissionDeniedMessage(
-                      context,
-                      customMessage: '您只能编辑自己负责患者的财务记录',
-                    );
-                  },
-                  child: IconButton(
-                    icon: const Icon(Icons.edit),
-                    onPressed: () => _editRecord(context),
-                    tooltip: '编辑备注',
-                  ),
-                );
-              },
+    return Theme(
+      data: FinanceUiStyle.theme(Theme.of(context)),
+      child: PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, result) {
+          if (!didPop) {
+            Navigator.of(context).pop(_dataChanged ? true : null);
+          }
+        },
+        child: Scaffold(
+          backgroundColor: FinanceUiStyle.pageBg,
+          appBar: AppBar(
+            leading: IconButton(
+              icon: const Icon(Icons.arrow_back_ios_new, size: 18),
+              onPressed: () => Navigator.of(context).pop(_dataChanged),
+              tooltip: '返回',
             ),
-            IconButton(
-              icon: const Icon(Icons.delete),
-              onPressed: () => _deleteRecord(context),
-              tooltip: '删除记录',
+            title: Text(
+              '${widget.record.patientName ?? _patient?.name ?? '患者'} · 财务',
+              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
             ),
-          ],
-        ),
-        body: RefreshIndicator(
-          onRefresh: () => refreshWithSync(context, _loadData),
-          child: SingleChildScrollView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (_isLoading) const LinearProgressIndicator(),
-                if (_isLoading) const SizedBox(height: 16),
-
-                // 患者基本信息卡片
-                PatientInfoCard(patient: _patient, record: widget.record),
-
-                const SizedBox(height: 16),
-
-                // 财务统计卡片
-                FinancialSummaryCard(items: _items),
-
-                const SizedBox(height: 16),
-
-                // 收费记录历史卡片
-                PaymentHistoryCard(
-                  items: _items,
-                  isLoading: _isLoading,
-                  onAddItem: _addItem,
-                  itemBuilder:
-                      (item) => FinancialItemCard(
-                        item: item,
-                        onEdit: () => _editItem(item),
-                        onDelete: () => _deleteItem(item),
+            centerTitle: true,
+            backgroundColor: Colors.white,
+            foregroundColor: const Color(0xFF111827),
+            elevation: 0,
+            actions: [
+              FutureBuilder<String?>(
+                future: _recordPatientDoctorFuture,
+                builder: (context, snapshot) {
+                  final patientDoctor = snapshot.data;
+                  return PermissionWrapper(
+                    module: 'financial',
+                    action: 'edit',
+                    recordDoctor: patientDoctor,
+                    onPermissionDenied: () {
+                      PermissionUtils.showPermissionDeniedMessage(
+                        context,
+                        customMessage: '您只能编辑自己负责患者的财务记录',
+                      );
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 4),
+                      child: FinanceOutlinedIconButton.edit(
+                        onPressed: () => _editRecord(context),
+                        tooltip: '编辑备注',
                       ),
+                    ),
+                  );
+                },
+              ),
+              Padding(
+                padding: const EdgeInsets.only(right: 10),
+                child: FinanceOutlinedIconButton.delete(
+                  onPressed: () => _deleteRecord(context),
+                  tooltip: '删除记录',
                 ),
-              ],
+              ),
+            ],
+          ),
+          body: RefreshIndicator(
+            onRefresh: () => refreshWithSync(context, _loadData),
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (_isLoading) const LinearProgressIndicator(),
+                  if (_isLoading) const SizedBox(height: 16),
+
+                  // 患者基本信息卡片
+                  PatientInfoCard(
+                    patient: _patient,
+                    record: widget.record,
+                    onEditNotes: () => _editRecord(context),
+                  ),
+
+                  const SizedBox(height: 16),
+
+                  // 财务统计卡片
+                  FinancialSummaryCard(items: _items),
+
+                  const SizedBox(height: 16),
+
+                  // 收费记录历史卡片
+                  PaymentHistoryCard(
+                    items: _items,
+                    isLoading: _isLoading,
+                    onAddItem: _addItem,
+                    itemBuilder:
+                        (item) => FinancialItemCard(
+                          item: item,
+                          onEdit: () => _editItem(item),
+                          onDelete: () => _deleteItem(item),
+                        ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -252,16 +269,11 @@ class _FinancialDetailScreenState extends State<FinancialDetailScreen> {
     }
   }
 
-  /// 编辑记录（仅备注）
+  /// 编辑记录（仅备注）— 底部表单，只读身份
   void _editRecord(BuildContext context) {
-    showDialog(
-      context: context,
-      builder:
-          (context) => FinancialRecordDialog(
-            record: widget.record,
-            isEditingNotesOnly: true, // 传递一个标志，表示只编辑备注
-          ),
-    ).then((result) {
+    FinancialRecordDialog.openNotesSheet(context, record: widget.record).then((
+      result,
+    ) {
       if (result == true) {
         _dataChanged = true;
         _loadData(); // 刷新数据以显示更新后的备注
@@ -305,81 +317,74 @@ class _FinancialDetailScreenState extends State<FinancialDetailScreen> {
     }
   }
 
+  String get _patientDisplayName =>
+      (_patient?.name ?? widget.record.patientName ?? '当前患者').trim();
+
   /// 添加收费项目
   void _addItem() {
-    showDialog(
+    FinancialItemAddDialog.show(
       context: context,
-      builder:
-          (context) => FinancialItemAddDialog(
-            financialRecordId: _recordId,
-            onSave: (newItem) async {
-              try {
-                final provider = Provider.of<FinancialProvider>(
-                  context,
-                  listen: false,
-                );
-                await provider.addFinancialItem(newItem);
+      financialRecordId: _recordId,
+      patientName: _patientDisplayName,
+      onSave: (newItem) async {
+        try {
+          final provider = Provider.of<FinancialProvider>(
+            context,
+            listen: false,
+          );
+          await provider.addFinancialItem(newItem);
 
-                // 更新财务记录的收费项数量和更新时间
-                await _updateFinancialRecordAfterItemChange();
-                _dataChanged = true;
+          // 更新财务记录的收费项数量和更新时间
+          await _updateFinancialRecordAfterItemChange();
+          _dataChanged = true;
 
-                if (context.mounted) {
-                  SuccessToastManager.show(context, message: '收费项目添加成功');
-                  Navigator.of(context).pop(); // 关闭添加对话框
-                  _loadData(); // 重新加载数据
-                }
-              } catch (e) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('添加失败: $e'),
-                      backgroundColor: Colors.red,
-                    ),
-                  );
-                }
-              }
-            },
-          ),
+          if (mounted) {
+            SuccessToastManager.show(context, message: '收费项目添加成功');
+            Navigator.of(context).pop(); // 关闭添加表单
+            _loadData(); // 重新加载数据
+          }
+        } catch (e) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('添加失败: $e'), backgroundColor: Colors.red),
+            );
+          }
+        }
+      },
     );
   }
 
   /// 编辑收费项目
   void _editItem(FinancialItem item) {
-    showDialog(
+    FinancialItemEditDialog.show(
       context: context,
-      builder:
-          (context) => FinancialItemEditDialog(
-            item: item,
-            onSave: (updatedItem) async {
-              try {
-                final provider = Provider.of<FinancialProvider>(
-                  context,
-                  listen: false,
-                );
-                await provider.updateFinancialItem(updatedItem);
+      item: item,
+      patientName: _patientDisplayName,
+      onSave: (updatedItem) async {
+        try {
+          final provider = Provider.of<FinancialProvider>(
+            context,
+            listen: false,
+          );
+          await provider.updateFinancialItem(updatedItem);
 
-                // 更新财务记录的收费项数量和更新时间
-                await _updateFinancialRecordAfterItemChange();
-                _dataChanged = true;
+          // 更新财务记录的收费项数量和更新时间
+          await _updateFinancialRecordAfterItemChange();
+          _dataChanged = true;
 
-                if (context.mounted) {
-                  SuccessToastManager.show(context, message: '收费项目更新成功');
-                  Navigator.of(context).pop(); // 关闭编辑对话框
-                  _loadData(); // 重新加载数据
-                }
-              } catch (e) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('更新失败: $e'),
-                      backgroundColor: Colors.red,
-                    ),
-                  );
-                }
-              }
-            },
-          ),
+          if (mounted) {
+            SuccessToastManager.show(context, message: '收费项目更新成功');
+            Navigator.of(context).pop(); // 关闭编辑表单
+            _loadData(); // 重新加载数据
+          }
+        } catch (e) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('更新失败: $e'), backgroundColor: Colors.red),
+            );
+          }
+        }
+      },
     );
   }
 

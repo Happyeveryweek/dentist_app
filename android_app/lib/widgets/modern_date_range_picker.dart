@@ -1,17 +1,26 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
-/// 现代化的时间范围选择器组件
-/// 美观大方，不占据全屏，日期范围合理显示
+import '../theme/app_theme.dart';
+import 'picker_calendar.dart';
+import 'picker_date_fields.dart';
+import 'picker_sheet.dart';
+
+export 'picker_sheet.dart' show showPickerSheet;
+
 class ModernDateRangePicker extends StatefulWidget {
+  final Color? accentColor;
+  final String title;
   final DateTime initialStartDate;
   final DateTime initialEndDate;
   final DateTime firstDate;
   final DateTime lastDate;
-  final Function(DateTime startDate, DateTime endDate) onDateRangeSelected;
+  final void Function(DateTime startDate, DateTime endDate) onDateRangeSelected;
 
   const ModernDateRangePicker({
     super.key,
+    this.accentColor,
+    this.title = '选择日期范围',
     required this.initialStartDate,
     required this.initialEndDate,
     required this.firstDate,
@@ -24,235 +33,134 @@ class ModernDateRangePicker extends StatefulWidget {
 }
 
 class _ModernDateRangePickerState extends State<ModernDateRangePicker> {
-  DateTime _startDate = DateTime.now();
-  DateTime _endDate = DateTime.now();
-  bool _isSelectingStart = true;
+  final _startInput = GlobalKey<PickerDateFieldsState>();
+  final _endInput = GlobalKey<PickerDateFieldsState>();
+  late final DateTime _first;
+  late final DateTime _last;
+  late DateTime _start;
+  DateTime? _end;
+  late DateTime _focus;
+  bool _selectingStart = true;
+  bool _manual = false;
+  String? _error;
+  String? _preset;
+
+  DateTime _clamp(DateTime date) {
+    final day = DateUtils.dateOnly(date);
+    return day.isBefore(_first)
+        ? _first
+        : day.isAfter(_last)
+        ? _last
+        : day;
+  }
 
   @override
   void initState() {
     super.initState();
-    _startDate = widget.initialStartDate;
-    _endDate = widget.initialEndDate;
+    _first = DateUtils.dateOnly(widget.firstDate);
+    _last = DateUtils.dateOnly(widget.lastDate);
+    assert(!_last.isBefore(_first));
+    _start = _clamp(widget.initialStartDate);
+    final end = _clamp(widget.initialEndDate);
+    _end = end.isBefore(_start) ? _start : end;
+    _focus = _start;
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 500, maxHeight: 650),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Colors.blue.shade50, Colors.white, Colors.purple.shade50],
+  void _select(DateTime date) => setState(() {
+    _preset = null;
+    _error = null;
+    _focus = date;
+    if (_selectingStart || date.isBefore(_start)) {
+      _start = date;
+      _end = null;
+    } else {
+      _end = date;
+    }
+    _selectingStart = false;
+  });
+
+  bool _readInput() {
+    final start = _startInput.currentState?.read();
+    final end = _endInput.currentState?.read();
+    if (start == null ||
+        end == null ||
+        start.isBefore(_first) ||
+        end.isAfter(_last) ||
+        end.isBefore(start)) {
+      setState(() => _error = '请输入有效的起止日期，开始日期不能晚于结束日期');
+      return false;
+    }
+    _start = start;
+    _end = end;
+    _focus = start;
+    _preset = null;
+    return true;
+  }
+
+  void _confirm() {
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+    if (_manual && !_readInput()) return;
+    final end = _end;
+    if (end == null) return;
+    PickerSheet.close(context, DateTimeRange(start: _start, end: end));
+    widget.onDateRangeSelected(_start, end);
+  }
+
+  (DateTime, DateTime) _presetDates(String name) {
+    final now = DateUtils.dateOnly(DateTime.now());
+    return switch (name) {
+      '上月' => (
+        DateTime(now.year, now.month - 1),
+        DateTime(now.year, now.month, 0),
+      ),
+      '近30天' => (DateTime(now.year, now.month, now.day - 29), now),
+      '近6月' => (DateTime(now.year, now.month - 5), now),
+      '今年' => (DateTime(now.year), now),
+      _ => (DateTime(now.year, now.month), now),
+    };
+  }
+
+  Widget _dateTab(String label, DateTime? date, bool start, Color accent) {
+    final active = _selectingStart == start;
+    return Expanded(
+      child: OutlinedButton(
+        key: ValueKey('picker-range-${start ? 'start' : 'end'}'),
+        style: OutlinedButton.styleFrom(
+          alignment: Alignment.centerLeft,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          backgroundColor:
+              active ? accent.withValues(alpha: .08) : AppTheme.managementField,
+          side: BorderSide(
+            color:
+                active
+                    ? accent.withValues(alpha: .25)
+                    : AppTheme.managementBorder,
           ),
-          borderRadius: BorderRadius.circular(24),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.15),
-              blurRadius: 30,
-              offset: const Offset(0, 10),
-            ),
-          ],
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
         ),
+        onPressed:
+            () => setState(() {
+              _selectingStart = start;
+              _focus = start ? _start : _end ?? _start;
+            }),
         child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // 标题栏
-            _buildHeader(),
-
-            // 日期范围显示
-            _buildDateRangeDisplay(),
-
-            // 日历选择器
-            Expanded(child: _buildCalendar()),
-
-            // 操作按钮
-            _buildActionButtons(),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// 构建标题栏
-  Widget _buildHeader() {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [Colors.blue.shade600, Colors.purple.shade600],
-        ),
-        borderRadius: const BorderRadius.only(
-          topLeft: Radius.circular(24),
-          topRight: Radius.circular(24),
-        ),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.2),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: const Icon(Icons.date_range, color: Colors.white, size: 24),
-          ),
-          const SizedBox(width: 16),
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '选择时间范围',
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                  ),
-                ),
-                SizedBox(height: 4),
-                Text(
-                  '点击日期选择开始和结束时间',
-                  style: TextStyle(fontSize: 13, color: Colors.white70),
-                ),
-              ],
-            ),
-          ),
-          IconButton(
-            onPressed: () => Navigator.of(context).pop(),
-            icon: const Icon(Icons.close, color: Colors.white),
-            style: IconButton.styleFrom(
-              backgroundColor: Colors.white.withValues(alpha: 0.2),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// 构建日期范围显示
-  Widget _buildDateRangeDisplay() {
-    return Container(
-      margin: const EdgeInsets.all(16),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.blue.shade200, width: 2),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.blue.shade100.withValues(alpha: 0.3),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: _buildDateCard(
-                  '开始日期',
-                  _startDate,
-                  _isSelectingStart,
-                  () {
-                    setState(() {
-                      _isSelectingStart = true;
-                    });
-                  },
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Icon(
-                  Icons.arrow_forward,
-                  color: Colors.blue.shade400,
-                  size: 20,
-                ),
-              ),
-              Expanded(
-                child: _buildDateCard('结束日期', _endDate, !_isSelectingStart, () {
-                  setState(() {
-                    _isSelectingStart = false;
-                  });
-                }),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: Colors.blue.shade50,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.info_outline, size: 16, color: Colors.blue.shade700),
-                const SizedBox(width: 8),
-                Text(
-                  '共 ${_endDate.difference(_startDate).inDays + 1} 天',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.blue.shade700,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// 构建日期卡片
-  Widget _buildDateCard(
-    String label,
-    DateTime date,
-    bool isSelected,
-    VoidCallback onTap,
-  ) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          gradient:
-              isSelected
-                  ? LinearGradient(
-                    colors: [Colors.blue.shade400, Colors.purple.shade400],
-                  )
-                  : null,
-          color: isSelected ? null : Colors.grey.shade100,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isSelected ? Colors.blue.shade600 : Colors.grey.shade300,
-            width: isSelected ? 2 : 1,
-          ),
-        ),
-        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
               label,
               style: TextStyle(
                 fontSize: 11,
-                fontWeight: FontWeight.w500,
-                color: isSelected ? Colors.white : Colors.grey.shade600,
+                color: active ? accent : AppTheme.secondaryText,
               ),
             ),
             const SizedBox(height: 6),
             Text(
-              DateFormat('yyyy-MM-dd').format(date),
+              date == null ? '待选择' : DateFormat('yyyy-MM-dd').format(date),
               style: TextStyle(
                 fontSize: 14,
-                fontWeight: FontWeight.bold,
-                color: isSelected ? Colors.white : Colors.black87,
+                color: active ? accent : AppTheme.primaryText,
               ),
             ),
           ],
@@ -261,99 +169,125 @@ class _ModernDateRangePickerState extends State<ModernDateRangePicker> {
     );
   }
 
-  /// 构建日历
-  Widget _buildCalendar() {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16),
-      child: CalendarDatePicker(
-        initialDate: _isSelectingStart ? _startDate : _endDate,
-        firstDate: widget.firstDate,
-        lastDate: widget.lastDate,
-        onDateChanged: (DateTime date) {
-          setState(() {
-            if (_isSelectingStart) {
-              _startDate = date;
-              // 如果开始日期晚于结束日期，自动调整结束日期
-              if (_startDate.isAfter(_endDate)) {
-                _endDate = _startDate;
-              }
-              // 自动切换到选择结束日期
-              _isSelectingStart = false;
-            } else {
-              _endDate = date;
-              // 如果结束日期早于开始日期，自动调整开始日期
-              if (_endDate.isBefore(_startDate)) {
-                _startDate = _endDate;
-              }
-            }
-          });
-        },
-      ),
-    );
-  }
-
-  /// 构建操作按钮
-  Widget _buildActionButtons() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: const BorderRadius.only(
-          bottomLeft: Radius.circular(24),
-          bottomRight: Radius.circular(24),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, -2),
-          ),
-        ],
-      ),
-      child: Row(
+  @override
+  Widget build(BuildContext context) {
+    final accent = widget.accentColor ?? Theme.of(context).colorScheme.primary;
+    final end = _end;
+    return PickerSheet(
+      title: widget.title,
+      subtitle: _selectingStart ? '先选择开始日期' : '再选择结束日期',
+      icon: Icons.date_range_outlined,
+      accent: accent,
+      inputMode: _manual,
+      onToggleInput: () {
+        if (_manual && !_readInput()) return;
+        FocusScope.of(context).unfocus();
+        setState(() {
+          _manual = !_manual;
+          _error = null;
+        });
+      },
+      summary:
+          end == null
+              ? '请选择结束日期'
+              : '${DateFormat('yyyy-MM-dd').format(_start)} 至 ${DateFormat('yyyy-MM-dd').format(end)}',
+      confirmLabel: '应用范围',
+      onConfirm: end != null || _manual ? _confirm : null,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(
-            child: OutlinedButton(
-              onPressed: () => Navigator.of(context).pop(),
-              style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                side: BorderSide(color: Colors.grey.shade400),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
+          if (_manual) ...[
+            PickerDateFields(
+              key: _startInput,
+              initialDate: _start,
+              label: '开始日期',
+              accent: accent,
+              onSubmitted: _confirm,
+            ),
+            const SizedBox(height: 18),
+            PickerDateFields(
+              key: _endInput,
+              initialDate: end ?? _start,
+              label: '结束日期',
+              accent: accent,
+              onSubmitted: _confirm,
+            ),
+            const SizedBox(height: 14),
+            Text(
+              '可选日期：${DateFormat('yyyy-MM-dd').format(_first)} 至 ${DateFormat('yyyy-MM-dd').format(_last)}',
+              style: const TextStyle(
+                fontSize: 11,
+                color: AppTheme.secondaryText,
               ),
+            ),
+          ] else ...[
+            Row(
+              children: [
+                _dateTab('开始日期', _start, true, accent),
+                const SizedBox(width: 10),
+                _dateTab('结束日期', end, false, accent),
+              ],
+            ),
+            const SizedBox(height: 8),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final name in ['本月', '上月', '近30天', '近6月', '今年'])
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: TextButton(
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(0, 36),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          backgroundColor:
+                              _preset == name
+                                  ? accent.withValues(alpha: .08)
+                                  : AppTheme.managementField,
+                          foregroundColor:
+                              _preset == name ? accent : AppTheme.secondaryText,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                        ),
+                        onPressed: () {
+                          final (start, end) = _presetDates(name);
+                          setState(() {
+                            _start = _clamp(start);
+                            _end = _clamp(end);
+                            _focus = _start;
+                            _preset = name;
+                            _selectingStart = true;
+                          });
+                        },
+                        child: Text(name, style: const TextStyle(fontSize: 11)),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            PickerCalendar(
+              focusDate: _focus,
+              firstDate: _first,
+              lastDate: _last,
+              selectedStart: _start,
+              selectedEnd: end,
+              accent: accent,
+              onSelected: _select,
+            ),
+          ],
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
               child: Text(
-                '取消',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.grey.shade700,
+                _error ?? '',
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppTheme.errorColor,
                 ),
               ),
             ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: ElevatedButton(
-              onPressed: () {
-                widget.onDateRangeSelected(_startDate, _endDate);
-                Navigator.of(context).pop();
-              },
-              style: ElevatedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                backgroundColor: Colors.blue.shade600,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              child: const Text(
-                '确定',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-              ),
-            ),
-          ),
         ],
       ),
     );

@@ -10,6 +10,7 @@ import '../../../widgets/stats_mobile_chrome.dart';
 import '../services/purchase_date_range_service.dart';
 import '../services/purchase_data_filter.dart';
 import 'purchase_date_range_selector.dart';
+import 'purchase_ui_style.dart';
 import 'purchase_overview_tab.dart';
 import 'purchase_trend_tab.dart';
 import 'purchase_ranking_tab.dart';
@@ -140,10 +141,11 @@ class _PurchaseStatisticsDialogState extends State<PurchaseStatisticsDialog>
   }
 
   Future<void> _showCustomDatePicker() async {
-    await showDialog(
+    await showPickerSheet(
       context: context,
       builder:
           (context) => ModernDateRangePicker(
+            accentColor: PurchaseUiStyle.accent,
             initialStartDate: _startDate,
             initialEndDate: _endDate,
             firstDate: DateTime(2020),
@@ -151,6 +153,7 @@ class _PurchaseStatisticsDialogState extends State<PurchaseStatisticsDialog>
               const Duration(days: 365),
             ),
             onDateRangeSelected: (startDate, endDate) {
+              if (!mounted) return;
               setState(() {
                 _startDate = startDate;
                 _endDate = endDate;

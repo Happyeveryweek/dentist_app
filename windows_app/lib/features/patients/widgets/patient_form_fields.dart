@@ -1,3 +1,4 @@
+import '../../../widgets/desktop_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -157,36 +158,41 @@ class PatientFormDateField extends StatelessWidget {
       label: labelText,
       icon: Icons.calendar_today_outlined,
       requiredField: requiredField,
-      child: InkWell(
-        mouseCursor:
-            enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-        onTap: enabled ? onTap : null,
-        borderRadius: BorderRadius.circular(10),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  DateFormat('yyyy-MM-dd').format(date),
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                    color: enabled
-                        ? context.colors.onSurface
-                        : tokens.disabledText,
+      child: Builder(
+          builder: (anchorContext) => InkWell(
+                mouseCursor: enabled
+                    ? SystemMouseCursors.click
+                    : SystemMouseCursors.basic,
+                onTap: enabled
+                    ? () => DesktopPicker.at(anchorContext, onTap)
+                    : null,
+                borderRadius: BorderRadius.circular(10),
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          DateFormat('yyyy-MM-dd').format(date),
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                            color: enabled
+                                ? context.colors.onSurface
+                                : tokens.disabledText,
+                          ),
+                        ),
+                      ),
+                      Icon(
+                        Icons.event_outlined,
+                        size: 16,
+                        color: enabled ? tokens.textMuted : tokens.disabledText,
+                      ),
+                    ],
                   ),
                 ),
-              ),
-              Icon(
-                Icons.event_outlined,
-                size: 16,
-                color: enabled ? tokens.textMuted : tokens.disabledText,
-              ),
-            ],
-          ),
-        ),
-      ),
+              )),
     );
   }
 }

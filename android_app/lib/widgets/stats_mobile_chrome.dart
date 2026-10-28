@@ -1,18 +1,19 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import '../theme/app_theme.dart';
 
 /// 财务 / 采购统计图表 · 移动端共用视觉组件
 class StatsMobileTheme {
   static const bg = Color(0xFFF4F6FA);
   static const cardShadow = Color(0x0F142850);
 
-  static const financeAccent = Color(0xFF1A73E8);
-  static const financeAccentSoft = Color(0xFFE8F1FF);
+  static const financeAccent = AppTheme.financeAccent;
+  static const financeAccentSoft = AppTheme.financeSoft;
   static const financeGradient = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0xFF1A73E8), Color(0xFF3B82F6), Color(0xFF60A5FA)],
+    colors: AppTheme.financeGradient,
   );
 
   static const purchaseAccent = Color(0xFF16A34A);
@@ -634,8 +635,7 @@ class StatsGradientAppBar extends StatelessWidget
   });
 
   @override
-  Size get preferredSize =>
-      Size.fromHeight(tabController == null ? 56 : 108);
+  Size get preferredSize => Size.fromHeight(tabController == null ? 56 : 108);
 
   @override
   Widget build(BuildContext context) {

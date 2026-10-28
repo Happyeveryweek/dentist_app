@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../../theme/app_theme.dart';
+import 'material_ui_style.dart';
 
 /// 材料类型筛选。标题和「全部」固定在顶部，其余类型在下面滚动。
 class MaterialTypeFilterMenu extends StatelessWidget {
@@ -73,7 +73,7 @@ class _TypeTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? AppTheme.primaryColor : AppTheme.primaryText;
+    final color = selected ? MaterialUiStyle.accent : MaterialUiStyle.text;
     return ListTile(
       dense: true,
       title: Text(
@@ -85,7 +85,7 @@ class _TypeTile extends StatelessWidget {
       ),
       trailing:
           selected
-              ? const Icon(Icons.check_rounded, color: AppTheme.primaryColor)
+              ? const Icon(Icons.check_rounded, color: MaterialUiStyle.accent)
               : null,
       onTap: onTap,
     );

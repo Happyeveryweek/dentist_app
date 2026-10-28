@@ -134,17 +134,32 @@ class _SyncStatusBannerState extends State<SyncStatusBanner> {
       if (message != null)
         strip(
           message,
-          isOffline ? const Color(0xFFFEF7E0) : colors.errorContainer,
+          isOffline ? colors.surface : colors.errorContainer,
           isOffline ? const Color(0xFF8A5A00) : colors.onErrorContainer,
         ),
     ];
+    // 顶条背景延伸进状态栏；子树去掉 top padding，避免与各页
+    // AppBar(toolbarHeight:0) / SafeArea 再叠一层状态栏空白。
+    final statusBarColor =
+        conflicts > 0
+            ? const Color(0xFFFCE8E6)
+            : (isOffline ? colors.surface : colors.errorContainer);
     return Column(
       children: [
-        SafeArea(
-          bottom: false,
-          child: Column(mainAxisSize: MainAxisSize.min, children: strips),
+        Material(
+          color: statusBarColor,
+          child: SafeArea(
+            bottom: false,
+            child: Column(mainAxisSize: MainAxisSize.min, children: strips),
+          ),
         ),
-        Expanded(child: widget.child),
+        Expanded(
+          child: MediaQuery.removePadding(
+            context: context,
+            removeTop: true,
+            child: widget.child,
+          ),
+        ),
       ],
     );
   }

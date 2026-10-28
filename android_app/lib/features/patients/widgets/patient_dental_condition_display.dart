@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
+import '../../../theme/app_theme.dart';
 
 import '../models/dental_chart_data.dart';
 import 'dental_cross_view.dart';
-import 'patient_dental_editor.dart' show DoctorChip;
 
 /// 患者详情页“牙齿状况”：按日期分组，每个日期最多 3 个十字图，
 /// 每个十字图下方横线显示治疗项目，并显示创建医生。
@@ -67,9 +67,9 @@ class _VisitGroup extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
       decoration: BoxDecoration(
-        color: const Color(0xFFF8F9FA),
+        color: AppTheme.managementField,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE8EAED)),
+        border: Border.all(color: AppTheme.managementBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -82,20 +82,42 @@ class _VisitGroup extends StatelessWidget {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.event, size: 16, color: kDentalPrimary),
+                  const Icon(
+                    Icons.event,
+                    size: 16,
+                    color: AppTheme.pagePatient,
+                  ),
                   const SizedBox(width: 4),
-                  Text(
-                    visit.dateLabel,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: kDentalText,
+                  Flexible(
+                    child: Text(
+                      visit.dateLabel,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: kDentalText,
+                      ),
                     ),
                   ),
                 ],
               ),
               if (visit.createdByDoctor.isNotEmpty)
-                DoctorChip(name: visit.createdByDoctor),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppTheme.patientSoft,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    '创建医生：${visit.createdByDoctor}',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppTheme.pagePatient,
+                    ),
+                  ),
+                ),
             ],
           ),
           const SizedBox(height: 8),

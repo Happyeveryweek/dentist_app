@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import '../../../widgets/app_card.dart';
 import '../../../models/financial_item.dart';
+import 'finance_ui_style.dart';
 
 /// 收费记录历史卡片组件
-/// 职责：显示收费记录历史卡片
 class PaymentHistoryCard extends StatelessWidget {
   final List<FinancialItem> items;
   final bool isLoading;
@@ -25,30 +25,60 @@ class PaymentHistoryCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(16, 14, 12, 10),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  '收费记录历史 (${items.length}条)',
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
+                Expanded(
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        const TextSpan(
+                          text: '收费记录 ',
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF111827),
+                          ),
+                        ),
+                        TextSpan(
+                          text: '(${items.length})',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.grey[400],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                ElevatedButton.icon(
-                  onPressed: onAddItem,
-                  icon: const Icon(Icons.add, size: 16),
-                  label: const Text('添加记录', style: TextStyle(fontSize: 12)),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Theme.of(context).primaryColor,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
+                Material(
+                  color: FinanceUiStyle.accent,
+                  borderRadius: BorderRadius.circular(10),
+                  elevation: 0,
+                  child: InkWell(
+                    onTap: onAddItem,
+                    borderRadius: BorderRadius.circular(10),
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.add, size: 16, color: Colors.white),
+                          SizedBox(width: 2),
+                          Text(
+                            '添加',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -75,12 +105,11 @@ class PaymentHistoryCard extends StatelessWidget {
             )
           else
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
               child: Column(
                 children: items.map((item) => itemBuilder(item)).toList(),
               ),
             ),
-          const SizedBox(height: 16),
         ],
       ),
     );

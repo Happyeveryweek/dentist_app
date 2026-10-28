@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:dentist_app/models/database_models.dart';
-import 'package:dentist_app/theme/app_theme.dart';
 import 'package:dentist_app/utils/pinyin_util.dart';
 import 'dart:async';
-import 'package:intl/intl.dart';
 import '../../../utils/app_logger.dart';
+import 'patient_picker_dialog.dart';
 
 class PatientSelectionDialog extends StatefulWidget {
   final List<Patient> patients;
+  final int? selectedPatientId;
   final VoidCallback? onPatientAdded;
   final Future<List<Patient>> Function()? onLoadPatients;
   final Future<List<Patient>> Function(String query)? onSearchPatients;
@@ -15,6 +15,7 @@ class PatientSelectionDialog extends StatefulWidget {
   const PatientSelectionDialog({
     super.key,
     required this.patients,
+    this.selectedPatientId,
     this.onPatientAdded,
     this.onLoadPatients,
     this.onSearchPatients,
@@ -154,260 +155,21 @@ class PatientSelectionDialogState extends State<PatientSelectionDialog> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Container(
-        width: double.maxFinite,
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(context).size.height * 0.7,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: const BoxDecoration(
-                color: AppTheme.primaryColor,
-                borderRadius: BorderRadius.only(
-                  topLeft: Radius.circular(16),
-                  topRight: Radius.circular(16),
-                ),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.person_search,
-                    color: Colors.white,
-                    size: 24,
-                  ),
-                  const SizedBox(width: 12),
-                  const Expanded(
-                    child: Text(
-                      '选择患者',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close, color: Colors.white),
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 32,
-                      minHeight: 32,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: TextField(
-                controller: _searchController,
-                autofocus: true,
-                decoration: InputDecoration(
-                  hintText: '搜索患者 (姓名/拼音/首字母)',
-                  prefixIcon: const Icon(Icons.search),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 12,
-                  ),
-                ),
-                onChanged: _filterPatients,
-              ),
-            ),
-
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.people,
-                    color: AppTheme.primaryColor,
-                    size: 18,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    '患者列表 (${_filteredPatients.length})',
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      color: AppTheme.primaryColor,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 12),
-
-            Expanded(
-              child:
-                  _isLoading
-                      ? _buildLoadingState()
-                      : _filteredPatients.isEmpty
-                      ? Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            if (_errorMessage != null)
-                              Column(
-                                children: [
-                                  Icon(
-                                    Icons.error_outline,
-                                    size: 48,
-                                    color: Colors.grey.shade400,
-                                  ),
-                                  const SizedBox(height: 16),
-                                  Builder(
-                                    builder: (context) {
-                                      final errorMessage = _errorMessage;
-                                      return Text(
-                                        errorMessage ?? '',
-                                        style: TextStyle(
-                                          color: Colors.grey.shade600,
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.w500,
-                                        ),
-                                      );
-                                    },
-                                  ),
-                                ],
-                              )
-                            else if (widget.patients.isEmpty &&
-                                widget.onLoadPatients == null)
-                              Column(
-                                children: [
-                                  const CircularProgressIndicator(
-                                    valueColor: AlwaysStoppedAnimation<Color>(
-                                      AppTheme.primaryColor,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 16),
-                                  Text(
-                                    '正在加载患者数据...',
-                                    style: TextStyle(
-                                      color: Colors.grey.shade600,
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ],
-                              )
-                            else
-                              Column(
-                                children: [
-                                  Icon(
-                                    _searchController.text.isEmpty
-                                        ? Icons.people_outline
-                                        : Icons.search_off,
-                                    size: 48,
-                                    color: Colors.grey.shade400,
-                                  ),
-                                  const SizedBox(height: 16),
-                                  Text(
-                                    _searchController.text.isEmpty
-                                        ? '暂无患者数据'
-                                        : '未找到匹配的患者',
-                                    style: TextStyle(
-                                      color: Colors.grey.shade600,
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                          ],
-                        ),
-                      )
-                      : ListView.builder(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        itemCount: _filteredPatients.length,
-                        itemBuilder: (context, index) {
-                          final patient = _filteredPatients[index];
-                          return Card(
-                            margin: const EdgeInsets.only(bottom: 8),
-                            child: ListTile(
-                              leading: CircleAvatar(
-                                backgroundColor: AppTheme.primaryColor,
-                                child: Text(
-                                  patient.name.isNotEmpty
-                                      ? patient.name[0]
-                                      : '?',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-                              title: Text(
-                                patient.name,
-                                style: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                              subtitle: Text(
-                                '最近就诊: ${DateFormat('yyyy-MM-dd').format(patient.updatedAt)}',
-                                style: TextStyle(
-                                  color: Colors.grey.shade600,
-                                  fontSize: 14,
-                                ),
-                              ),
-                              onTap: () {
-                                Navigator.of(context).pop(patient);
-                              },
-                            ),
-                          );
-                        },
-                      ),
-            ),
-
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('取消'),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildLoadingState() {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const CircularProgressIndicator(
-            valueColor: AlwaysStoppedAnimation<Color>(AppTheme.primaryColor),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            _searchController.text.trim().isEmpty ? '正在加载患者数据...' : '正在搜索患者...',
-            style: TextStyle(
-              color: Colors.grey.shade600,
-              fontSize: 16,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => PatientPickerDialog(
+    description: '为预约选择就诊患者',
+    searchController: _searchController,
+    onSearch: _filterPatients,
+    patients: _filteredPatients,
+    isLoading: _isLoading,
+    errorMessage: _errorMessage,
+    selectedPatientId: widget.selectedPatientId,
+    onRetry: () {
+      final query = _searchController.text.trim();
+      if (query.isNotEmpty && widget.onSearchPatients != null) {
+        _filterPatients(query);
+      } else {
+        _loadPatients();
+      }
+    },
+  );
 }

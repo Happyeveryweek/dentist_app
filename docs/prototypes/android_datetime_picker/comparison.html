@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Android 时间选择器 · 底部与居中对比</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="comparison.css">
+</head>
+<body class="comparison">
+  <header class="comparison-header">
+    <div><p class="eyebrow">ANDROID · PLACEMENT COMPARISON</p><h1>底部弹层，还是居中弹窗？</h1><p class="intro">相同的字段、配色与确认逻辑，比较两种布局。两侧均可直接操作。</p></div>
+    <div class="comparison-tools">
+      <nav aria-label="比较场景"><button data-scene="date" class="active" aria-pressed="true">日期</button><button data-scene="time" aria-pressed="false">时分</button><button data-scene="range" aria-pressed="false">日期范围</button></nav>
+      <label>画布尺寸<select id="size"><option value="standard">393 × 852</option><option value="compact">320 × 640</option></select></label>
+    </div>
+  </header>
+  <main class="comparison-grid">
+    <section class="comparison-option"><div class="option-heading"><span class="option-id">A</span><div><h2>底部弹层</h2><p>从底部展开，操作区靠近屏幕下方</p></div></div><div class="comparison-device"><iframe id="bottom-frame" title="方案 A：底部弹层" src="index.html?screen=date&amp;capture"></iframe></div></section>
+    <section class="comparison-option"><div class="option-heading"><span class="option-id">B</span><div><h2>居中弹窗</h2><p>四周留白，内容紧凑，确认区随弹窗居中</p></div></div><div class="comparison-device"><iframe id="dialog-frame" title="方案 B：居中弹窗" src="index.html?screen=date&amp;capture&amp;layout=dialog"></iframe></div></section>
+  </main>
+  <footer class="comparison-note">仅 HTML 设计对比 · 未修改 Flutter · 切换场景会重置示例 · 系统键盘与导航栏待实际实施后验收</footer>
+  <script src="comparison.js"></script>
+</body>
+</html>

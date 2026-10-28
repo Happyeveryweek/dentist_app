@@ -30,7 +30,7 @@ class AllergySelectionWidget extends StatelessWidget {
       children: [
         Row(
           children: [
-            Icon(Icons.warning_rounded, size: 18, color: accent),
+            const Icon(Icons.warning_rounded, size: 18, color: accent),
             const SizedBox(width: 8),
             Text(
               '过敏史',
@@ -121,7 +121,7 @@ class AllergySelectionWidget extends StatelessWidget {
                                 children: [
                                   Text(
                                     '${entry.key} 具体项目:',
-                                    style: TextStyle(
+                                    style: const TextStyle(
                                       fontSize: 13,
                                       fontWeight: FontWeight.w600,
                                       color: accent,

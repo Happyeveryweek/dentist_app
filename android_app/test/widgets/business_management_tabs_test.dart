@@ -16,7 +16,7 @@ void main() {
     expect(_isSelected(tester, Icons.inventory_2_rounded), false);
     expect(
       _tabBackground(tester, '采购').colors.first.withValues(alpha: 1),
-      AppTheme.infoColor,
+      const Color(0xFF16A34A),
     );
 
     await tester.tap(find.text('材料'));
@@ -24,7 +24,7 @@ void main() {
     expect(_isSelected(tester, Icons.inventory_2_rounded), true);
     expect(
       _tabBackground(tester, '材料').colors.first.withValues(alpha: 1),
-      AppTheme.warningColor,
+      const Color(0xFFD97706),
     );
 
     await tester.pumpWidget(const SizedBox.shrink());
@@ -85,9 +85,9 @@ Future<void> _pumpTabs(WidgetTester tester, TabController controller) async {
 bool _isSelected(WidgetTester tester, IconData icon) {
   final iconWidget = tester.widget<Icon>(find.byIcon(icon));
   final expectedColor = switch (icon) {
-    Icons.account_balance_wallet_rounded => AppTheme.successColor,
-    Icons.shopping_cart_rounded => AppTheme.infoColor,
-    Icons.inventory_2_rounded => AppTheme.warningColor,
+    Icons.account_balance_wallet_rounded => AppTheme.financeAccent,
+    Icons.shopping_cart_rounded => const Color(0xFF16A34A),
+    Icons.inventory_2_rounded => const Color(0xFFD97706),
     _ => throw ArgumentError('未知的业务标签图标: $icon'),
   };
   return iconWidget.color == expectedColor;

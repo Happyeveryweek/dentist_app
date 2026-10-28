@@ -7,6 +7,13 @@ import 'dart:convert';
 import 'dart:typed_data';
 import '../utils/app_logger.dart';
 
+// 列表/选择器用的轻量列：排除 dental_condition / medical_history 大字段，
+// 避免离线副本分页和搜索时整表解码 JSON 变慢。详情/编辑仍走 getPatientById 全量。
+const String kPatientListColumns =
+    'id, medical_record_number, name, name_pinyin, name_initials, age, gender, phone, '
+    'identification_number, doctor, address, address_pinyin, first_visit_date, '
+    'treatment_items, total_cost, created_at, updated_at';
+
 // 抽象患者数据源接口
 abstract class PatientDataSource {
   Future<List<Patient>> getAllPatients();
@@ -134,6 +141,7 @@ class SqlitePatientDataSource implements PatientDataSource {
 
     final result = await _database.query(
       'patients',
+      columns: kPatientListColumns.split(', '),
       where: where,
       whereArgs: whereArgs,
     );
@@ -202,7 +210,7 @@ class SqlitePatientDataSource implements PatientDataSource {
 
     final result = await _database.rawQuery(
       '''
-      SELECT * FROM patients 
+      SELECT $kPatientListColumns FROM patients
       ORDER BY $orderBy
       LIMIT ? OFFSET ?
     ''',
@@ -566,7 +574,7 @@ class MySqlPatientDataSource implements PatientDataSource {
       '''
       SELECT id, medical_record_number, name, name_pinyin, name_initials, age, gender, phone, 
              identification_number, doctor, address, address_pinyin, first_visit_date, 
-             dental_condition, treatment_items, total_cost, created_at, updated_at, medical_history
+             treatment_items, total_cost, created_at, updated_at
       FROM patients 
       ORDER BY $orderBy
       LIMIT ? OFFSET ?

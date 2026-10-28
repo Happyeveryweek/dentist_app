@@ -35,25 +35,109 @@ class AggregateEditSnapshot {
   static Future<AggregateEditSnapshot> capture(
     PatientSyncSession session, {
     Map<String, Map<String, Object?>> displayedRows = const {},
+    Set<String> childTables = const {},
   }) async {
+    // New forms have no existing edit baseline. Their references are checked
+    // by saveAggregate when the user saves, without locking the cache on open.
+    if (displayedRows.isEmpty) {
+      return AggregateEditSnapshot._(session, const {}, const {}, const {});
+    }
     return session.cache.transaction((txn) async {
       final rows = <String, Map<String, Object?>>{};
       final revisions = <String, int>{};
       final operations = <String, String?>{};
-      for (final table in session.registry.tables) {
-        for (final row in await txn.query(table.name)) {
-          final key = '${table.name}:${row['id']}';
-          rows[key] = Map.unmodifiable(displayedRows[key] ?? row);
-          final previous = await session._openDependencies(
-            txn,
-            session._ref(table.name, row['id'] as int),
+      final capturedIds = <String, Map<int, String>>{};
+      final dependencies = await session._readOpenDependencies(txn);
+
+      List<String> columns(SyncTable table) => [
+        for (final column in table.columns)
+          if (!column.isBlob) column.name,
+      ];
+
+      void include(
+        SyncTable table,
+        Map<String, Object?> row, {
+        String? displayedKey,
+      }) {
+        final id = row['id'];
+        if (id is! int) {
+          throw SyncProtocolException('protocol_error', '编辑记录缺少有效 ID');
+        }
+        final key = displayedKey ?? '${table.name}:$id';
+        final source = displayedRows[key] ?? row;
+        rows[key] = Map.unmodifiable({
+          for (final column in table.columns)
+            if (!column.isBlob && source.containsKey(column.name))
+              column.name: source[column.name],
+        });
+        capturedIds.putIfAbsent(table.name, () => {})[id] = key;
+        operations[key] = dependencies[session._ref(table.name, id)];
+      }
+
+      for (final entry in displayedRows.entries) {
+        final parts = entry.key.split(':');
+        final id = parts.length == 2 ? int.tryParse(parts[1]) : null;
+        if (id == null) {
+          throw SyncProtocolException('validation', '编辑记录标识无效');
+        }
+        final table = session.registry.require(parts.first);
+        var actualId = id;
+        if (id < 0) {
+          final mapped = await txn.query(
+            'app_local_id_map',
+            columns: ['server_id'],
+            where: 'table_name = ? AND temporary_id = ?',
+            whereArgs: [table.name, id],
           );
-          operations[key] = previous.isEmpty ? null : previous.last;
+          if (mapped.isNotEmpty) actualId = mapped.single['server_id'] as int;
+        }
+        final current = await txn.query(
+          table.name,
+          columns: columns(table),
+          where: 'id = ?',
+          whereArgs: [actualId],
+          limit: 1,
+        );
+        if (current.isEmpty) {
+          throw SyncProtocolException('version_conflict', '记录已不存在，请刷新后重新打开表单');
+        }
+        include(table, current.single, displayedKey: entry.key);
+        for (final name in childTables) {
+          final child = session.registry.require(name);
+          final links = child.columns.where(
+            (column) => column.references == '${table.name}.id',
+          );
+          if (links.isEmpty) {
+            throw SyncProtocolException('validation', '编辑明细与主记录没有关联');
+          }
+          for (final row in await txn.query(
+            child.name,
+            columns: columns(child),
+            where: links.map((column) => '${column.name} = ?').join(' OR '),
+            whereArgs: [for (final _ in links) actualId],
+          )) {
+            include(child, row);
+          }
         }
       }
-      for (final state in await txn.query('app_local_row_state')) {
-        revisions['${state['table_name']}:${state['record_id']}'] =
-            state['revision'] as int;
+      // Keep the version read in the same transaction, limited to captured IDs.
+      // Leave room below SQLite's variable limit for the table-name parameter.
+      const idsPerQuery = 500;
+      for (final entry in capturedIds.entries) {
+        final ids = entry.value.keys.toList();
+        for (var start = 0; start < ids.length; start += idsPerQuery) {
+          final batch = ids.skip(start).take(idsPerQuery).toList();
+          for (final state in await txn.query(
+            'app_local_row_state',
+            columns: ['record_id', 'revision'],
+            where:
+                'table_name = ? AND record_id IN (${batch.map((_) => '?').join(',')})',
+            whereArgs: [entry.key, ...batch],
+          )) {
+            final key = entry.value[state['record_id']];
+            if (key != null) revisions[key] = state['revision'] as int;
+          }
+        }
       }
       return AggregateEditSnapshot._(
         session,

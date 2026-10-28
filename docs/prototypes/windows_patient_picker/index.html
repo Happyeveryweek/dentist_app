@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Windows 患者选择弹窗 · 设计稿</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="preview-bar"><span>WINDOWS <b>患者选择弹窗</b></span><nav aria-label="切换使用场景"><button data-mode="appointment" class="active">添加预约</button><button data-mode="finance">添加财务</button></nav><button id="reset">重置演示</button></header>
+  <main class="desktop">
+    <aside class="sidebar"><div class="brand"><img class="brand-logo" src="../../../windows_app/assets/images/sidebar_tooth_logo.png" alt=""><b>牙科诊所管理系统</b><small>DENTAL CLINIC</small></div><div class="nav-item"><span class="mi">dashboard</span>仪表盘</div><div class="nav-item"><span class="mi">group</span>患者管理</div><div class="nav-item active" id="appointment-nav"><span class="mi">calendar_month</span>预约管理</div><div class="nav-item" id="finance-nav"><span class="mi">account_balance_wallet</span>财务管理</div><div class="nav-item"><span class="mi">inventory_2</span>材料管理</div><div class="nav-item"><span class="mi">shopping_cart</span>采购管理</div><div class="sidebar-bottom"><span class="mi">account_circle</span><div>陈医生<small>管理员</small></div><span class="mi">logout</span></div></aside>
+    <section class="workspace"><div class="workspace-top"><small>工作台 / <span id="breadcrumb">预约管理</span></small><span>2026 年 10 月 27 日　周二</span></div><h1 id="page-title">添加预约</h1><p class="page-note" id="page-note">为患者安排下一次就诊。</p><section class="form-card"><div class="section-label"><span class="mi">person_outline</span>患者信息</div><label>选择患者 <em>*</em></label><button class="patient-field" id="open-picker"><span class="mi">person_search</span><span id="bound-patient">点击选择患者</span><span class="mi">expand_more</span></button></section><section class="form-card context-fields"><div class="section-label"><span class="mi" id="context-icon">schedule</span><span id="context-title">预约信息</span></div><div class="fields-grid"><div><label id="field-one-label">预约日期</label><div class="field-value" id="field-one-value">2026-10-28<span class="mi">calendar_today</span></div></div><div><label id="field-two-label">预约时间</label><div class="field-value" id="field-two-value">09:00<span class="mi">schedule</span></div></div></div><label id="field-three-label">治疗项目</label><div class="field-value" id="field-three-value">请选择治疗项目<span class="mi">expand_more</span></div></section><section class="form-card"><label>备注</label><div class="notes-field">补充说明…</div></section><p class="prototype-note">本地 HTML 设计预览 · 示例数据 · 未连接业务数据库</p></section>
+  </main>
+  <div class="overlay" id="overlay">
+    <section class="picker" role="dialog" aria-modal="true" aria-labelledby="picker-title">
+      <header class="picker-header"><div class="heading-icon"><span class="mi">person_search</span></div><div class="heading-copy"><h2 id="picker-title">选择患者</h2><p id="picker-subtitle">为本次预约选择患者</p></div><button class="icon-button" id="close" aria-label="关闭选择患者"><span class="mi">close</span></button></header>
+      <div class="search-section"><label class="search-box"><span class="mi">search</span><input id="query" type="search" placeholder="搜索姓名、拼音、病历号或电话" autocomplete="off" aria-label="搜索患者"><button id="clear" aria-label="清空搜索" hidden><span class="mi">cancel</span></button><kbd>/</kbd></label><div class="result-meta"><span><b id="result-count">16</b> 位患者<span class="search-label" id="search-label"></span></span><span>按最近就诊时间排列</span></div></div>
+      <div class="table-head"><span>患者</span><span>病历号</span><span class="phone-column">联系电话</span><span>最近就诊</span><span></span></div>
+      <div id="patient-list" class="patient-list" role="listbox" aria-label="患者列表" tabindex="0"></div>
+      <footer class="picker-footer"><span><span class="mi">keyboard</span><span class="keyboard-copy">↑ ↓ 选择，Enter 确认<span class="footer-dot"> · </span></span>点击患者行直接带入</span><button id="cancel">取消</button></footer>
+    </section>
+  </div>
+  <div class="toast" id="toast" role="status" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>

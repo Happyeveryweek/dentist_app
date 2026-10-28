@@ -9,7 +9,7 @@ import 'package:dentist_app/providers/database_provider.dart';
 import 'package:dentist_app/providers/medical_record_provider.dart';
 import 'package:dentist_app/models/database_models.dart';
 import 'package:dentist_app/models/patient_medical_record.dart';
-import 'package:dentist_app/widgets/app_card.dart';
+import 'package:dentist_app/widgets/management_ui.dart';
 import 'package:dentist_app/screens/medical_record_detail_screen.dart';
 import '../../../utils/app_logger.dart';
 
@@ -61,66 +61,51 @@ class _PatientMedicalRecordsSectionState
       return const SizedBox.shrink();
     }
 
-    return AppCard(
-      padding: const EdgeInsets.all(16),
+    return ManagementCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Row(
-                children: [
-                  Icon(
-                    Icons.medical_information,
-                    color: AppTheme.primaryColor,
+          ManagementSectionTitle(
+            icon: Icons.description_outlined,
+            title: '病历记录',
+            color: AppTheme.pagePatient,
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                PermissionWrapper(
+                  module: 'medical_records',
+                  action: 'edit',
+                  recordDoctor: widget.patient.doctor,
+                  hideWhenDenied: true,
+                  child: IconButton(
+                    icon: const Icon(Icons.add, color: AppTheme.pagePatient),
+                    tooltip: '添加病历',
+                    onPressed: () => _edit(),
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(
+                    Icons.refresh,
+                    color: AppTheme.pagePatient,
                     size: 20,
                   ),
-                  SizedBox(width: 8),
-                  Text(
-                    '病历记录',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: AppTheme.textColor,
-                    ),
-                  ),
-                ],
-              ),
-              PermissionWrapper(
-                module: 'medical_records',
-                action: 'edit',
-                recordDoctor: widget.patient.doctor,
-                hideWhenDenied: true,
-                child: IconButton(
-                  icon: const Icon(Icons.add),
-                  tooltip: '添加病历',
-                  onPressed: () => _edit(),
+                  tooltip: '刷新病历记录',
+                  onPressed:
+                      () => refreshWithSync(context, () async {
+                        final patientId = widget.patient.id;
+                        if (patientId != null) {
+                          context
+                              .read<MedicalRecordProvider>()
+                              .refreshPatientMedicalRecords(patientId);
+                        }
+                        setState(() {
+                          _cachedMedicalRecords = null;
+                          _medicalRecordsLoaded = false;
+                        });
+                      }),
                 ),
-              ),
-              IconButton(
-                icon: const Icon(
-                  Icons.refresh,
-                  color: AppTheme.primaryColor,
-                  size: 20,
-                ),
-                onPressed:
-                    () => refreshWithSync(context, () async {
-                      final patientId = widget.patient.id;
-                      if (patientId != null) {
-                        Provider.of<MedicalRecordProvider>(
-                          context,
-                          listen: false,
-                        ).refreshPatientMedicalRecords(patientId);
-                      }
-                      setState(() {
-                        _cachedMedicalRecords = null;
-                        _medicalRecordsLoaded = false;
-                      });
-                    }),
-                tooltip: '刷新病历记录',
-              ),
-            ],
+              ],
+            ),
           ),
           const Divider(height: 24),
           _buildMedicalRecordsDisplay(),
@@ -282,16 +267,9 @@ class _PatientMedicalRecordsSectionState
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.managementField,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey.shade200),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 4,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        border: Border.all(color: AppTheme.managementBorder),
       ),
       child: InkWell(
         onTap: () => _viewMedicalRecordDetails(record),
@@ -331,14 +309,14 @@ class _PatientMedicalRecordsSectionState
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: AppTheme.primaryColor.withValues(alpha: 0.1),
+                      color: AppTheme.pagePatient.withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
                       DateFormat('MM-dd').format(record.recordDate),
                       style: const TextStyle(
                         fontSize: 12,
-                        color: AppTheme.primaryColor,
+                        color: AppTheme.pagePatient,
                         fontWeight: FontWeight.w500,
                       ),
                     ),
@@ -364,14 +342,16 @@ class _PatientMedicalRecordsSectionState
                 ),
                 const SizedBox(height: 4),
               ],
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              Wrap(
+                spacing: 12,
+                runSpacing: 8,
                 children: [
                   Text(
                     '医生: ${record.doctorName.isNotEmpty ? record.doctorName : '未知'}',
                     style: TextStyle(fontSize: 12, color: Colors.grey[600]),
                   ),
                   Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(Icons.visibility, size: 16, color: Colors.grey[600]),
                       const SizedBox(width: 4),

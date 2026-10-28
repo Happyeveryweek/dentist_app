@@ -1,7 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dentist_app/models/database_config.dart';
-import 'package:dentist_app/models/sync_config.dart';
 import 'package:dentist_app/utils/atomic_file_writer.dart';
 import 'package:dentist_app/utils/config_utils.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -65,18 +65,29 @@ void main() {
     expect(await backupFile.readAsString(), 'corrupted-backup');
   });
 
-  test('同步配置损坏时读取备份且不删除损坏文件', () async {
-    final configPath = path.join(temporaryDirectory.path, 'sync_config.json');
-    final first = SyncConfig(syncTables: ['patients']);
-    final second = SyncConfig(syncTables: ['appointments']);
-    await SyncConfig.saveSyncConfig(first, filePath: configPath);
-    await SyncConfig.saveSyncConfig(second, filePath: configPath);
+  test('原子写入损坏时仍可读最近备份且不删除损坏文件', () async {
+    final configFile = File(
+      path.join(temporaryDirectory.path, 'alternate_config.json'),
+    );
+    final backupFile = File(
+      '${configFile.path}${AtomicFileWriter.backupSuffix}',
+    );
 
-    final configFile = File(configPath);
+    await AtomicFileWriter.write(
+      configFile,
+      jsonEncode({'tables': ['patients']}),
+    );
+    await AtomicFileWriter.write(
+      configFile,
+      jsonEncode({'tables': ['appointments']}),
+    );
+
     await configFile.writeAsString('{broken-json');
 
-    final loaded = await SyncConfig.loadSyncConfig(filePath: configPath);
-    expect(loaded.syncTables, ['patients']);
+    expect(await backupFile.exists(), isTrue);
+    final backupDecoded =
+        jsonDecode(await backupFile.readAsString()) as Map<String, dynamic>;
+    expect(backupDecoded['tables'], ['patients']);
     expect(await configFile.readAsString(), '{broken-json');
   });
 }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
+import '../../../widgets/desktop_picker.dart';
 
 // 十字画笔
 class CrossPainter extends CustomPainter {
@@ -36,398 +37,152 @@ class CrossPainter extends CustomPainter {
   bool shouldRepaint(CustomPainter oldDelegate) => false;
 }
 
-// 现代化时间选择器对话框
 class ModernTimePickerDialog extends StatefulWidget {
+  const ModernTimePickerDialog({super.key, required this.initialTime});
   final TimeOfDay initialTime;
-  final Function(TimeOfDay) onTimeSelected;
-
-  const ModernTimePickerDialog({
-    super.key,
-    required this.initialTime,
-    required this.onTimeSelected,
-  });
-
+  static Future<TimeOfDay?> show(BuildContext context,
+          {required TimeOfDay initialTime}) =>
+      DesktopPicker.show<TimeOfDay>(context,
+          width: 290,
+          height: 400,
+          child: ModernTimePickerDialog(initialTime: initialTime));
   @override
   State<ModernTimePickerDialog> createState() => ModernTimePickerDialogState();
 }
 
 class ModernTimePickerDialogState extends State<ModernTimePickerDialog> {
-  late int _selectedHour;
-  late int _selectedMinute;
+  late int _hour = widget.initialTime.hour;
+  late int _minute = widget.initialTime.minute;
+  late final _input = TextEditingController(
+      text:
+          '${_hour.toString().padLeft(2, '0')}:${_minute.toString().padLeft(2, '0')}');
+  late final _hours = ScrollController(
+      initialScrollOffset:
+          (_hour * 36 - 65).clamp(0.0, 24.0 * 36 - 166).toDouble());
+  String? _error;
+  void _sync() {
+    _input.text =
+        '${_hour.toString().padLeft(2, '0')}:${_minute.toString().padLeft(2, '0')}';
+    _error = null;
+  }
 
-  @override
-  void initState() {
-    super.initState();
-    _selectedHour = widget.initialTime.hour;
-    _selectedMinute = widget.initialTime.minute;
+  void _submit() {
+    final match =
+        RegExp(r'^([01]\d|2[0-3]):([0-5]\d)$').firstMatch(_input.text.trim());
+    if (match == null) {
+      setState(() => _error = '请输入有效时间，例如 09:00');
+      return;
+    }
+    final hour = int.tryParse(match.group(1) ?? '');
+    final minute = int.tryParse(match.group(2) ?? '');
+    if (hour == null || minute == null) return;
+    // 仍提供原来的四个分钟选项，已有非整刻时间也可原样保留。
+    if (![0, 15, 30, 45, widget.initialTime.minute].contains(minute)) {
+      setState(() => _error = '分钟请选择 00、15、30、45');
+      return;
+    }
+    DesktopPicker.close(context, TimeOfDay(hour: hour, minute: minute));
   }
 
   @override
   Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      child: Container(
-        width: 360,
-        height: 460,
-        decoration: BoxDecoration(
-          color: context.tokens.cardBackground,
-          borderRadius: BorderRadius.circular(24),
-          boxShadow: [
-            BoxShadow(
-              color: context.tokens.shadow.withValues(alpha: 0.1),
-              blurRadius: 20,
-              offset: const Offset(0, 10),
-            ),
-          ],
-        ),
-        child: Column(
-          children: [
-            // 标题栏
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [
-                    context.tokens.primaryAccent,
-                    context.tokens.primaryAccent.withValues(alpha: 0.8),
-                  ],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(24),
-                  topRight: Radius.circular(24),
-                ),
-              ),
-              child: Row(
+    final tokens = context.tokens;
+    return DesktopPickerPanel(
+        title: '选择时间',
+        footer: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: context.colors.onPrimary.withValues(alpha: 0.2),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(
-                      Icons.access_time_rounded,
-                      color: context.colors.onPrimary,
-                      size: 18,
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Text(
-                      '选择时间',
-                      style: TextStyle(
-                        color: context.colors.onPrimary,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: Icon(
-                      Icons.close_rounded,
-                      color: context.colors.onPrimary,
-                      size: 18,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            // 时间显示区域
-            Container(
+                  TextButton(
+                      onPressed: () => DesktopPicker.close(context),
+                      style: DesktopPicker.actionStyle,
+                      child: const Text('取消', style: TextStyle(fontSize: 12))),
+                  FilledButton(
+                      onPressed: _submit,
+                      style: DesktopPicker.actionStyle,
+                      child: const Text('确定时间', style: TextStyle(fontSize: 12)))
+                ])),
+        children: [
+          Padding(
               padding: const EdgeInsets.all(16),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  _buildTimeSelector(
-                    items: List.generate(24, (index) => index),
-                    selectedValue: _selectedHour,
-                    onChanged: (value) {
-                      setState(() {
-                        _selectedHour = value;
-                      });
-                    },
-                    label: '时',
-                    color: context.tokens.primaryAccent,
-                  ),
-                  Container(
-                    margin: const EdgeInsets.symmetric(horizontal: 8),
-                    child: Text(
-                      ':',
-                      style: TextStyle(
-                          fontSize: 28,
-                          fontWeight: FontWeight.w700,
-                          color: context.tokens.iconMuted),
-                    ),
-                  ),
-                  _buildTimeSelector(
-                    items: [0, 15, 30, 45],
-                    selectedValue: _selectedMinute,
-                    onChanged: (value) {
-                      setState(() {
-                        _selectedMinute = value;
-                      });
-                    },
-                    label: '分',
-                    color: context.tokens.success,
-                  ),
-                ],
-              ),
-            ),
-            // 快捷时间按钮（两行：上午/下午）
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('快捷选择',
-                      style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                          color: context.tokens.iconMuted)),
-                  const SizedBox(height: 4),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      SizedBox(
-                        width: 36,
-                        child: Text('上午',
-                            style: TextStyle(fontSize: 12, color: context.tokens.iconMuted)),
-                      ),
-                      Expanded(
-                        child: Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          children: [
-                            _buildHourQuickChip(7),
-                            _buildHourQuickChip(8),
-                            _buildHourQuickChip(9),
-                            _buildHourQuickChip(10),
-                            _buildHourQuickChip(11),
-                            _buildHourQuickChip(12),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      SizedBox(
-                        width: 36,
-                        child: Text('下午',
-                            style: TextStyle(fontSize: 12, color: context.tokens.iconMuted)),
-                      ),
-                      Expanded(
-                        child: Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          children: [
-                            _buildHourQuickChip(13),
-                            _buildHourQuickChip(15),
-                            _buildHourQuickChip(16),
-                            _buildHourQuickChip(17),
-                            _buildHourQuickChip(18),
-                            _buildHourQuickChip(19),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-
-            // 底部按钮
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      style: TextButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      child: Text(
-                        '取消',
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: context.tokens.iconMuted,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: ElevatedButton(
-                      onPressed: () {
-                        widget.onTimeSelected(
-                          TimeOfDay(
-                              hour: _selectedHour, minute: _selectedMinute),
-                        );
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: context.tokens.primaryAccent,
-                        foregroundColor: context.colors.onPrimary,
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        elevation: 2,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      child: const Text(
-                        '确定',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+              child: TextField(
+                  controller: _input,
+                  style: TextStyle(fontSize: 20, color: tokens.textPrimary),
+                  decoration: InputDecoration(
+                      isDense: true,
+                      labelText: '24 小时制',
+                      errorText: _error,
+                      prefixIcon: const Icon(Icons.schedule, size: 20)),
+                  onSubmitted: (_) => _submit())),
+          Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child:
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(
+                    child: Column(children: [
+                  Text('小时',
+                      style: TextStyle(fontSize: 11, color: tokens.textMuted)),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                      height: 166,
+                      child: Scrollbar(
+                          controller: _hours,
+                          child: ListView.builder(
+                              controller: _hours,
+                              itemExtent: 36,
+                              itemCount: 24,
+                              itemBuilder: (context, hour) => TextButton(
+                                    key: ValueKey('picker-hour-$hour'),
+                                    onPressed: () => setState(() {
+                                      _hour = hour;
+                                      _sync();
+                                    }),
+                                    style: TextButton.styleFrom(
+                                        backgroundColor: hour == _hour
+                                            ? tokens.mutedBackground
+                                            : null),
+                                    child: Text(
+                                        '${hour.toString().padLeft(2, '0')} 时',
+                                        style: const TextStyle(fontSize: 13)),
+                                  ))))
+                ])),
+                const SizedBox(width: 12),
+                Expanded(
+                    child: Column(children: [
+                  Text('分钟',
+                      style: TextStyle(fontSize: 11, color: tokens.textMuted)),
+                  const SizedBox(height: 8),
+                  for (final minute in {
+                    ...[0, 15, 30, 45],
+                    widget.initialTime.minute
+                  }.toList()
+                    ..sort())
+                    Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton(
+                                key: ValueKey('picker-minute-$minute'),
+                                onPressed: () => setState(() {
+                                      _minute = minute;
+                                      _sync();
+                                    }),
+                                style: DesktopPicker.optionStyle(context,
+                                    selected: _minute == minute),
+                                child: Text(
+                                    '${minute.toString().padLeft(2, '0')} 分',
+                                    style: const TextStyle(fontSize: 12))))),
+                ])),
+              ])),
+          const SizedBox(height: 12),
+        ]);
   }
 
-  Widget _buildTimeSelector({
-    required List<int> items,
-    required int selectedValue,
-    required Function(int) onChanged,
-    required String label,
-    required Color color,
-  }) {
-    return Column(
-      children: [
-        // 时间选择器
-        Container(
-          height: 96,
-          width: 64,
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: color.withValues(alpha: 0.3)),
-          ),
-          child: ListView.builder(
-            itemCount: items.length,
-            itemBuilder: (context, index) {
-              final value = items[index];
-              final isSelected = value == selectedValue;
-              bool hovering = false;
-
-              return StatefulBuilder(
-                builder: (context, setLocal) {
-                  return MouseRegion(
-                    cursor: SystemMouseCursors.click,
-                    onEnter: (_) => setLocal(() => hovering = true),
-                    onExit: (_) => setLocal(() => hovering = false),
-                    child: GestureDetector(
-                      onTap: () => onChanged(value),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 120),
-                        height: 32,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: hovering && !isSelected
-                              ? context.tokens.inputBackground
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          value.toString().padLeft(2, '0'),
-                          style: TextStyle(
-                            fontSize: isSelected ? 24 : 18,
-                            fontWeight: isSelected
-                                ? FontWeight.bold
-                                : FontWeight.normal,
-                            color: isSelected
-                                ? color
-                                : (hovering
-                                    ? context.tokens.primaryAccent
-                                    : context.colors.onSurfaceVariant),
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              );
-            },
-          ),
-        ),
-        const SizedBox(height: 8),
-        // 标签
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 12,
-            color: color,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildHourQuickChip(int hour) {
-    final isSelected = _selectedHour == hour && _selectedMinute == 0;
-    bool hovering = false;
-    return StatefulBuilder(
-      builder: (context, setLocal) {
-        return MouseRegion(
-          cursor: SystemMouseCursors.click,
-          onEnter: (_) => setLocal(() => hovering = true),
-          onExit: (_) => setLocal(() => hovering = false),
-          child: GestureDetector(
-            onTap: () {
-              setState(() {
-                _selectedHour = hour;
-                _selectedMinute = 0;
-              });
-            },
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 120),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: isSelected
-                    ? context.tokens.primaryAccent
-                    : (hovering ? context.tokens.mutedBackground : context.tokens.inputBackground),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: isSelected
-                      ? context.tokens.primaryAccent
-                      : (hovering
-                          ? context.tokens.primaryAccent
-                          : context.tokens.divider),
-                ),
-              ),
-              child: Text(
-                '${hour.toString().padLeft(2, '0')}:00',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: isSelected
-                      ? context.colors.onPrimary
-                      : (hovering
-                          ? context.tokens.primaryAccent
-                          : context.colors.onSurface),
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
+  @override
+  void dispose() {
+    _input.dispose();
+    _hours.dispose();
+    super.dispose();
   }
 }

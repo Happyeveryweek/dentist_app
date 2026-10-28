@@ -4,7 +4,8 @@ import 'package:provider/provider.dart';
 import '../../../models/database_models.dart';
 import '../../../providers/patient_image_provider.dart';
 import '../../../utils/permission_utils.dart';
-import '../../../widgets/app_card.dart';
+import '../../../widgets/management_ui.dart';
+import '../../../theme/app_theme.dart';
 import '../../../widgets/toast_manager.dart';
 import '../services/patient_image_repository.dart';
 import 'patient_image_gallery_screen.dart';
@@ -208,24 +209,29 @@ class _PatientImagesCardState extends State<PatientImagesCard> {
 
   Widget _header(int? count) => Row(
     children: [
-      const Icon(Icons.photo_library_outlined, size: 20, color: kImgPrimary),
+      const Icon(
+        Icons.photo_library_outlined,
+        size: 20,
+        color: AppTheme.pagePatient,
+      ),
       const SizedBox(width: 8),
-      Text(
-        count == null ? '患者图片' : '患者图片 · $count 张',
-        style: const TextStyle(
-          fontSize: 16,
-          fontWeight: FontWeight.w600,
-          color: kImgText,
+      Expanded(
+        child: Text(
+          count == null ? '患者图片' : '患者图片 · $count 张',
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+            color: kImgText,
+          ),
         ),
       ),
-      const Spacer(),
       if (_canManage)
         TextButton.icon(
           key: const ValueKey('patient_images_import'),
           onPressed: _groups == null ? null : () => _import(),
           icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
           label: const Text('导入'),
-          style: TextButton.styleFrom(foregroundColor: kImgPrimary),
+          style: TextButton.styleFrom(foregroundColor: AppTheme.pagePatient),
         ),
     ],
   );
@@ -352,8 +358,7 @@ class _PatientImagesCardState extends State<PatientImagesCard> {
       body = Column(children: [for (final g in groups) _group(g)]);
     }
     final count = groups?.fold<int>(0, (n, g) => n + g.images.length);
-    return AppCard(
-      padding: const EdgeInsets.all(16),
+    return ManagementCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [_header(_error == null ? count : null), body],

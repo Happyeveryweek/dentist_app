@@ -1,3 +1,4 @@
+import '../../../widgets/desktop_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -181,51 +182,55 @@ class PatientFormDentalChartRow extends StatelessWidget {
               Container(
                 width: 110,
                 margin: const EdgeInsets.only(right: 6),
-                child: InkWell(
-                  mouseCursor: SystemMouseCursors.click,
-                  onTap: canEdit ? onSelectDate : null,
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(vertical: 4, horizontal: 6),
-                    decoration: BoxDecoration(
-                      border: Border.all(
-                        color: canEdit
-                            ? context.tokens.divider
-                            : context.tokens.border,
-                      ),
-                      borderRadius: BorderRadius.circular(4),
-                      color: canEdit
-                          ? context.tokens.cardBackground
-                          : context.tokens.mutedBackground,
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.calendar_today,
-                          size: 14,
-                          color: canEdit
-                              ? context.tokens.primaryAccent
-                              : context.tokens.iconMuted,
-                        ),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(
-                            DateFormat('yyyy-MM-dd').format(row.date),
-                            style: TextStyle(
-                              fontSize: 12,
+                child: Builder(
+                    builder: (anchorContext) => InkWell(
+                          mouseCursor: SystemMouseCursors.click,
+                          onTap: canEdit
+                              ? () =>
+                                  DesktopPicker.at(anchorContext, onSelectDate)
+                              : null,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                vertical: 4, horizontal: 6),
+                            decoration: BoxDecoration(
+                              border: Border.all(
+                                color: canEdit
+                                    ? context.tokens.divider
+                                    : context.tokens.border,
+                              ),
+                              borderRadius: BorderRadius.circular(4),
                               color: canEdit
-                                  ? context.colors.onSurface
-                                  : context.tokens.iconMuted,
+                                  ? context.tokens.cardBackground
+                                  : context.tokens.mutedBackground,
                             ),
-                            overflow: TextOverflow.ellipsis,
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.calendar_today,
+                                  size: 14,
+                                  color: canEdit
+                                      ? context.tokens.primaryAccent
+                                      : context.tokens.iconMuted,
+                                ),
+                                const SizedBox(width: 4),
+                                Expanded(
+                                  child: Text(
+                                    DateFormat('yyyy-MM-dd').format(row.date),
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: canEdit
+                                          ? context.colors.onSurface
+                                          : context.tokens.iconMuted,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                if (canEdit)
+                                  const Icon(Icons.arrow_drop_down, size: 14),
+                              ],
+                            ),
                           ),
-                        ),
-                        if (canEdit)
-                          const Icon(Icons.arrow_drop_down, size: 14),
-                      ],
-                    ),
-                  ),
-                ),
+                        )),
               ),
               Expanded(
                 child: Row(
@@ -367,42 +372,47 @@ class PatientFormDentalChartRow extends StatelessWidget {
                 else ...[
                   Expanded(
                     flex: 3,
-                    child: InkWell(
-                      mouseCursor: SystemMouseCursors.click,
-                      onTap: onSelectAppointmentDate,
-                      child: InputDecorator(
-                        decoration: const InputDecoration(
-                          labelText: '下次预约日期',
-                          isDense: true,
-                          prefixIcon: Icon(Icons.calendar_today, size: 17),
-                        ),
-                        child: Text(
-                          DateFormat('yyyy-MM-dd').format(
-                            appointmentDraft.appointmentDateTime,
-                          ),
-                        ),
-                      ),
-                    ),
+                    child: Builder(
+                        builder: (anchorContext) => InkWell(
+                              mouseCursor: SystemMouseCursors.click,
+                              onTap: () => DesktopPicker.at(
+                                  anchorContext, onSelectAppointmentDate),
+                              child: InputDecorator(
+                                decoration: const InputDecoration(
+                                  labelText: '下次预约日期',
+                                  isDense: true,
+                                  prefixIcon:
+                                      Icon(Icons.calendar_today, size: 17),
+                                ),
+                                child: Text(
+                                  DateFormat('yyyy-MM-dd').format(
+                                    appointmentDraft.appointmentDateTime,
+                                  ),
+                                ),
+                              ),
+                            )),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     flex: 2,
-                    child: InkWell(
-                      mouseCursor: SystemMouseCursors.click,
-                      onTap: onSelectAppointmentTime,
-                      child: InputDecorator(
-                        decoration: const InputDecoration(
-                          labelText: '时间',
-                          isDense: true,
-                          prefixIcon: Icon(Icons.schedule, size: 17),
-                        ),
-                        child: Text(
-                          DateFormat('HH:mm').format(
-                            appointmentDraft.appointmentDateTime,
-                          ),
-                        ),
-                      ),
-                    ),
+                    child: Builder(
+                        builder: (anchorContext) => InkWell(
+                              mouseCursor: SystemMouseCursors.click,
+                              onTap: () => DesktopPicker.at(
+                                  anchorContext, onSelectAppointmentTime),
+                              child: InputDecorator(
+                                decoration: const InputDecoration(
+                                  labelText: '时间',
+                                  isDense: true,
+                                  prefixIcon: Icon(Icons.schedule, size: 17),
+                                ),
+                                child: Text(
+                                  DateFormat('HH:mm').format(
+                                    appointmentDraft.appointmentDateTime,
+                                  ),
+                                ),
+                              ),
+                            )),
                   ),
                   const SizedBox(width: 8),
                   Expanded(

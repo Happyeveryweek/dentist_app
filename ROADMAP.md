@@ -2,6 +2,29 @@
 
 ## 当前状态
 
+- 2026-10-28：整理两端公共日期／时分／范围与患者选择器、Android 管理表单／材料页面／离线快照及 Windows 启动反馈的阶段改动，补齐原型、截图与验证记录。按主人追加要求修复明确泛型、异步 State 生命周期、const、命名及花括号提示，两端 `flutter analyze --no-pub` 均无问题；Windows 相关回归 73 项通过，Android 相关回归 240 项通过、3 项失败，lint／财务／现用形象专项 43 项通过。失败涉及两项 AI 草稿保存和图片下载成功提示，本轮未扩大修复范围。提交前已将患者数据源转回 LF 并清除新增 SQL 行尾空白；未运行或构建应用。
+- 2026-10-28：完成 [Android 代码／资源／包体积检查](docs/android_code_assets_size_audit_2026_10_28.md) 。已有 release APK 96.47 MB，三架构原生库占 78.48 MB；经主人确认删除 10 张无引用像素图片（7.30 MB）及 62 个不进入 APK 的临时工具文件，保留 2 个形象生成脚本。清理后静态检查无问题，现用形象资源 6 项回归通过。27 个无主应用入口 Dart 文件包含测试依赖，先保留复核；现用黏土形象、登录背景和中文字体保留，未改 ABI、Gradle、依赖或真实数据，尚未重新构建测量减包结果。
+
+- 2026-10-27：按主人选定的 [底部设计](docs/prototypes/android_datetime_picker/README.md) 实施 Android 公共日期／时分／范围，统一患者、预约、财务、采购、病历及 AI 入口；按需输入、单日历起止、模块色、原有上下限和确认／取消语义保留，收费／采购重开恢复当前值。49 项永久相关回归及 1 项实际渲染通过，视觉修正后 29 项复跑通过；静态检查与基线一致（既有 2 warning、20 info）。另两项 AI 草稿保存测试失败，未修改相关数据规则；详见 [实施验证](docs/verification/android_datetime_bottom_sheets_2026_10_27.md) 。未运行／构建应用或修改真实数据，系统键盘／安全区及横屏待真机验收。
+
+- 2026-10-27：按确认稿实施 Windows 预约／财务共用患者选择及日期／时分／范围三个公共组件。患者选择增加资料分列、男女头像、真实 ID 高亮及键盘操作，保留原查询与带入路径；选择器接入各模块真实控件锚点，默认下方、底部上翻、范围右对齐，保留日期上下限与取消语义。60 项综合回归及实际渲染通过，静态检查无新增问题，仅既有 3 项 info；已核对 [患者选择预览](docs/prototypes/windows_patient_picker/README.md) 和 [公共日期时间预览](docs/prototypes/windows_datetime_picker/README.md) 。未运行／构建应用或改写真实数据，DPI／输入法／原生窗口效果待验收，详见 [公共组件实施验证](docs/verification/windows_shared_pickers_2026_10_27.md) 。
+
+- 2026-10-27：Windows 启动白屏按确认方案修复：主实例先绘制带阶段的启动页，首帧后执行原有初始化，保留专属副本／诊断门禁及原有连接时限。10 项启动／门禁／患者选择回归通过，静态检查无 error／warning，仅既有 3 项 info，详见 [启动修复](docs/verification/windows_startup_white_screen_2026_10_27.md) 。同期完成 Windows 共用患者选择 [HTML 设计稿](docs/prototypes/windows_patient_picker/index.html) ，41 项浏览器检查通过；后续已按确认稿实施，见本轮公共组件记录。
+
+- 2026-10-27：Android 采购项目选择材料已补齐 [确认设计](docs/prototypes/android_selection_sort_redesign/README.md) 的 Flutter 实施：白色底部面板、分层卡片、单选后确认、固定操作区，保留原 Provider 查询与项目带入逻辑。15 项永久选择测试、1 项金额回归和 1 项实际渲染验证通过；静态检查无新增诊断，保留既有 2 warning、20 info，详见 [选材验证](docs/verification/android_purchase_material_picker_2026_10_27.md) 。两端均未运行／构建应用，真机效果待验收。
+
+- 2026-10-27：按确认设计实施 Android 患者／财务／预约共用排序弹窗，点击当前字段反向、换字段默认降序，选择即应用，关闭不改变排序；保留列表原有比较逻辑。财务及底部业务菜单应用选定的 B 藕紫 `#876C7F`，补齐实际 Flutter 预览。24 项排序回归及相关回归共 41 项通过；全项目静态检查无新增诊断，保留既有 2 warning、20 info。采购选材仍为 HTML 设计稿，未实施。详见 [排序与配色验证](docs/verification/android_sort_sheet_plum_2026_10_27.md) 。
+
+- 2026-10-26：统一 Android 患者青绿色与财务主题入口，覆盖列表、表单、详情、选择／日期及统计；患者菜单和添加按钮共用患者色。离线横幅去掉黄色背景，“立即同步”离线禁用并置灰，“刷新状态”保持可用且只读取。患者 49 项、财务 26 项、同步维护 7 项分组回归及实际 Flutter 渲染验证通过；静态检查无新增问题。另完成 [采购选材与三模块排序 HTML](docs/prototypes/android_selection_sort_redesign/index.html) 和 [三套柔和紫色对比](docs/prototypes/android_selection_sort_redesign/finance-palette.html) ，分别通过 43／18 项浏览器检查。详见 [模块主题与离线 UI 验证](docs/verification/android_module_theme_offline_ui_2026_10_26.md) 。未运行／构建应用或修改真实数据库，最新 UI 待真机验收。
+
+- 2026-10-26：按已确认的 [患者详情与用户管理设计](docs/prototypes/android_management_redesign/README.md) 完成 Android Flutter 实施。患者详情保留十字牙位与治疗下划线，零收费成功读取后进入绑定当前患者的实际收费表单，失败可重试，保存返回更新合计；修正截图指出的收费操作靠右、电话与标签及编辑按钮描边。用户列表／查看／添加／编辑统一样式，添加与编辑为完整页面，仅保留原三种角色，不含权限分配。45 项永久回归、2 项临时渲染验证通过，六张 Flutter 预览已核对；全项目静态检查无 error，本次无新增诊断，保留既有 2 warning、20 info；UTF-8／LF 与差异检查通过。未运行／构建应用或修改后端、数据库结构及真实业务数据，最新对齐修正待真机验收，详见 [实施与验证](docs/verification/android_management_ui_2026_10_26.md) 。
+
+- 2026-10-26：重设计 Android 新建预约／添加财务记录的患者选择弹窗，共用白色标题区、浅色搜索框、紧凑患者行及已选高亮；展示病历号和最近就诊日期，女性缩写／头像为红色系、男性蓝色。保留各入口查询与返回逻辑，支持清空、失败重试及键盘／大字体适配。15 项永久交互与布局回归、1 项临时渲染验证通过，已生成 [两处 Flutter 预览](docs/prototypes/android_patient_picker/README.md) ；本次修改静态检查无新增问题，UTF-8／LF 与差异检查通过。未运行／构建应用，真机交互待验收。
+
+- 2026-10-26：修复 Android MySQL 离线副本共用 SQLite 时的表单快照阻塞：待同步队列一次读取，新建不扫描业务数据，编辑只捕获当前记录及采购／收费明细，排除图片二进制并限定版本读取范围；保留离线依赖、冲突检查和临时 ID 映射。新增患者防重复打开及加载提示，患者列表／预约选人失败可重试。72 项相关回归通过，静态检查无 error，保留既有 2 项 warning、20 项 info；差异及 UTF-8／LF 检查通过。未运行／构建应用或修改真实数据库，离线真机交互待验收，详见 [修复与验证记录](docs/verification/android_sqlite_form_snapshot_2026_10_26.md) 。
+
+- 2026-10-26：按采购管理布局与材料模块橙色 `#D97706` 完成 [材料管理 HTML 设计稿](docs/prototypes/android_material_management/index.html) ，展示添加、编辑、详情三页，主按钮、顶栏、图标及选中态统一材料橙色；提供类型／单位选择、数量价格联动和内存中的保存／取消／删除演示。橙色版隔离 Chromium 26 项交互与布局复查通过，包含 400px／320px 窄屏及无脚本异常；已更新总览、单页及风格对照截图，详见 [设计核对](docs/prototypes/android_material_management/design-qa.md) 。仅设计稿，Flutter 尚未实施，待主人确认视觉。
+
 - 2026-10-26：按主人要求整理当前两端代码、测试、资源与文档为阶段提交，涵盖 Android AI 纸表识别／患者草稿编辑／查询补齐、两端首次数据源引导与旧同步入口清理、Windows 主题品牌组件／列表／统计／弹窗及单实例窗口激活。提交前静态检查：Windows 44 个 error（主题旧接口测试未同步）、3 个 info；Android 无 error，2 个测试类型 warning、14 个 info（其中 6 个来自不提交的临时工具）。当前状态不是全量验证通过的稳定版本；本机数据库备份、含本机配置的备份脚本、一次性工具与 `.bak` 文件保留本地，不纳入提交。
 - 本次相关回归：Android 522 项通过、5 项失败（路径插件缺失 2 项、错误提示回显测试 Key 1 项、患者草稿编辑 2 项）；Windows 190 项通过、3 项失败、7 项按门控跳过，失败涉及离线回传编号、同步维护文案及隔离入口表单。暂存差异检查和 UTF-8／LF 检查通过。只保存现状，以上失败未在本次提交任务中修复，未运行或构建应用。
 

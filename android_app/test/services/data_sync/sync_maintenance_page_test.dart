@@ -279,6 +279,15 @@ void main() {
     session.changed();
     await tester.pumpAndSettle();
     expect(find.text('离线使用中'), findsOneWidget);
+    expect(enabled(tester, '立即同步'), isFalse);
+    expect(enabled(tester, '刷新状态'), isTrue);
+    final syncsBefore = session.syncs;
+    final readsBefore = session.cache.reads;
+    await tap(tester, '立即同步');
+    expect(session.syncs, syncsBefore);
+    await tap(tester, '刷新状态');
+    expect(session.cache.reads, greaterThan(readsBefore));
+    expect(session.syncs, syncsBefore);
     expect(enabled(tester, '重新下载副本'), isFalse);
     session.offline = false;
     session.tasks = [
@@ -287,6 +296,7 @@ void main() {
     session.changed();
     await tester.pumpAndSettle();
     expect(find.text('1 条'), findsOneWidget);
+    expect(enabled(tester, '立即同步'), isTrue);
     expect(enabled(tester, '重新下载副本'), isFalse);
   });
 

@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../../theme/app_theme.dart';
+import '../../../widgets/picker_sheet.dart';
 
 class CustomTimePickerDialog extends StatefulWidget {
   final TimeOfDay initialTime;
@@ -10,497 +14,240 @@ class CustomTimePickerDialog extends StatefulWidget {
 }
 
 class CustomTimePickerDialogState extends State<CustomTimePickerDialog> {
-  int hour = 0;
-  int minute = 0;
+  late int hour;
+  late int minute;
+  late final List<int> _minutes;
+  late final FixedExtentScrollController _hoursScroll;
+  late final FixedExtentScrollController _minutesScroll;
+  late final TextEditingController _hourInput;
+  late final TextEditingController _minuteInput;
+  bool _manual = false;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
     hour = widget.initialTime.hour;
     minute = widget.initialTime.minute;
+    _minutes = {...List.generate(12, (i) => i * 5), minute}.toList()..sort();
+    _hoursScroll = FixedExtentScrollController(initialItem: hour);
+    _minutesScroll = FixedExtentScrollController(
+      initialItem: _minutes.indexOf(minute),
+    );
+    _hourInput = TextEditingController(text: _pad(hour));
+    _minuteInput = TextEditingController(text: _pad(minute));
   }
+
+  String _pad(int value) => value.toString().padLeft(2, '0');
 
   @override
-  Widget build(BuildContext context) {
-    final hourController = TextEditingController(
-      text: hour.toString().padLeft(2, '0'),
-    );
-    final minuteController = TextEditingController(
-      text: minute.toString().padLeft(2, '0'),
-    );
-
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      child: Container(
-        width: MediaQuery.of(context).size.width * 0.9,
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Colors.blue.shade50, Colors.purple.shade50],
-          ),
-          borderRadius: BorderRadius.circular(24),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.1),
-              blurRadius: 20,
-              offset: const Offset(0, 10),
-              spreadRadius: 0,
-            ),
-            BoxShadow(
-              color: Colors.blue.withValues(alpha: 0.1),
-              blurRadius: 40,
-              offset: const Offset(0, 20),
-              spreadRadius: 0,
-            ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [Colors.blue.shade400, Colors.purple.shade400],
-                ),
-                borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(24),
-                  topRight: Radius.circular(24),
-                ),
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-              child: const Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '选择时间',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            Padding(
-              padding: const EdgeInsets.all(20),
-              child: StatefulBuilder(
-                builder: (BuildContext context, StateSetter setState) {
-                  void updateTextFieldsFromValues() {
-                    hourController.text = hour.toString().padLeft(2, '0');
-                    minuteController.text = minute.toString().padLeft(2, '0');
-                  }
-
-                  return Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: Colors.grey.shade200),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.05),
-                              blurRadius: 10,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            SizedBox(
-                              width: 80,
-                              child: TextField(
-                                controller: hourController,
-                                keyboardType: TextInputType.number,
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  fontSize: 24,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.blue,
-                                ),
-                                decoration: InputDecoration(
-                                  contentPadding: const EdgeInsets.symmetric(
-                                    vertical: 12,
-                                    horizontal: 16,
-                                  ),
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                    borderSide: BorderSide(
-                                      color: Colors.blue.shade300,
-                                    ),
-                                  ),
-                                  enabledBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                    borderSide: BorderSide(
-                                      color: Colors.blue.shade300,
-                                    ),
-                                  ),
-                                  focusedBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                    borderSide: const BorderSide(
-                                      color: Colors.blue,
-                                      width: 2,
-                                    ),
-                                  ),
-                                  hintText: '时',
-                                  hintStyle: TextStyle(
-                                    color: Colors.grey.shade400,
-                                  ),
-                                  filled: true,
-                                  fillColor: Colors.blue.shade50,
-                                ),
-                                onChanged: (value) {
-                                  final h = int.tryParse(value);
-                                  if (h != null && h >= 0 && h < 24) {
-                                    setState(() {
-                                      hour = h;
-                                    });
-                                  }
-                                },
-                              ),
-                            ),
-                            const Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 16),
-                              child: Text(
-                                ':',
-                                style: TextStyle(
-                                  fontSize: 28,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.blue,
-                                ),
-                              ),
-                            ),
-                            SizedBox(
-                              width: 80,
-                              child: TextField(
-                                controller: minuteController,
-                                keyboardType: TextInputType.number,
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  fontSize: 24,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.blue,
-                                ),
-                                decoration: InputDecoration(
-                                  contentPadding: const EdgeInsets.symmetric(
-                                    vertical: 12,
-                                    horizontal: 16,
-                                  ),
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                    borderSide: BorderSide(
-                                      color: Colors.blue.shade300,
-                                    ),
-                                  ),
-                                  enabledBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                    borderSide: BorderSide(
-                                      color: Colors.blue.shade300,
-                                    ),
-                                  ),
-                                  focusedBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                    borderSide: const BorderSide(
-                                      color: Colors.blue,
-                                      width: 2,
-                                    ),
-                                  ),
-                                  hintText: '分',
-                                  hintStyle: TextStyle(
-                                    color: Colors.grey.shade400,
-                                  ),
-                                  filled: true,
-                                  fillColor: Colors.blue.shade50,
-                                ),
-                                onChanged: (value) {
-                                  final m = int.tryParse(value);
-                                  if (m != null && m >= 0 && m < 60) {
-                                    setState(() {
-                                      minute = m;
-                                    });
-                                  }
-                                },
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 24),
-
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(
-                                Icons.access_time,
-                                color: Colors.blue.shade600,
-                                size: 20,
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                '小时',
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.blue.shade700,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          Container(
-                            height: 120,
-                            padding: const EdgeInsets.symmetric(vertical: 8.0),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(color: Colors.grey.shade200),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.05),
-                                  blurRadius: 10,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ],
-                            ),
-                            child: GridView.builder(
-                              gridDelegate:
-                                  const SliverGridDelegateWithFixedCrossAxisCount(
-                                    crossAxisCount: 6,
-                                    childAspectRatio: 1.2,
-                                    mainAxisSpacing: 8,
-                                    crossAxisSpacing: 8,
-                                  ),
-                              itemCount: 24,
-                              padding: const EdgeInsets.all(8),
-                              itemBuilder: (context, index) {
-                                return InkWell(
-                                  onTap: () {
-                                    setState(() {
-                                      hour = index;
-                                      updateTextFieldsFromValues();
-                                    });
-                                  },
-                                  child: Container(
-                                    decoration: BoxDecoration(
-                                      color:
-                                          hour == index
-                                              ? Colors.blue.shade400
-                                              : Colors.transparent,
-                                      borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(
-                                        color:
-                                            hour == index
-                                                ? Colors.blue.shade400
-                                                : Colors.grey.shade300,
-                                        width: hour == index ? 2 : 1,
-                                      ),
-                                    ),
-                                    alignment: Alignment.center,
-                                    child: Text(
-                                      index.toString().padLeft(2, '0'),
-                                      style: TextStyle(
-                                        color:
-                                            hour == index
-                                                ? Colors.white
-                                                : Colors.blue.shade700,
-                                        fontWeight:
-                                            hour == index
-                                                ? FontWeight.bold
-                                                : FontWeight.w500,
-                                        fontSize: 14,
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 24),
-
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(
-                                Icons.timer,
-                                color: Colors.blue.shade600,
-                                size: 20,
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                '分钟',
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.blue.shade700,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          Container(
-                            height: 120,
-                            padding: const EdgeInsets.symmetric(vertical: 8.0),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(color: Colors.grey.shade200),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.05),
-                                  blurRadius: 10,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ],
-                            ),
-                            child: GridView.builder(
-                              gridDelegate:
-                                  const SliverGridDelegateWithFixedCrossAxisCount(
-                                    crossAxisCount: 6,
-                                    childAspectRatio: 1.2,
-                                    mainAxisSpacing: 8,
-                                    crossAxisSpacing: 8,
-                                  ),
-                              itemCount: 12,
-                              padding: const EdgeInsets.all(8),
-                              itemBuilder: (context, index) {
-                                final m =
-                                    [
-                                      0,
-                                      5,
-                                      10,
-                                      15,
-                                      20,
-                                      25,
-                                      30,
-                                      35,
-                                      40,
-                                      45,
-                                      50,
-                                      55,
-                                    ][index];
-                                return InkWell(
-                                  onTap: () {
-                                    setState(() {
-                                      minute = m;
-                                      updateTextFieldsFromValues();
-                                    });
-                                  },
-                                  child: Container(
-                                    decoration: BoxDecoration(
-                                      color:
-                                          minute == m
-                                              ? Colors.blue.shade400
-                                              : Colors.transparent,
-                                      borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(
-                                        color:
-                                            minute == m
-                                                ? Colors.blue.shade400
-                                                : Colors.grey.shade300,
-                                        width: minute == m ? 2 : 1,
-                                      ),
-                                    ),
-                                    alignment: Alignment.center,
-                                    child: Text(
-                                      m.toString().padLeft(2, '0'),
-                                      style: TextStyle(
-                                        color:
-                                            minute == m
-                                                ? Colors.white
-                                                : Colors.blue.shade700,
-                                        fontWeight:
-                                            minute == m
-                                                ? FontWeight.bold
-                                                : FontWeight.w500,
-                                        fontSize: 14,
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  );
-                },
-              ),
-            ),
-
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextButton(
-                      onPressed: () {
-                        Navigator.of(context).pop();
-                      },
-                      style: TextButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          side: BorderSide(color: Colors.grey.shade300),
-                        ),
-                      ),
-                      child: Text(
-                        '取消',
-                        style: TextStyle(
-                          color: Colors.grey.shade600,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: ElevatedButton(
-                      onPressed: () {
-                        Navigator.of(
-                          context,
-                        ).pop(TimeOfDay(hour: hour, minute: minute));
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.blue.shade400,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        elevation: 0,
-                      ),
-                      child: const Text(
-                        '确定',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+  void dispose() {
+    _hoursScroll.dispose();
+    _minutesScroll.dispose();
+    _hourInput.dispose();
+    _minuteInput.dispose();
+    super.dispose();
   }
+
+  bool _readInput() {
+    final h = int.tryParse(_hourInput.text.trim());
+    final m = int.tryParse(_minuteInput.text.trim());
+    if (h == null || m == null || h < 0 || h > 23 || m < 0 || m > 59) {
+      setState(() => _error = '请输入有效时间：小时 00–23，分钟 00–59');
+      return false;
+    }
+    hour = h;
+    minute = m;
+    return true;
+  }
+
+  void _confirm() {
+    if (_manual && !_readInput()) return;
+    PickerSheet.close(context, TimeOfDay(hour: hour, minute: minute));
+  }
+
+  Widget _input(String label, TextEditingController controller) => Expanded(
+    child: TextField(
+      key: ValueKey('picker-time-$label'),
+      controller: controller,
+      keyboardType: TextInputType.number,
+      inputFormatters: [
+        FilteringTextInputFormatter.digitsOnly,
+        LengthLimitingTextInputFormatter(2),
+      ],
+      textAlign: TextAlign.center,
+      style: const TextStyle(fontSize: 26),
+      decoration: InputDecoration(
+        labelText: label,
+        filled: true,
+        fillColor: AppTheme.managementField,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+      onSubmitted: (_) => _confirm(),
+    ),
+  );
+
+  Widget _wheel(
+    String label,
+    List<int> values,
+    int selected,
+    FixedExtentScrollController controller,
+    ValueChanged<int> changed,
+  ) => Expanded(
+    child: Column(
+      children: [
+        Text(
+          label,
+          style: const TextStyle(fontSize: 12, color: AppTheme.secondaryText),
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 188,
+          child: ListWheelScrollView.useDelegate(
+            key: ValueKey('picker-wheel-$label'),
+            controller: controller,
+            itemExtent: 48,
+            physics: const FixedExtentScrollPhysics(),
+            perspective: .002,
+            diameterRatio: 2.5,
+            onSelectedItemChanged: (index) => changed(values[index]),
+            childDelegate: ListWheelChildBuilderDelegate(
+              childCount: values.length,
+              builder: (context, index) {
+                if (index < 0 || index >= values.length) return null;
+                final active = values[index] == selected;
+                return Center(
+                  child: Container(
+                    width: double.infinity,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color:
+                          active
+                              ? AppTheme.pageAppointment.withValues(alpha: .08)
+                              : Colors.transparent,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      _pad(values[index]),
+                      style: TextStyle(
+                        fontSize: 22,
+                        color:
+                            active
+                                ? AppTheme.pageAppointment
+                                : AppTheme.lightText,
+                        fontWeight:
+                            active ? FontWeight.w600 : FontWeight.normal,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => PickerSheet(
+    title: '选择预约时间',
+    subtitle: '24 小时制 · 每 5 分钟快捷选择',
+    icon: Icons.schedule_outlined,
+    accent: AppTheme.pageAppointment,
+    inputMode: _manual,
+    onToggleInput: () {
+      if (_manual && !_readInput()) return;
+      FocusScope.of(context).unfocus();
+      setState(() {
+        if (!_manual) {
+          _hourInput.text = _pad(hour);
+          _minuteInput.text = _pad(minute);
+        } else if (!_minutes.contains(minute)) {
+          _minutes.add(minute);
+          _minutes.sort();
+        }
+        _manual = !_manual;
+        _error = null;
+      });
+      if (!_manual) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          if (_hoursScroll.hasClients) _hoursScroll.jumpToItem(hour);
+          if (_minutesScroll.hasClients) {
+            _minutesScroll.jumpToItem(_minutes.indexOf(minute));
+          }
+        });
+      }
+    },
+    summary: '${_pad(hour)}:${_pad(minute)}',
+    confirmLabel: '确定时间',
+    onConfirm: _confirm,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (_manual) ...[
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              _input('小时', _hourInput),
+              const SizedBox(width: 18),
+              _input('分钟', _minuteInput),
+            ],
+          ),
+          const SizedBox(height: 14),
+          const Text(
+            '24 小时制，小时 00–23，分钟 00–59。',
+            style: TextStyle(fontSize: 12, color: AppTheme.secondaryText),
+          ),
+        ] else ...[
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: Text(
+              '${_pad(hour)} : ${_pad(minute)}',
+              style: const TextStyle(
+                fontSize: 36,
+                color: AppTheme.pageAppointment,
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Row(
+              children: [
+                _wheel(
+                  '小时',
+                  List.generate(24, (i) => i),
+                  hour,
+                  _hoursScroll,
+                  (value) => setState(() => hour = value),
+                ),
+                const SizedBox(width: 20),
+                _wheel(
+                  '分钟',
+                  _minutes,
+                  minute,
+                  _minutesScroll,
+                  (value) => setState(() => minute = value),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          const Text(
+            '上下滑动选择，其他分钟可手动输入',
+            style: TextStyle(fontSize: 12, color: AppTheme.secondaryText),
+          ),
+        ],
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(
+              _error ?? '',
+              style: const TextStyle(fontSize: 12, color: AppTheme.errorColor),
+            ),
+          ),
+      ],
+    ),
+  );
 }

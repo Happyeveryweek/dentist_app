@@ -1,0 +1,31 @@
+.comparison { --device-width: 393px; --device-height: 852px; }
+.comparison-header { max-width: 1140px; margin: auto; padding: 30px 28px 24px; display: flex; gap: 24px; justify-content: space-between; align-items: flex-end; }
+.comparison-header h1 { font-size: 27px; }
+.comparison-header .intro { font-size: 12px; color: #748196; }
+.comparison-tools { display: flex; flex-direction: column; align-items: flex-end; gap: 13px; }
+.comparison-tools nav { display: flex; padding: 4px; gap: 3px; border-radius: 12px; background: #e0e5ed; }
+.comparison-tools button { min-height: 36px; padding: 7px 18px; border-radius: 9px; background: none; color: #68788f; font-size: 12px; white-space: nowrap; }
+.comparison-tools button.active { background: white; color: #876c7f; box-shadow: 0 2px 8px #22334409; }
+.comparison-tools label { display: flex; gap: 10px; align-items: center; color: #748196; font-size: 11px; }
+.comparison-tools select { border: 1px solid #dbe2eb; background: white; color: #58677b; border-radius: 8px; padding: 6px 9px; }
+.comparison-grid { display: grid; grid-template-columns: repeat(2, var(--device-width)); gap: 52px; justify-content: center; padding: 0 20px; }
+.comparison-option { min-width: 0; }
+.option-heading { display: flex; align-items: center; gap: 11px; margin: 0 0 15px; }
+.option-id { display: grid; place-items: center; border: 1px solid #d7dfeb; background: #f7f9fc; width: 34px; height: 34px; border-radius: 11px; font: 14px Arial; color: #79889c; }
+.option-heading h2 { margin: 0 0 4px; font-size: 15px; font-weight: 600; }
+.option-heading p { margin: 0; font-size: 10px; color: #748196; }
+.comparison-device { height: var(--device-height); width: var(--device-width); max-width: 100%; border-radius: 24px; overflow: hidden; box-shadow: 0 12px 35px #2638490c; outline: 1px solid #dbe3ed; background: white; }
+.comparison-device iframe { width: 100%; height: 100%; display: block; border: 0; }
+.comparison-note { text-align: center; padding: 23px 20px; font-size: 10px; color: #748196; line-height: 1.9; }
+.comparison.compact { --device-width: 320px; --device-height: 640px; }
+@media (max-width: 880px) {
+ .comparison-header { display: block; padding: 25px 18px; }
+ .comparison-tools { margin-top: 18px; flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+ .comparison-grid { grid-template-columns: minmax(0, var(--device-width)); gap: 28px; }
+}
+@media (max-width: 420px) {
+ .comparison-header h1 { font-size: 23px; }
+ .comparison-header .intro { font-size: 11px; }
+ .comparison-grid { padding: 0 12px; }
+ .comparison-device { width: 100%; }
+}

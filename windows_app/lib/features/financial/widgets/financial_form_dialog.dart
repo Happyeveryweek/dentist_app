@@ -1,3 +1,4 @@
+import '../../../widgets/desktop_picker.dart';
 import '../../../services/data_sync/replica_form_mixin.dart';
 import '../../../services/data_sync/replica_data_sources.dart';
 import 'package:flutter/material.dart';
@@ -477,31 +478,35 @@ class _FinancialFormDialogState extends State<FinancialFormDialog>
                 borderRadius: BorderRadius.circular(tokens.borderRadius),
                 border: Border.all(color: tokens.border),
               ),
-              child: TextField(
-                controller: _chargeDateController,
-                decoration: InputDecoration(
-                  labelText: '收费日期',
-                  prefixIcon: Icon(Icons.calendar_today_outlined,
-                      size: 18, color: tokens.textMuted),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(tokens.borderRadius),
-                    borderSide:
-                        BorderSide(color: tokens.primaryAccent, width: 1),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(tokens.borderRadius),
-                    borderSide:
-                        BorderSide(color: tokens.primaryAccent, width: 1),
-                  ),
-                  filled: true,
-                  fillColor: tokens.cardBackground,
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-                  labelStyle: TextStyle(color: colors.onSurfaceVariant),
-                ),
-                readOnly: true,
-                onTap: () => _selectChargeDate(),
-              ),
+              child: Builder(
+                  builder: (anchorContext) => TextField(
+                        controller: _chargeDateController,
+                        decoration: InputDecoration(
+                          labelText: '收费日期',
+                          prefixIcon: Icon(Icons.calendar_today_outlined,
+                              size: 18, color: tokens.textMuted),
+                          border: OutlineInputBorder(
+                            borderRadius:
+                                BorderRadius.circular(tokens.borderRadius),
+                            borderSide: BorderSide(
+                                color: tokens.primaryAccent, width: 1),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius:
+                                BorderRadius.circular(tokens.borderRadius),
+                            borderSide: BorderSide(
+                                color: tokens.primaryAccent, width: 1),
+                          ),
+                          filled: true,
+                          fillColor: tokens.cardBackground,
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 2),
+                          labelStyle: TextStyle(color: colors.onSurfaceVariant),
+                        ),
+                        readOnly: true,
+                        onTap: () =>
+                            DesktopPicker.at(anchorContext, _selectChargeDate),
+                      )),
             ),
           ),
 
@@ -914,7 +919,11 @@ class _FinancialFormDialogState extends State<FinancialFormDialog>
 
       final Patient? selected = await showDialog<Patient>(
         context: context,
-        builder: (context) => PatientSelectionDialog(patients: patients),
+        builder: (context) => PatientSelectionDialog(
+          patients: patients,
+          subtitle: '为本次财务记录选择患者',
+          selectedPatientId: _currentSelectedPatient?.id,
+        ),
       );
 
       if (selected != null) {
@@ -935,14 +944,12 @@ class _FinancialFormDialogState extends State<FinancialFormDialog>
   // 选择收费日期
 
   Future<void> _selectChargeDate() async {
-    final date = await showDialog<DateTime>(
-      context: context,
-      builder: (context) => ModernDatePickerDialog(
-        initialDate: DateTime.now(),
-        firstDate: DateTime(2020),
-        lastDate: DateTime.now().add(const Duration(days: 365)),
-        title: '选择收费日期',
-      ),
+    final date = await ModernDatePickerDialog.show(
+      context,
+      initialDate: DateTime.now(),
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+      title: '选择收费日期',
     );
 
     if (date != null) {

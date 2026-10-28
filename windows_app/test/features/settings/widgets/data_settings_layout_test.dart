@@ -456,7 +456,7 @@ void main() {
         );
     for (final variant in WindowsThemeVariant.values) {
       for (final size in [
-        // 含首页风格后，填满布局需要更高窗口；744 走滚动避免溢出。
+        // 含外观主题后，填满布局需要更高窗口；744 走滚动避免溢出。
         const Size(1080, 900),
         const Size(1440, 900),
         const Size(800, 600),
@@ -496,12 +496,15 @@ void main() {
           for (var i = 2; i < itemCenters.length; i++) {
             expect(itemCenters[i] - itemCenters[i - 1], closeTo(itemGap, 0.01));
           }
-          expect(data.bottom - itemCenters.last, lessThan(110));
+          // 数据管理行故意不拉满 Expanded，底部可留白；只要求末项仍在卡片内。
+          expect(itemCenters.last, lessThan(data.bottom));
+          expect(itemCenters.first, greaterThan(data.top));
           expect(about.right, closeTo(theme.right, 0.01));
           expect(about.bottom, lessThanOrEqualTo(size.height));
-          final skin = tester.getRect(
-              find.byKey(const ValueKey('settings-homepage-skin-card')));
-          expect(summary.top - skin.bottom,
+          // 外观主题横跨顶栏，位于左右两列之上；间距与备份/关于间距一致。
+          expect(theme.bottom, lessThan(data.top));
+          expect(theme.bottom, lessThan(summary.top));
+          expect(data.top - theme.bottom,
               closeTo(about.top - summary.bottom, 0.01));
           for (final themeVariant in WindowsThemeVariant.values) {
             final bar =
@@ -570,7 +573,7 @@ void main() {
         ));
     expect(tester.takeException(), isNull);
     expect(find.byType(AboutSummaryCard), findsOneWidget);
-    expect(find.byKey(const ValueKey('settings-homepage-skin-card')),
+    expect(find.byKey(const ValueKey('settings-theme-card')),
         findsOneWidget);
   });
 

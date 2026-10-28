@@ -1,3 +1,4 @@
+import '../../../widgets/desktop_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
@@ -33,53 +34,54 @@ class MedicalRecordFormDateField extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 6),
-        InkWell(
-          mouseCursor: SystemMouseCursors.click,
-          borderRadius: BorderRadius.circular(10),
-          onTap: enabled
-              ? () async {
-                  final date = await showDialog<DateTime>(
-                    context: context,
-                    builder: (context) => ModernDatePickerDialog(
-                      initialDate: value,
-                      firstDate: DateTime(2000),
-                      lastDate: DateTime.now().add(const Duration(days: 365)),
+        Builder(
+            builder: (anchorContext) => InkWell(
+                  mouseCursor: SystemMouseCursors.click,
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: enabled
+                      ? () => DesktopPicker.at(anchorContext, () async {
+                            final date = await ModernDatePickerDialog.show(
+                              context,
+                              initialDate: value,
+                              firstDate: DateTime(2000),
+                              lastDate:
+                                  DateTime.now().add(const Duration(days: 365)),
+                            );
+                            if (date != null) {
+                              onChanged(date);
+                            }
+                          })
+                      : null,
+                  child: Container(
+                    height: 40,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    decoration: BoxDecoration(
+                      color: tokens.cardBackground,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: tokens.border),
                     ),
-                  );
-                  if (date != null) {
-                    onChanged(date);
-                  }
-                }
-              : null,
-          child: Container(
-            height: 40,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: BoxDecoration(
-              color: tokens.cardBackground,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: tokens.border),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    DateFormat('yyyy年MM月dd日').format(value),
-                    style: TextStyle(
-                      fontSize: 13,
-                      color:
-                          enabled ? context.colors.onSurface : tokens.textMuted,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            DateFormat('yyyy年MM月dd日').format(value),
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: enabled
+                                  ? context.colors.onSurface
+                                  : tokens.textMuted,
+                            ),
+                          ),
+                        ),
+                        Icon(
+                          Icons.calendar_today_rounded,
+                          size: 16,
+                          color: tokens.textMuted,
+                        ),
+                      ],
                     ),
                   ),
-                ),
-                Icon(
-                  Icons.calendar_today_rounded,
-                  size: 16,
-                  color: tokens.textMuted,
-                ),
-              ],
-            ),
-          ),
-        ),
+                )),
       ],
     );
   }

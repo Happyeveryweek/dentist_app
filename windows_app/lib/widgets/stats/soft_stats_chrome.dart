@@ -1,3 +1,4 @@
+import '../desktop_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
 
@@ -194,31 +195,32 @@ class SoftStatsFilterDock extends StatelessWidget {
               borderRadius: BorderRadius.circular(999),
               side: BorderSide(color: tokens.border),
             ),
-            child: InkWell(
-              onTap: onPickDate,
-              mouseCursor: SystemMouseCursors.click,
-              borderRadius: BorderRadius.circular(999),
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.calendar_today_outlined,
-                        size: 14, color: tokens.textMuted),
-                    const SizedBox(width: 6),
-                    Text(
-                      dateLabel,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: colors.onSurface,
+            child: Builder(
+                builder: (anchorContext) => InkWell(
+                      onTap: () => DesktopPicker.at(anchorContext, onPickDate),
+                      mouseCursor: SystemMouseCursors.click,
+                      borderRadius: BorderRadius.circular(999),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 7),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.calendar_today_outlined,
+                                size: 14, color: tokens.textMuted),
+                            const SizedBox(width: 6),
+                            Text(
+                              dateLabel,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: colors.onSurface,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+                    )),
           ),
           if (trailing != null) ...trailing!,
         ],
@@ -411,7 +413,6 @@ class SoftStatsKpiCard extends StatelessWidget {
   }
 }
 
-
 class SoftStatsSectionCard extends StatelessWidget {
   const SoftStatsSectionCard({
     super.key,
@@ -451,8 +452,7 @@ class SoftStatsSectionCard extends StatelessWidget {
             ),
             if (badge != null)
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
                   color: tokens.primaryAccent.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(999),

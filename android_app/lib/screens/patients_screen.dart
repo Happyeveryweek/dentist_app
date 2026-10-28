@@ -26,6 +26,7 @@ class _PatientsScreenState extends State<PatientsScreen>
     with SingleTickerProviderStateMixin {
   List<Patient> _patients = [];
   bool _isLoading = true;
+  bool _openingPatientForm = false;
   String _searchQuery = '';
   bool _showScrollToTop = false;
   bool _pagingInProgress = false;
@@ -203,6 +204,15 @@ class _PatientsScreenState extends State<PatientsScreen>
         setState(() {
           _isLoading = false;
         });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('加载患者失败，请重试'),
+            action: SnackBarAction(
+              label: '重试',
+              onPressed: () => _loadPatients(),
+            ),
+          ),
+        );
       }
     }
   }
@@ -382,7 +392,7 @@ class _PatientsScreenState extends State<PatientsScreen>
             FloatingActionButton.small(
               onPressed: _scrollToTop,
               backgroundColor: Colors.white,
-              foregroundColor: AppTheme.secondaryColor,
+              foregroundColor: AppTheme.pagePatient,
               tooltip: '回到顶部',
               heroTag: 'patient_scroll_top',
               child: const Icon(Icons.vertical_align_top),
@@ -394,12 +404,18 @@ class _PatientsScreenState extends State<PatientsScreen>
             action: 'create',
             hideWhenDenied: true,
             child: FloatingActionButton(
-              onPressed: () => _showPatientDialog(context),
-              backgroundColor: AppTheme.secondaryColor,
+              onPressed:
+                  _openingPatientForm
+                      ? null
+                      : () => _showPatientDialog(context),
+              backgroundColor: AppTheme.pagePatient,
               foregroundColor: Colors.white,
-              tooltip: '添加新患者',
+              tooltip: _openingPatientForm ? '正在打开患者表单' : '添加新患者',
               heroTag: 'patient_add_button',
-              child: const Icon(Icons.person_add_alt_1),
+              child:
+                  _openingPatientForm
+                      ? const CircularProgressIndicator(color: Colors.white)
+                      : const Icon(Icons.person_add_alt_1),
             ),
           ),
         ],
@@ -426,6 +442,19 @@ class _PatientsScreenState extends State<PatientsScreen>
   }
 
   void _showPatientDialog(BuildContext context, {Patient? patient}) async {
+    if (_openingPatientForm) return;
+    setState(() => _openingPatientForm = true);
+    try {
+      await _openPatientDialog(context, patient: patient);
+    } finally {
+      if (mounted) setState(() => _openingPatientForm = false);
+    }
+  }
+
+  Future<void> _openPatientDialog(
+    BuildContext context, {
+    Patient? patient,
+  }) async {
     if (patient == null) {
       try {
         final int maxMedicalRecordNumber =
@@ -442,7 +471,7 @@ class _PatientsScreenState extends State<PatientsScreen>
           AppLogger.info(
             '构建PatientFormSheet，传入初始病历号: $nextMedicalRecordNumber',
           );
-          Navigator.push(
+          await Navigator.push(
             context,
             MaterialPageRoute(
               builder:
@@ -473,7 +502,7 @@ class _PatientsScreenState extends State<PatientsScreen>
       } catch (error) {
         AppLogger.info('获取最大病历号出错: $error');
         if (context.mounted) {
-          Navigator.push(
+          await Navigator.push(
             context,
             MaterialPageRoute(
               builder:
@@ -503,7 +532,7 @@ class _PatientsScreenState extends State<PatientsScreen>
         }
       }
     } else {
-      Navigator.push(
+      await Navigator.push(
         context,
         MaterialPageRoute(
           builder:

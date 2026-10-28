@@ -153,11 +153,13 @@ class ConfigStorageService {
     }
 
     final confirmedTarget = settings['backupTargetV2'];
-    if (confirmedTarget is String)
+    if (confirmedTarget is String) {
       await prefs.setString('backupTargetV2', confirmedTarget);
+    }
     final targetHistory = settings['backupLastSuccessV2'];
-    if (targetHistory is Map)
+    if (targetHistory is Map) {
       await prefs.setString('backupLastSuccessV2', jsonEncode(targetHistory));
+    }
 
     // 保存数据备份路径
     if (settings.containsKey('backupPath')) {

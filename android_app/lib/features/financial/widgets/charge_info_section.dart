@@ -1,3 +1,4 @@
+import 'finance_ui_style.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:dentist_app/utils/datetime_formatter.dart';
@@ -72,11 +73,14 @@ class ChargeInfoSection extends StatelessWidget {
                 ),
                 readOnly: true,
                 onTap: () async {
-                  final date = await showDialog<DateTime>(
+                  final date = await showPickerSheet<DateTime>(
                     context: context,
                     builder: (BuildContext context) {
                       return ModernDatePickerDialog(
-                        initialDate: DateTimeFormatter.nowLocal(),
+                        accentColor: FinanceUiStyle.accent,
+                        initialDate:
+                            DateTime.tryParse(chargeDateController.text) ??
+                            DateTimeFormatter.nowLocal(),
                         firstDate: DateTime(2020),
                         lastDate: DateTimeFormatter.nowLocal().add(
                           const Duration(days: 365),
@@ -85,7 +89,7 @@ class ChargeInfoSection extends StatelessWidget {
                       );
                     },
                   );
-                  if (date != null) {
+                  if (date != null && context.mounted) {
                     chargeDateController.text = DateFormat(
                       'yyyy-MM-dd',
                     ).format(date);

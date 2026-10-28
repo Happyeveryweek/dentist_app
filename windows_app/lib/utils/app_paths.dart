@@ -152,10 +152,6 @@ class AppPaths {
     return path.join(cacheDirectory, 'thumbnails');
   }
 
-  /// 获取同步配置文件路径
-  static String get syncConfigPath {
-    return path.join(configDirectory, 'sync_config.json');
-  }
 
   /// 获取日志目录
   static String get logDirectory {

@@ -28,11 +28,6 @@ class AppPaths {
     return path.join(appPath, 'config');
   }
 
-  /// 同步配置文件路径
-  static Future<String> get syncConfigPath async {
-    final appPath = await appDataPath;
-    return path.join(appPath, 'sync_config.json');
-  }
 
   /// 首次安装默认独立库路径（应用私有目录）。
   static Future<String> get defaultStandaloneSqlitePath async {

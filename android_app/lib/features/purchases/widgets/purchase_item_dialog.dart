@@ -1,24 +1,50 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../models/purchase_item.dart';
-import '../../../models/material.dart';
 import '../../../providers/material_provider.dart';
 import '../../../widgets/toast_manager.dart';
 import '../../../utils/datetime_formatter.dart';
 import '../../../utils/app_logger.dart';
 import '../services/purchase_amount_formatter.dart';
+import 'purchase_ui_style.dart';
+import 'purchase_material_picker.dart';
 
 class PurchaseItemDialog extends StatefulWidget {
   final PurchaseItem? item;
   final bool isEditing;
-  final int? purchaseRecordId; // ✅ 新增：采购记录ID参数
+  final int? purchaseRecordId;
+
+  /// 身份条说明：新建内存 / 详情立即写库（仅展示，不改写入路径）
+  final bool persistImmediately;
 
   const PurchaseItemDialog({
     super.key,
     this.item,
     this.isEditing = false,
-    this.purchaseRecordId, // ✅ 新增：采购记录ID参数
+    this.purchaseRecordId,
+    this.persistImmediately = false,
   });
+
+  static Future<PurchaseItem?> show(
+    BuildContext context, {
+    PurchaseItem? item,
+    bool isEditing = false,
+    int? purchaseRecordId,
+    bool persistImmediately = false,
+  }) {
+    return showModalBottomSheet<PurchaseItem>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder:
+          (context) => PurchaseItemDialog(
+            item: item,
+            isEditing: isEditing,
+            purchaseRecordId: purchaseRecordId,
+            persistImmediately: persistImmediately,
+          ),
+    );
+  }
 
   @override
   State<PurchaseItemDialog> createState() => _PurchaseItemDialogState();
@@ -31,9 +57,9 @@ class _PurchaseItemDialogState extends State<PurchaseItemDialog> {
   final _unitPriceController = TextEditingController();
   final _unitController = TextEditingController();
   final _unitPriceFocusNode = FocusNode();
+  final _quantityFocusNode = FocusNode();
 
-  // 常用单位选项
-  final List<String> _commonUnits = [
+  static const List<String> _chipUnits = [
     '个',
     '件',
     '盒',
@@ -42,11 +68,9 @@ class _PurchaseItemDialogState extends State<PurchaseItemDialog> {
     '支',
     '副',
     '套',
-    '米',
-    '千克',
   ];
 
-  int? _selectedMaterialId; // 添加选中的材料ID
+  int? _selectedMaterialId;
   bool _isLoadingMaterials = false;
 
   @override
@@ -59,6 +83,13 @@ class _PurchaseItemDialogState extends State<PurchaseItemDialog> {
       _unitPriceController,
       '0',
     );
+    _setupFocusNodeAndController(_quantityFocusNode, _quantityController, '1');
+    _quantityController.addListener(_onAmountChanged);
+    _unitPriceController.addListener(_onAmountChanged);
+  }
+
+  void _onAmountChanged() {
+    if (mounted) setState(() {});
   }
 
   void _initializeControllers() {
@@ -69,7 +100,7 @@ class _PurchaseItemDialogState extends State<PurchaseItemDialog> {
       _quantityController.text = item.quantity.toString();
       _unitPriceController.text = item.unitPrice.toString();
       _unitController.text = item.unit ?? '个';
-      _selectedMaterialId = item.materialId; // 设置材料ID
+      _selectedMaterialId = item.materialId;
     } else {
       _quantityController.text = '1';
       _unitPriceController.text = '0';
@@ -111,7 +142,6 @@ class _PurchaseItemDialogState extends State<PurchaseItemDialog> {
     }
   }
 
-  // 显示材料搜索对话框（改为在弹窗内部通过 MaterialProvider 获取数据）
   Future<void> _showMaterialSearchDialog() async {
     final materialProvider = Provider.of<MaterialProvider>(
       context,
@@ -129,11 +159,9 @@ class _PurchaseItemDialogState extends State<PurchaseItemDialog> {
       return;
     }
 
-    final result = await showDialog<DentalMaterial>(
-      context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.3), // 设置半透明背景
-      barrierDismissible: true, // 允许点击背景关闭
-      builder: (context) => const _MaterialSearchDialog(),
+    final result = await PurchaseMaterialPicker.show(
+      context,
+      selectedMaterialId: _selectedMaterialId,
     );
 
     if (!mounted) {
@@ -147,7 +175,7 @@ class _PurchaseItemDialogState extends State<PurchaseItemDialog> {
         _unitPriceController.text = PurchaseAmountFormatter.formatInput(
           result.defaultPrice,
         );
-        _selectedMaterialId = result.id; // 更新选中的材料ID
+        _selectedMaterialId = result.id;
       });
     }
   }
@@ -170,416 +198,413 @@ class _PurchaseItemDialogState extends State<PurchaseItemDialog> {
     });
   }
 
+  InputDecoration _fieldDecoration({required String hintText, Widget? suffix}) {
+    return InputDecoration(
+      hintText: hintText,
+      hintStyle: const TextStyle(
+        color: Color(0xFF9CA3AF),
+        fontWeight: FontWeight.w600,
+        fontSize: 14.5,
+      ),
+      filled: true,
+      fillColor: PurchaseUiStyle.fieldBg,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(
+          color: PurchaseUiStyle.fieldBorder,
+          width: 1.5,
+        ),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(
+          color: PurchaseUiStyle.fieldBorder,
+          width: 1.5,
+        ),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: PurchaseUiStyle.accent, width: 1.5),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFFDC2626), width: 1.5),
+      ),
+      suffixIcon: suffix,
+    );
+  }
+
+  Widget _label(String text, {bool required = false}) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        children: [
+          Text(
+            text,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              color: Colors.grey[500],
+            ),
+          ),
+          if (required)
+            const Text(
+              ' *',
+              style: TextStyle(
+                color: Color(0xFFDC2626),
+                fontWeight: FontWeight.w800,
+                fontSize: 11.5,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final mediaQuery = MediaQuery.of(context);
-    final keyboardInset = mediaQuery.viewInsets.bottom;
-    final maxDialogHeight = (mediaQuery.size.height - keyboardInset - 32).clamp(
-      320.0,
-      mediaQuery.size.height * 0.85,
-    );
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    final unit = _unitController.text.trim();
+    final chipSelected = _chipUnits.contains(unit) ? unit : null;
 
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      backgroundColor: Colors.white, // 明确设置背景色
-      elevation: 8, // 增加阴影效果
-      insetPadding: const EdgeInsets.symmetric(
-        horizontal: 20,
-        vertical: 40,
-      ), // 设置边距
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottomInset),
       child: Container(
-        width: mediaQuery.size.width * 0.9,
-        constraints: BoxConstraints(maxWidth: 500, maxHeight: maxDialogHeight),
-        decoration: BoxDecoration(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.92,
+        ),
+        decoration: const BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.1),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
-            ),
-          ],
+          borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // 标题栏
+            const SizedBox(height: 10),
             Container(
-              padding: const EdgeInsets.all(16),
+              width: 40,
+              height: 4,
               decoration: BoxDecoration(
-                color: Theme.of(context).primaryColor,
-                borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(16),
-                  topRight: Radius.circular(16),
-                ),
+                color: const Color(0xFFE5E7EB),
+                borderRadius: BorderRadius.circular(4),
               ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
               child: Row(
                 children: [
-                  Icon(
-                    widget.isEditing ? Icons.edit : Icons.add_shopping_cart,
-                    color: Colors.white,
-                    size: 20,
+                  Container(
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(
+                      color: PurchaseUiStyle.accentSoft,
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: Icon(
+                      widget.isEditing ? Icons.edit_outlined : Icons.add,
+                      size: 16,
+                      color: PurchaseUiStyle.accent,
+                    ),
                   ),
                   const SizedBox(width: 8),
-                  Text(
-                    widget.isEditing ? '编辑采购项目' : '添加采购项目',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
+                  Expanded(
+                    child: Text(
+                      widget.isEditing ? '编辑采购项目' : '添加采购项目',
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                   ),
-                  const Spacer(),
                   IconButton(
-                    icon: const Icon(
-                      Icons.close,
-                      color: Colors.white,
-                      size: 20,
-                    ),
                     onPressed: () => Navigator.of(context).pop(),
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 32,
-                      minHeight: 32,
+                    icon: const Icon(Icons.close, color: Color(0xFF9CA3AF)),
+                    style: IconButton.styleFrom(
+                      backgroundColor: const Color(0xFFF3F5F9),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
                     ),
                   ),
                 ],
               ),
             ),
-
             Flexible(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.all(8),
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
                 keyboardDismissBehavior:
                     ScrollViewKeyboardDismissBehavior.onDrag,
                 child: Form(
                   key: _formKey,
                   child: Column(
-                    mainAxisSize: MainAxisSize.min, // 让内容紧凑排列
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // 材料名称
+                      _buildContextBar(),
+                      const SizedBox(height: 12),
+                      _label('材料名称', required: true),
+                      TextFormField(
+                        controller: _materialNameController,
+                        decoration: _fieldDecoration(
+                          hintText: '输入或从材料库选择',
+                          suffix: Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: Material(
+                              color: PurchaseUiStyle.accentSoft,
+                              borderRadius: BorderRadius.circular(9),
+                              child: InkWell(
+                                onTap:
+                                    _isLoadingMaterials
+                                        ? null
+                                        : _showMaterialSearchDialog,
+                                borderRadius: BorderRadius.circular(9),
+                                child: const SizedBox(
+                                  width: 30,
+                                  height: 30,
+                                  child: Icon(
+                                    Icons.search,
+                                    size: 16,
+                                    color: PurchaseUiStyle.accent,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        validator: (value) {
+                          if (value == null || value.trim().isEmpty) {
+                            return '请输入材料名称';
+                          }
+                          return null;
+                        },
+                        textInputAction: TextInputAction.next,
+                        onChanged: (_) => setState(() {}),
+                      ),
+                      const SizedBox(height: 12),
                       Row(
                         children: [
                           Expanded(
-                            child: TextFormField(
-                              controller: _materialNameController,
-                              decoration: const InputDecoration(
-                                labelText: '材料名称 *',
-                                prefixIcon: Icon(
-                                  Icons.inventory,
-                                  color: Colors.blue,
+                            child: _amountBox(
+                              label: '数量 *',
+                              color: PurchaseUiStyle.qtyBlue,
+                              bg: PurchaseUiStyle.qtyBlueBg,
+                              border: PurchaseUiStyle.qtyBlueBorder,
+                              child: TextFormField(
+                                controller: _quantityController,
+                                focusNode: _quantityFocusNode,
+                                keyboardType: TextInputType.number,
+                                style: const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w800,
+                                  color: PurchaseUiStyle.qtyBlue,
                                 ),
-                                border: OutlineInputBorder(),
-                                hintText: '请输入材料名称',
-                                contentPadding: EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 10,
-                                ), // 减少垂直padding
+                                decoration: const InputDecoration(
+                                  border: InputBorder.none,
+                                  isDense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                ),
+                                validator: (value) {
+                                  final quantity = int.tryParse(value ?? '');
+                                  if (quantity == null || quantity <= 0) {
+                                    return '数量必须大于0';
+                                  }
+                                  return null;
+                                },
+                                textInputAction: TextInputAction.next,
                               ),
-                              validator: (value) {
-                                if (value == null || value.trim().isEmpty) {
-                                  return '请输入材料名称';
-                                }
-                                return null;
-                              },
-                              textInputAction: TextInputAction.next,
                             ),
                           ),
                           const SizedBox(width: 8),
-                          IconButton(
-                            onPressed:
-                                _isLoadingMaterials
-                                    ? null
-                                    : _showMaterialSearchDialog,
-                            icon: const Icon(Icons.search, color: Colors.blue),
-                            tooltip: _isLoadingMaterials ? '材料库加载中' : '从材料库搜索',
-                            style: IconButton.styleFrom(
-                              backgroundColor: Colors.blue[50],
-                              padding: const EdgeInsets.all(8), // 进一步减少padding
-                            ),
-                          ),
-                        ],
-                      ),
-
-                      const SizedBox(height: 8), // 从12减少到8
-                      // 数量和单价行
-                      Row(
-                        children: [
-                          // 数量
                           Expanded(
-                            child: TextFormField(
-                              controller: _quantityController,
-                              decoration: const InputDecoration(
-                                labelText: '数量 *',
-                                prefixIcon: Icon(
-                                  Icons.format_list_numbered,
-                                  color: Colors.green,
-                                ),
-                                border: OutlineInputBorder(),
-                                hintText: '1',
-                                contentPadding: EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 10,
-                                ), // 进一步减少垂直padding
-                              ),
-                              keyboardType: TextInputType.number,
-                              validator: (value) {
-                                final quantity = int.tryParse(value ?? '');
-                                if (quantity == null || quantity <= 0) {
-                                  return '数量必须大于0';
-                                }
-                                return null;
-                              },
-                              textInputAction: TextInputAction.next,
-                            ),
-                          ),
-
-                          const SizedBox(width: 12),
-
-                          // 单价
-                          Expanded(
-                            child: TextFormField(
-                              controller: _unitPriceController,
-                              focusNode: _unitPriceFocusNode,
-                              decoration: const InputDecoration(
-                                labelText: '单价 *',
-                                prefixIcon: Icon(
-                                  Icons.attach_money,
-                                  color: Colors.orange,
-                                ),
-                                border: OutlineInputBorder(),
-                                hintText: '0',
-                                contentPadding: EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 10,
-                                ), // 进一步减少垂直padding
-                              ),
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                    decimal: true,
-                                  ),
-                              validator: (value) {
-                                final price = double.tryParse(value ?? '');
-                                if (price == null || price < 0) {
-                                  return '单价不能为负数';
-                                }
-                                return null;
-                              },
-                              textInputAction: TextInputAction.next,
-                            ),
-                          ),
-                        ],
-                      ),
-
-                      const SizedBox(height: 8), // 从12减少到8
-                      // 单位选择 - 紧贴底部按钮
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextFormField(
-                              controller: _unitController,
-                              decoration: const InputDecoration(
-                                labelText: '单位',
-                                prefixIcon: Icon(
-                                  Icons.category,
-                                  color: Colors.purple,
-                                ),
-                                border: OutlineInputBorder(),
-                                hintText: '个',
-                                contentPadding: EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 10,
-                                ), // 减少垂直padding
-                              ),
-                              validator: (value) {
-                                if (value == null || value.trim().isEmpty) {
-                                  return '请输入单位';
-                                }
-                                return null;
-                              },
-                            ),
-                          ),
-
-                          const SizedBox(width: 12),
-
-                          // 常用单位快速选择
-                          PopupMenuButton<String>(
-                            onSelected: (String unit) {
-                              setState(() {
-                                _unitController.text = unit;
-                              });
-                            },
-                            itemBuilder: (BuildContext context) {
-                              return _commonUnits.map((String unit) {
-                                return PopupMenuItem<String>(
-                                  value: unit,
-                                  child: Text(unit),
-                                );
-                              }).toList();
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 10,
-                              ), // 减少水平padding
-                              decoration: BoxDecoration(
-                                border: Border.all(color: Colors.grey.shade400),
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                              child: const Icon(
-                                Icons.arrow_drop_down,
-                                color: Colors.grey,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-
-                      // 预览信息 - 只在有内容时显示，减少空白
-                      if (_materialNameController.text.isNotEmpty) ...[
-                        const SizedBox(height: 8), // 减少间距
-                        // ✅ 显示临时ID提示（如果是新创建的采购记录）
-                        if (widget.purchaseRecordId == 0 &&
-                            !widget.isEditing) ...[
-                          Container(
-                            padding: const EdgeInsets.all(6),
-                            decoration: BoxDecoration(
-                              color: Colors.orange[50],
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: Colors.orange.shade200),
-                            ),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  Icons.info_outline,
-                                  color: Colors.orange[600],
-                                  size: 14,
-                                ),
-                                const SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(
-                                    '这是新采购记录的项目，保存采购记录时会自动分配ID',
-                                    style: TextStyle(
-                                      color: Colors.orange[700],
-                                      fontSize: 11,
+                            child: _amountBox(
+                              label: '单价 *',
+                              color: PurchaseUiStyle.priceOrange,
+                              bg: PurchaseUiStyle.priceOrangeBg,
+                              border: PurchaseUiStyle.priceOrangeBorder,
+                              child: TextFormField(
+                                controller: _unitPriceController,
+                                focusNode: _unitPriceFocusNode,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                      decimal: true,
                                     ),
-                                  ),
+                                style: const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w800,
+                                  color: PurchaseUiStyle.priceOrange,
                                 ),
-                              ],
+                                decoration: const InputDecoration(
+                                  prefixText: '¥ ',
+                                  prefixStyle: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF9CA3AF),
+                                  ),
+                                  border: InputBorder.none,
+                                  isDense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                ),
+                                validator: (value) {
+                                  final price = double.tryParse(value ?? '');
+                                  if (price == null || price < 0) {
+                                    return '单价不能为负数';
+                                  }
+                                  return null;
+                                },
+                                textInputAction: TextInputAction.next,
+                              ),
                             ),
                           ),
-                          const SizedBox(height: 6),
                         ],
-
-                        Container(
-                          padding: const EdgeInsets.all(8), // 从12减少到8
-                          decoration: BoxDecoration(
-                            color: Colors.blue[50],
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: Colors.blue.shade200),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '预览信息',
-                                style: TextStyle(
-                                  color: Colors.blue[700],
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 13, // 从14减少到13
-                                ),
-                              ),
-                              const SizedBox(height: 4), // 从6减少到4
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(
-                                    '材料名称: ${_materialNameController.text}',
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                    ), // 从14减少到13
-                                  ),
-                                  Text(
-                                    '数量: ${_quantityController.text}',
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                    ), // 从14减少到13
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 3), // 从4减少到3
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(
-                                    '单价: ¥${_unitPriceController.text}',
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                    ), // 从14减少到13
-                                  ),
-                                  Text(
-                                    '单位: ${_unitController.text}',
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                    ), // 从14减少到13
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 4), // 从6减少到4
-                              Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.all(6), // 从8减少到6
-                                decoration: BoxDecoration(
-                                  color: Colors.green[100],
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                child: Text(
-                                  '总价: ¥${_calculateTotalPrice()}',
-                                  style: TextStyle(
-                                    color: Colors.green[700],
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 14, // 从16减少到14
-                                  ),
-                                  textAlign: TextAlign.center,
-                                ),
-                              ),
-                            ],
+                      ),
+                      const SizedBox(height: 8),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: PurchaseUiStyle.totalGreenBg,
+                          borderRadius: BorderRadius.circular(11),
+                          border: Border.all(
+                            color: PurchaseUiStyle.totalGreenBorder,
                           ),
                         ),
-                      ],
+                        child: Row(
+                          children: [
+                            const Expanded(
+                              child: Text(
+                                '总价 (数量 × 单价，自动)',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: PurchaseUiStyle.accentDeep,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              '¥ ${_calculateTotalPrice()}',
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                color: PurchaseUiStyle.accentDark,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      _label('单位'),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final u in _chipUnits)
+                            GestureDetector(
+                              onTap: () {
+                                setState(() {
+                                  _unitController.text = u;
+                                });
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 11,
+                                  vertical: 7,
+                                ),
+                                decoration: BoxDecoration(
+                                  color:
+                                      chipSelected == u
+                                          ? PurchaseUiStyle.accentSoft
+                                          : const Color(0xFFF3F5F9),
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                    color:
+                                        chipSelected == u
+                                            ? PurchaseUiStyle.totalGreenBorder
+                                            : Colors.transparent,
+                                    width: 1.5,
+                                  ),
+                                ),
+                                child: Text(
+                                  u,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color:
+                                        chipSelected == u
+                                            ? PurchaseUiStyle.accentDeep
+                                            : const Color(0xFF6B7280),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      TextFormField(
+                        controller: _unitController,
+                        decoration: _fieldDecoration(
+                          hintText: '也可手填：版 / 桶 / 米 ...',
+                        ),
+                        onChanged: (_) => setState(() {}),
+                        validator: (value) {
+                          if (value == null || value.trim().isEmpty) {
+                            return '请输入单位';
+                          }
+                          return null;
+                        },
+                      ),
                     ],
                   ),
                 ),
               ),
             ),
-
-            // 底部按钮 - 紧贴表单内容，减少padding
-            Container(
-              padding: const EdgeInsets.all(8), // 从12减少到8
-              decoration: BoxDecoration(
-                color: Colors.grey[50],
-                borderRadius: const BorderRadius.only(
-                  bottomLeft: Radius.circular(16),
-                  bottomRight: Radius.circular(16),
-                ),
-              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
               child: Row(
                 children: [
-                  Expanded(
-                    child: OutlinedButton(
+                  SizedBox(
+                    width: 96,
+                    height: 46,
+                    child: ElevatedButton(
                       onPressed: () => Navigator.of(context).pop(),
-                      child: const Text('取消'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: PurchaseUiStyle.tealCancel,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      child: const Text(
+                        '取消',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 16),
+                  const SizedBox(width: 10),
                   Expanded(
-                    child: ElevatedButton(
-                      onPressed: _savePurchaseItem,
-                      child: Text(widget.isEditing ? '更新' : '添加'),
+                    child: SizedBox(
+                      height: 46,
+                      child: ElevatedButton(
+                        onPressed: _savePurchaseItem,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: PurchaseUiStyle.accent,
+                          foregroundColor: Colors.white,
+                          elevation: 4,
+                          shadowColor: PurchaseUiStyle.accent.withValues(
+                            alpha: 0.35,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        child: Text(
+                          widget.isEditing ? '更新' : '添加',
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -587,6 +612,104 @@ class _PurchaseItemDialogState extends State<PurchaseItemDialog> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildContextBar() {
+    final persist = widget.persistImmediately;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: const Color(0xFFE8ECF2), width: 1.5),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              gradient: PurchaseUiStyle.accentGradient,
+            ),
+            child: const Icon(
+              Icons.shopping_cart_outlined,
+              color: Colors.white,
+              size: 16,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '挂在当前采购单',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 1),
+                Text(
+                  persist ? '详情内立即写入' : '新建时先入内存；详情内立即写入',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF9CA3AF),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF1F5F9),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: const Text(
+              '上下文',
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w800,
+                color: Color(0xFF94A3B8),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _amountBox({
+    required String label,
+    required Color color,
+    required Color bg,
+    required Color border,
+    required Widget child,
+  }) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(11, 10, 11, 8),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: border, width: 1.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: color,
+            ),
+          ),
+          const SizedBox(height: 4),
+          child,
+        ],
       ),
     );
   }
@@ -614,12 +737,9 @@ class _PurchaseItemDialogState extends State<PurchaseItemDialog> {
     final unit = _unitController.text.trim();
     final totalPrice = quantity * unitPrice;
 
-    // ✅ 对于新创建的采购记录，允许使用临时ID 0
-    // 在保存采购记录时会重新设置正确的ID
     final purchaseRecordId =
         widget.purchaseRecordId ?? widget.item?.purchaseRecordId ?? 0;
 
-    // ✅ 只有在编辑现有项目且没有有效ID时才报错
     if (widget.isEditing && purchaseRecordId <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -632,7 +752,7 @@ class _PurchaseItemDialogState extends State<PurchaseItemDialog> {
 
     final purchaseItem = PurchaseItem(
       id: widget.item?.id,
-      purchaseRecordId: purchaseRecordId, // ✅ 使用正确的采购记录ID
+      purchaseRecordId: purchaseRecordId,
       materialId: _selectedMaterialId,
       materialName: materialName,
       quantity: quantity,
@@ -648,405 +768,14 @@ class _PurchaseItemDialogState extends State<PurchaseItemDialog> {
 
   @override
   void dispose() {
+    _quantityController.removeListener(_onAmountChanged);
+    _unitPriceController.removeListener(_onAmountChanged);
     _materialNameController.dispose();
     _quantityController.dispose();
     _unitPriceController.dispose();
     _unitController.dispose();
+    _unitPriceFocusNode.dispose();
+    _quantityFocusNode.dispose();
     super.dispose();
-  }
-}
-
-// 材料搜索对话框（内部通过 MaterialProvider 获取数据以使用数据源 + 缓存 + 动态连接）
-class _MaterialSearchDialog extends StatefulWidget {
-  const _MaterialSearchDialog();
-
-  @override
-  State<_MaterialSearchDialog> createState() => _MaterialSearchDialogState();
-}
-
-class _MaterialSearchDialogState extends State<_MaterialSearchDialog> {
-  final TextEditingController _searchController = TextEditingController();
-  List<DentalMaterial> _filteredMaterials = [];
-  List<DentalMaterial> _allMaterials = [];
-  String _searchQuery = '';
-  bool _isLoading = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadMaterials();
-  }
-
-  Future<void> _loadMaterials() async {
-    if (mounted) {
-      setState(() {
-        _isLoading = true;
-      });
-    }
-
-    try {
-      final materialProvider = Provider.of<MaterialProvider>(
-        context,
-        listen: false,
-      );
-      final ready = await materialProvider.ensureReady();
-      if (!ready) {
-        _allMaterials = [];
-        _filteredMaterials = [];
-        return;
-      }
-      final materials = await materialProvider.getAllMaterials();
-      _allMaterials = materials;
-      _filteredMaterials = List.from(_allMaterials);
-    } catch (e) {
-      AppLogger.info('加载材料失败: $e');
-      _allMaterials = [];
-      _filteredMaterials = [];
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
-      }
-    }
-  }
-
-  void _filterMaterials(String query) async {
-    setState(() {
-      _searchQuery = query.trim();
-    });
-
-    if (_searchQuery.isEmpty) {
-      setState(() {
-        _filteredMaterials = List.from(_allMaterials);
-      });
-      return;
-    }
-
-    try {
-      final materialProvider = Provider.of<MaterialProvider>(
-        context,
-        listen: false,
-      );
-      // 使用 provider 的 searchMaterials（会走 data source + 缓存）
-      final results = await materialProvider.searchMaterials(_searchQuery);
-      setState(() {
-        _filteredMaterials = results;
-      });
-    } catch (e) {
-      AppLogger.info('搜索材料失败: $e');
-      // 本地过滤作为回退
-      setState(() {
-        _filteredMaterials =
-            _allMaterials.where((DentalMaterial material) {
-              final nameMatch = material.materialName.toLowerCase().contains(
-                _searchQuery.toLowerCase(),
-              );
-              final codeMatch =
-                  material.materialCode?.toLowerCase().contains(
-                    _searchQuery.toLowerCase(),
-                  ) ??
-                  false;
-              final supplierMatch =
-                  material.supplier?.toLowerCase().contains(
-                    _searchQuery.toLowerCase(),
-                  ) ??
-                  false;
-              return nameMatch || codeMatch || supplierMatch;
-            }).toList();
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Container(
-        width: MediaQuery.of(context).size.width * 0.9,
-        constraints: BoxConstraints(
-          maxWidth: 500,
-          maxHeight: MediaQuery.of(context).size.height * 0.6, // 从0.7减少到0.6
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // 标题栏
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Theme.of(context).primaryColor,
-                borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(16),
-                  topRight: Radius.circular(16),
-                ),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.search, color: Colors.white, size: 20),
-                  const SizedBox(width: 8),
-                  const Text(
-                    '选择材料',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const Spacer(),
-                  IconButton(
-                    icon: const Icon(
-                      Icons.close,
-                      color: Colors.white,
-                      size: 20,
-                    ),
-                    onPressed: () => Navigator.of(context).pop(),
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 32,
-                      minHeight: 32,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            // 搜索框 - 减少margin
-            Container(
-              margin: const EdgeInsets.all(12), // 从16减少到12
-              child: TextField(
-                controller: _searchController,
-                decoration: InputDecoration(
-                  labelText: '搜索材料',
-                  prefixIcon: const Icon(Icons.search, color: Colors.grey),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                    borderSide: BorderSide(color: Colors.grey.shade300),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                    borderSide: BorderSide(color: Colors.grey.shade300),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                    borderSide: BorderSide(
-                      color: Colors.blue.shade500,
-                      width: 2,
-                    ),
-                  ),
-                  hintText: '输入材料名称、编码或供应商',
-                  hintStyle: TextStyle(color: Colors.grey[400]),
-                  filled: true,
-                  fillColor: Colors.grey[50],
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 10,
-                  ), // 减少垂直padding
-                  suffixIcon:
-                      _searchQuery.isNotEmpty
-                          ? IconButton(
-                            icon: const Icon(Icons.clear, color: Colors.grey),
-                            onPressed: () {
-                              _searchController.clear();
-                              _filterMaterials('');
-                            },
-                          )
-                          : null,
-                ),
-                onChanged: _filterMaterials,
-                autofocus: true, // 自动聚焦到搜索框
-              ),
-            ),
-
-            // 搜索结果统计 - 减少margin
-            if (_searchQuery.isNotEmpty)
-              Container(
-                margin: const EdgeInsets.symmetric(horizontal: 12), // 从16减少到12
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ), // 减少垂直padding
-                decoration: BoxDecoration(
-                  color: Colors.blue[50],
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: Colors.blue.shade200),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.info_outline, color: Colors.blue[600], size: 16),
-                    const SizedBox(width: 8),
-                    Text(
-                      '找到 ${_filteredMaterials.length} 个材料',
-                      style: TextStyle(
-                        color: Colors.blue[700],
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    const Spacer(),
-                    Text(
-                      '共 ${_allMaterials.length} 个材料',
-                      style: TextStyle(color: Colors.blue[600], fontSize: 12),
-                    ),
-                  ],
-                ),
-              ),
-            // 材料列表 - 减少padding
-            Flexible(
-              child:
-                  _isLoading
-                      ? const Center(child: CircularProgressIndicator())
-                      : _filteredMaterials.isEmpty
-                      ? Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              _searchQuery.isEmpty
-                                  ? Icons.inventory_2
-                                  : Icons.search_off,
-                              size: 48,
-                              color: Colors.grey,
-                            ),
-                            const SizedBox(height: 12), // 从16减少到12
-                            Text(
-                              _searchQuery.isEmpty ? '暂无材料' : '未找到匹配的材料',
-                              style: const TextStyle(color: Colors.grey),
-                            ),
-                            if (_searchQuery.isNotEmpty) ...[
-                              const SizedBox(height: 6), // 从8减少到6
-                              Text(
-                                '尝试使用其他关键词搜索',
-                                style: TextStyle(
-                                  color: Colors.grey[500],
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      )
-                      : ListView.builder(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                        ), // 从16减少到12
-                        itemCount: _filteredMaterials.length,
-                        itemBuilder: (context, index) {
-                          final DentalMaterial material =
-                              _filteredMaterials[index];
-                          return Card(
-                            margin: const EdgeInsets.only(bottom: 6), // 从8减少到6
-                            child: Padding(
-                              padding: const EdgeInsets.all(10), // 从12减少到10
-                              child: Row(
-                                children: [
-                                  // 材料图标
-                                  Container(
-                                    width: 36, // 从40减少到36
-                                    height: 36, // 从40减少到36
-                                    decoration: BoxDecoration(
-                                      color: Colors.blue[100],
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Icon(
-                                      Icons.inventory,
-                                      color: Colors.blue[700],
-                                      size: 18,
-                                    ), // 从20减少到18
-                                  ),
-                                  const SizedBox(width: 10), // 从12减少到10
-                                  // 材料信息
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          material.materialName,
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.w600,
-                                            fontSize: 14,
-                                          ),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                        const SizedBox(height: 3), // 从4减少到3
-                                        if (material.materialCode != null) ...[
-                                          Text(
-                                            '编码: ${material.materialCode}',
-                                            style: TextStyle(
-                                              color: Colors.grey[600],
-                                              fontSize: 12,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 1), // 从2减少到1
-                                        ],
-                                        Row(
-                                          children: [
-                                            Text(
-                                              '单位: ${material.unit ?? '未设置'}',
-                                              style: TextStyle(
-                                                color: Colors.grey[600],
-                                                fontSize: 12,
-                                              ),
-                                            ),
-                                            const SizedBox(
-                                              width: 12,
-                                            ), // 从16减少到12
-                                            Text(
-                                              '价格: ${PurchaseAmountFormatter.formatCurrency(material.defaultPrice)}',
-                                              style: TextStyle(
-                                                color: Colors.grey[600],
-                                                fontSize: 12,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                        if (material.supplier?.isNotEmpty ==
-                                            true) ...[
-                                          const SizedBox(height: 1), // 从2减少到1
-                                          Text(
-                                            '供应商: ${material.supplier}',
-                                            style: TextStyle(
-                                              color: Colors.grey[600],
-                                              fontSize: 12,
-                                            ),
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ),
-
-                                  // 选择按钮
-                                  ElevatedButton(
-                                    onPressed:
-                                        () =>
-                                            Navigator.of(context).pop(material),
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: Colors.blue[600],
-                                      foregroundColor: Colors.white,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 14,
-                                        vertical: 6,
-                                      ), // 减少padding
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                    ),
-                                    child: const Text('选择'),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 }

@@ -181,7 +181,7 @@ void main() {
       ),
     );
     expect(find.text('2026-10-20'), findsOneWidget);
-    expect(find.text('创建医生: 会话医生'), findsOneWidget);
+    expect(find.text('创建医生：会话医生'), findsOneWidget);
     expect(find.text('种植一期'), findsOneWidget);
     expect(find.text('只写横线'), findsOneWidget);
     expect(tester.takeException(), isNull);

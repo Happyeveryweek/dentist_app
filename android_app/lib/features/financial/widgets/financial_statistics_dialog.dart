@@ -1,3 +1,4 @@
+import 'finance_ui_style.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -310,10 +311,11 @@ class _FinancialStatisticsDialogState extends State<FinancialStatisticsDialog>
 
   /// 显示自定义日期选择器 - 使用新的美观组件
   Future<void> _showCustomDatePicker() async {
-    await showDialog(
+    await showPickerSheet(
       context: context,
       builder:
           (context) => ModernDateRangePicker(
+            accentColor: FinanceUiStyle.accent,
             initialStartDate: _startDate,
             initialEndDate: _endDate,
             firstDate: DateTime(2020),
@@ -321,6 +323,7 @@ class _FinancialStatisticsDialogState extends State<FinancialStatisticsDialog>
               const Duration(days: 365),
             ),
             onDateRangeSelected: (startDate, endDate) {
+              if (!mounted) return;
               setState(() {
                 _startDate = startDate;
                 _endDate = endDate;
@@ -373,7 +376,7 @@ class _FinancialStatisticsDialogState extends State<FinancialStatisticsDialog>
                   title: '患者数',
                   value: uniquePatients.toString(),
                   icon: Icons.people_outline,
-                  color: const Color(0xFF7C3AED),
+                  color: FinanceUiStyle.accent,
                   prefix: '',
                   unit: '人',
                   obscure: _hideAmounts,
@@ -385,7 +388,7 @@ class _FinancialStatisticsDialogState extends State<FinancialStatisticsDialog>
                   title: '记录数',
                   value: totalItems.toString(),
                   icon: Icons.receipt_long_outlined,
-                  color: const Color(0xFF2563EB),
+                  color: FinanceUiStyle.accent,
                   prefix: '',
                   unit: '条收费项',
                   obscure: _hideAmounts,
@@ -473,7 +476,7 @@ class _FinancialStatisticsDialogState extends State<FinancialStatisticsDialog>
                     for (final m in months) monthlyData[m]?['collected'] ?? 0.0,
                   ],
                   color: StatsMobileTheme.financeAccent,
-                  fillTop: const Color(0xFF1A73E8),
+                  fillTop: FinanceUiStyle.accent,
                 ),
               ],
             ),
@@ -721,7 +724,7 @@ class _FinancialStatisticsDialogState extends State<FinancialStatisticsDialog>
                               minHeight: 5,
                               backgroundColor: const Color(0xFFE5EAF2),
                               valueColor: const AlwaysStoppedAnimation(
-                                Color(0xFF1A73E8),
+                                FinanceUiStyle.accent,
                               ),
                             ),
                           ),

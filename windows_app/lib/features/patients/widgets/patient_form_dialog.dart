@@ -419,13 +419,11 @@ class _PatientFormDialogState extends State<PatientFormDialog> {
 
   Future<void> _selectAppointmentDate(DentalChartRow row) async {
     final draft = _formState.appointmentDraftFor(row);
-    final picked = await showDialog<DateTime>(
-      context: context,
-      builder: (context) => ModernDatePickerDialog(
-        initialDate: draft.appointmentDateTime,
-        firstDate: DateTime.now(),
-        lastDate: DateTime(2100),
-      ),
+    final picked = await ModernDatePickerDialog.show(
+      context,
+      initialDate: draft.appointmentDateTime,
+      firstDate: DateTime.now(),
+      lastDate: DateTime(2100),
     );
     if (picked == null || !mounted) return;
     setState(() {
@@ -442,25 +440,19 @@ class _PatientFormDialogState extends State<PatientFormDialog> {
 
   Future<void> _selectAppointmentTime(DentalChartRow row) async {
     final draft = _formState.appointmentDraftFor(row);
-    await showDialog<void>(
-      context: context,
-      builder: (context) => ModernTimePickerDialog(
-        initialTime: TimeOfDay.fromDateTime(draft.appointmentDateTime),
-        onTimeSelected: (time) {
-          setState(() {
-            final current = draft.appointmentDateTime;
-            draft.appointmentDateTime = DateTime(
-              current.year,
-              current.month,
-              current.day,
-              time.hour,
-              time.minute,
-            );
-          });
-          Navigator.of(context).pop();
-        },
-      ),
-    );
+    final time = await ModernTimePickerDialog.show(context,
+        initialTime: TimeOfDay.fromDateTime(draft.appointmentDateTime));
+    if (time == null || !mounted) return;
+    setState(() {
+      final current = draft.appointmentDateTime;
+      draft.appointmentDateTime = DateTime(
+        current.year,
+        current.month,
+        current.day,
+        time.hour,
+        time.minute,
+      );
+    });
   }
 
   List<Map<String, Object?>> _appointmentCommandFields() {
@@ -584,15 +576,11 @@ class _PatientFormDialogState extends State<PatientFormDialog> {
   }
 
   Future<void> _selectDate(BuildContext context) async {
-    final DateTime? picked = await showDialog<DateTime>(
-      context: context,
-      builder: (BuildContext context) {
-        return ModernDatePickerDialog(
-          initialDate: _formState.firstVisitDate,
-          firstDate: DateTime(2000),
-          lastDate: DateTime.now(),
-        );
-      },
+    final DateTime? picked = await ModernDatePickerDialog.show(
+      context,
+      initialDate: _formState.firstVisitDate,
+      firstDate: DateTime(2000),
+      lastDate: DateTime.now(),
     );
 
     if (picked != null && picked != _formState.firstVisitDate) {
@@ -604,15 +592,11 @@ class _PatientFormDialogState extends State<PatientFormDialog> {
 
   Future<void> _selectChartDate(
       BuildContext context, DentalChartRow row) async {
-    final DateTime? picked = await showDialog<DateTime>(
-      context: context,
-      builder: (BuildContext context) {
-        return ModernDatePickerDialog(
-          initialDate: row.date,
-          firstDate: DateTime(2000),
-          lastDate: DateTime.now().add(const Duration(days: 365)),
-        );
-      },
+    final DateTime? picked = await ModernDatePickerDialog.show(
+      context,
+      initialDate: row.date,
+      firstDate: DateTime(2000),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
     );
 
     if (picked != null && picked != row.date) {

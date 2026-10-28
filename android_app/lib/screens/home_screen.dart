@@ -387,7 +387,7 @@ class BusinessManagementTabs extends StatelessWidget {
           label: '财务',
           index: 0,
           selected: selectedIndex == 0,
-          color: const Color(0xFF1A73E8),
+          color: AppTheme.financeAccent,
         ),
         const SizedBox(width: 8),
         _buildCompactTab(

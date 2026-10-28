@@ -1,3 +1,4 @@
+import 'finance_ui_style.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -76,7 +77,7 @@ class FinancialStatisticsCard extends StatelessWidget {
                                 '患者数',
                                 '$patientCount',
                                 Icons.people,
-                                Colors.purple,
+                                FinanceUiStyle.accent,
                               ),
                             ),
                             Expanded(

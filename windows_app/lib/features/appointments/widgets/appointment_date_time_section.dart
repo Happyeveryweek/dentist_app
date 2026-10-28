@@ -1,3 +1,4 @@
+import '../../../widgets/desktop_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
 import '../../../widgets/themed_dialog_shell.dart';
@@ -87,33 +88,34 @@ class _LabeledTapField extends StatelessWidget {
         const SizedBox(height: 5),
         Material(
           color: Colors.transparent,
-          child: InkWell(
-            mouseCursor: SystemMouseCursors.click,
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(10),
-            child: Ink(
-              height: 36,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              decoration: BoxDecoration(
-                color: tokens.inputBackground,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: tokens.border),
-              ),
-              child: Row(
-                children: [
-                  Icon(icon, size: 16, color: tokens.textMuted),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(value,
-                        style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                            color: context.colors.onSurface)),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          child: Builder(
+              builder: (anchorContext) => InkWell(
+                    mouseCursor: SystemMouseCursors.click,
+                    onTap: () => DesktopPicker.at(anchorContext, onTap),
+                    borderRadius: BorderRadius.circular(10),
+                    child: Ink(
+                      height: 36,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      decoration: BoxDecoration(
+                        color: tokens.inputBackground,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: tokens.border),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(icon, size: 16, color: tokens.textMuted),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(value,
+                                style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w500,
+                                    color: context.colors.onSurface)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )),
         ),
       ],
     );

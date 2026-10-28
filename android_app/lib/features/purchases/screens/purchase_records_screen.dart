@@ -106,7 +106,7 @@ class _PurchaseRecordsScreenState extends State<PurchaseRecordsScreen> {
       ),
       floatingActionButton: FloatingActionButton(
         onPressed: () => _showAddPurchaseRecordDialog(context),
-        backgroundColor: Theme.of(context).primaryColor,
+        backgroundColor: const Color(0xFF16A34A),
         heroTag: 'purchase_add_button',
         child: const Icon(Icons.add, color: Colors.white),
       ),
@@ -368,13 +368,9 @@ class _PurchaseRecordsScreenState extends State<PurchaseRecordsScreen> {
     }
   }
 
-  /// 显示添加采购记录对话框
+  /// 列表 FAB：整页添加采购记录
   void _showAddPurchaseRecordDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      barrierDismissible: false, // 防止误触关闭
-      builder: (context) => const PurchaseRecordDialog(),
-    ).then((result) {
+    PurchaseRecordDialog.openAddPage(context).then((result) {
       if (result == true) {
         AppLogger.info('🔄 采购记录添加成功，正在刷新数据...');
         // 延迟刷新，确保数据库操作完成

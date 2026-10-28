@@ -12,6 +12,8 @@ class MedicalSemanticColors {
   static const Color femaleGender = Color(0xFFE91E63);
   static const Color maleGender = Color(0xFF2196F3);
   static const Color unknownGender = Color(0xFFBDBDBD);
+  static const Color patientFemaleMuted = Color(0xFFBF637A);
+  static const Color patientMaleMuted = Color(0xFF447BA6);
 
   // Medical record template category base colors.
   static const Color dentalDisease = Color(0xFF2196F3);

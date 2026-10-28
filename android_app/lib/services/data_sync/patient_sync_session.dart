@@ -1010,14 +1010,20 @@ class PatientSyncSession implements SyncSession {
   }
 
   void markOffline(String message) {
+    final alreadyOffline = offline;
+    final previousNotice = degradedNotice;
     offline = true;
     degradedNotice = message;
-    _notifyStateChanged();
     SyncRuntime.instance.coordinator.reconnectProbe = probe;
     SyncRuntime.instance.coordinator.setReconnectInterval(
       reconnectSeconds,
       persistedKnown: true,
     );
+    // Repeated probe failures while already offline must not wipe
+    // presentation caches (ReplicaProviderMixin clears on every notify).
+    if (!alreadyOffline || previousNotice != message) {
+      _notifyStateChanged();
+    }
   }
 
   Future<SyncRunResult> recoverAfterAuthentication(int userId) async {
@@ -2076,35 +2082,40 @@ class PatientSyncSession implements SyncSession {
   }
 
   Future<List<String>> _openDependencies(Transaction txn, String root) async {
+    final operation = (await _readOpenDependencies(txn))[root];
+    return operation == null ? const [] : [operation];
+  }
+
+  Future<Map<String, String>> _readOpenDependencies(Transaction txn) async {
     final rows = await txn.query(
       'app_local_outbox',
       columns: ['operation_id', 'payload_json'],
       where: "status IN ('pending', 'sending', 'prepared')",
       orderBy: 'local_seq',
     );
-    final matches = <String>[];
+    final matches = <String, String>{};
     for (final row in rows) {
       final raw = row['payload_json'];
       if (raw is! String) continue;
       final decoded = jsonDecode(raw);
       if (decoded is! Map) continue;
       final body = decoded['payload'];
-      if (body is Map &&
-          (body['root_ref'] == root ||
-              (body['children'] is Map &&
-                  (body['children'] as Map).values.any(
-                    (children) =>
-                        children is List &&
-                        children.any(
-                          (child) => child is Map && child['ref'] == root,
-                        ),
-                  )))) {
-        final operationId = row['operation_id'];
-        if (operationId is String) matches.add(operationId);
+      final operationId = row['operation_id'];
+      if (body is! Map || operationId is! String) continue;
+      final root = body['root_ref'];
+      if (root is String) matches[root] = operationId;
+      final children = body['children'];
+      if (children is! Map) continue;
+      for (final group in children.values) {
+        if (group is! List) continue;
+        for (final child in group) {
+          if (child is! Map) continue;
+          final ref = child['ref'];
+          if (ref is String) matches[ref] = operationId;
+        }
       }
     }
-    if (matches.isEmpty) return const [];
-    return [matches.last];
+    return matches;
   }
 
   Future<void> _writeLocalState(

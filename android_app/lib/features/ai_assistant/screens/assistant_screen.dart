@@ -14,6 +14,8 @@ import '../../../providers/purchase_provider.dart';
 import '../../../providers/user_provider.dart';
 import '../../../widgets/confirm_dialogs.dart';
 import '../../../widgets/modern_date_picker.dart';
+import '../../../theme/app_theme.dart';
+import '../../purchases/widgets/purchase_ui_style.dart';
 import '../../../widgets/toast_manager.dart';
 import '../ai_assistant_controller.dart';
 import '../ai_rules.dart';
@@ -2754,13 +2756,14 @@ class _AssistantScreenState extends State<AssistantScreen> {
     String? value;
     if (sheetFix && field == 'date') {
       final seen = parseDateOnly(item.fields['dateRaw']?.toString());
-      final picked = await showDialog<DateTime>(
+      final picked = await showPickerSheet<DateTime>(
         context: context,
         builder:
             (_) => ModernDatePickerDialog(
               initialDate:
                   seen ?? controller.document?.anchorDate ?? DateTime.now(),
               title: '${head.label} 采购日期',
+              accentColor: PurchaseUiStyle.accent,
             ),
       );
       if (picked == null) return;
@@ -5444,12 +5447,13 @@ class _AssistantScreenState extends State<AssistantScreen> {
   }
 
   Future<void> _resolveAppointmentDate(DraftItem item) async {
-    final picked = await showDialog<DateTime>(
+    final picked = await showPickerSheet<DateTime>(
       context: context,
       builder:
           (_) => ModernDatePickerDialog(
             initialDate: controller.document?.anchorDate ?? DateTime.now(),
             title: '${item.label} 预约日期',
+            accentColor: AppTheme.pageAppointment,
           ),
     );
     if (picked == null || !mounted) return;

@@ -3,9 +3,9 @@ import 'package:intl/intl.dart';
 import '../../../widgets/app_card.dart';
 import '../../../widgets/single_line_amount_text.dart';
 import '../../../models/financial_item.dart';
+import 'finance_ui_style.dart';
 
 /// 财务统计卡片组件
-/// 职责：显示财务统计信息卡片
 class FinancialSummaryCard extends StatelessWidget {
   final List<FinancialItem> items;
 
@@ -15,7 +15,7 @@ class FinancialSummaryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final totalReceivable = items.fold<double>(
       0.0,
-      (sum, item) => sum + item.itemPrice, // 与Windows端一致，不乘数量
+      (sum, item) => sum + item.itemPrice,
     );
     final totalCollected = items.fold<double>(
       0.0,
@@ -29,37 +29,63 @@ class FinancialSummaryCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              '财务统计',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            Row(
+              children: [
+                Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    color: FinanceUiStyle.accentSoft,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(
+                    Icons.bar_chart_rounded,
+                    size: 16,
+                    color: FinanceUiStyle.accent,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                const Text(
+                  '财务统计',
+                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
+                ),
+              ],
             ),
-            const SizedBox(height: 16),
-            // 显示应收费、已收费、欠费
+            const SizedBox(height: 12),
             Row(
               children: [
                 Expanded(
-                  child: _buildStatItem(
-                    '应收费',
-                    '¥${NumberFormat('#,##0').format(totalReceivable)}',
-                    Icons.account_balance_wallet,
-                    Colors.green.shade600,
+                  child: _statTile(
+                    '应收',
+                    totalReceivable,
+                    FinanceUiStyle.dueGreenBg,
+                    FinanceUiStyle.dueGreenBorder,
+                    FinanceUiStyle.dueGreen,
                   ),
                 ),
+                const SizedBox(width: 8),
                 Expanded(
-                  child: _buildStatItem(
-                    '已收费',
-                    '¥${NumberFormat('#,##0').format(totalCollected)}',
-                    Icons.payment,
-                    Colors.orange.shade600,
+                  child: _statTile(
+                    '已收',
+                    totalCollected,
+                    FinanceUiStyle.paidOrangeBg,
+                    FinanceUiStyle.paidOrangeBorder,
+                    FinanceUiStyle.paidOrange,
                   ),
                 ),
+                const SizedBox(width: 8),
                 Expanded(
-                  child: _buildStatItem(
-                    '总欠费',
-                    '¥${NumberFormat('#,##0').format(totalOutstanding)}',
-                    Icons.money_off,
+                  child: _statTile(
+                    '欠费',
+                    totalOutstanding,
                     totalOutstanding > 0
-                        ? Colors.red.shade600
+                        ? FinanceUiStyle.debtRedBg
+                        : const Color(0xFFF8FAFC),
+                    totalOutstanding > 0
+                        ? FinanceUiStyle.debtRedBorder
+                        : const Color(0xFFE2E8F0),
+                    totalOutstanding > 0
+                        ? FinanceUiStyle.debtRed
                         : Colors.grey.shade600,
                   ),
                 ),
@@ -71,33 +97,43 @@ class FinancialSummaryCard extends StatelessWidget {
     );
   }
 
-  Widget _buildStatItem(
+  Widget _statTile(
     String title,
-    String value,
-    IconData icon,
+    double amount,
+    Color bg,
+    Color border,
     Color color,
   ) {
-    return Column(
-      children: [
-        Icon(icon, size: 32, color: color),
-        const SizedBox(height: 6),
-        Text(
-          title,
-          style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 2),
-        SingleLineAmountText(
-          text: value,
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.bold,
-            color: color,
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 8),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: border, width: 1.5),
+      ),
+      child: Column(
+        children: [
+          Text(
+            title,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: color,
+            ),
           ),
-          textAlign: TextAlign.center,
-          alignment: Alignment.center,
-        ),
-      ],
+          const SizedBox(height: 5),
+          SingleLineAmountText(
+            text: '¥${NumberFormat('#,##0').format(amount)}',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: color,
+            ),
+            textAlign: TextAlign.center,
+            alignment: Alignment.center,
+          ),
+        ],
+      ),
     );
   }
 }

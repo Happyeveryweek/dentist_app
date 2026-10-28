@@ -27,15 +27,65 @@ class AppTheme {
   static const Color errorColor = Color(0xFFEA4335);
   static const Color infoColor = Color(0xFF4285F4);
 
-  static const Color navigationBusiness = Color(0xFF7C3AED);
+  static const Color navigationBusiness = pageBusiness;
   static const Color navigationSettings = Color(0xFFEA580C);
 
   // 五页统一头部 / 底栏选中强调色
   static const Color pageDashboard = Color(0xFF1A73E8);
   static const Color pagePatient = Color(0xFF0D9488);
   static const Color pageAppointment = Color(0xFF2563EB);
-  static const Color pageBusiness = Color(0xFF7C3AED);
+  static const Color pageBusiness = Color(0xFF876C7F);
   static const Color pageSettings = Color(0xFFEA580C);
+
+  // 患者详情与账号管理的卡片、表单语义色。
+  static const Color managementBackground = Color(0xFFF4F6FA);
+  static const Color managementBorder = Color(0xFFE5EBF3);
+  static const Color managementField = Color(0xFFF7F8FB);
+  static const Color userAccent = Color(0xFF2563EB);
+  static const Color userSoft = Color(0xFFEDF3FF);
+  static const Color patientSoft = Color(0xFFEAF8F5);
+  static const Color financeAccent = pageBusiness;
+  static const Color financeSoft = Color(0xFFF4EDF1);
+  static const Color financeBorder = Color(0xFFE1D3DC);
+  static const List<Color> financeGradient = [financeAccent, Color(0xFFAC98A5)];
+
+  /// 患者页面的交互控件统一使用模块色，不继承全局蓝色／紫色选中态。
+  static ThemeData patientTheme(ThemeData base) => base.copyWith(
+    primaryColor: pagePatient,
+    colorScheme: base.colorScheme.copyWith(
+      primary: pagePatient,
+      onPrimary: Colors.white,
+      primaryContainer: patientSoft,
+      onPrimaryContainer: pagePatient,
+      secondary: pagePatient,
+      onSecondary: Colors.white,
+      secondaryContainer: patientSoft,
+      onSecondaryContainer: pagePatient,
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(foregroundColor: pagePatient),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        backgroundColor: pagePatient,
+        foregroundColor: Colors.white,
+      ),
+    ),
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      style: primaryButtonStyle.copyWith(
+        backgroundColor: const WidgetStatePropertyAll(pagePatient),
+      ),
+    ),
+    progressIndicatorTheme: const ProgressIndicatorThemeData(
+      color: pagePatient,
+    ),
+    inputDecorationTheme: base.inputDecorationTheme.copyWith(
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(smallBorderRadius),
+        borderSide: const BorderSide(color: pagePatient),
+      ),
+    ),
+  );
 
   // 仪表盘欢迎卡片语义色
   static const Color dashboardWelcomeBorder = Color(0xFF8FB6F3);

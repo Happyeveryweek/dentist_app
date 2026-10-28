@@ -1,0 +1,39 @@
+/* Centered alternative; the bottom sheet design keeps its original rules. */
+.dialog-preview .sheet {
+  left: 16px;
+  right: 16px;
+  bottom: auto;
+  top: 50%;
+  transform: translateY(-50%);
+  width: calc(100% - 32px);
+  max-width: 360px;
+  margin-inline: auto;
+  max-height: calc(100% - 48px);
+  border-radius: 24px;
+  box-shadow: 0 16px 56px #17273929;
+}
+.dialog-preview .drag-area { display: none; }
+.dialog-preview .sheet-heading { padding: 18px 12px 13px 16px; gap: 9px; }
+.dialog-preview .heading-icon { width: 34px; height: 36px; border-radius: 11px; }
+.dialog-preview .heading-copy h3 { font-size: 17px; }
+.dialog-preview .heading-copy p { font-size: 10px; }
+.dialog-preview .heading-actions { gap: 4px; }
+.dialog-preview .icon-button { width: 36px; height: 40px; }
+.dialog-preview .sheet-body { padding: 0 16px 12px; }
+.dialog-preview .month-row { height: 44px; }
+.dialog-preview .day { height: 42px; }
+.dialog-preview .sheet-footer { padding: 12px 16px 16px; }
+.dialog-preview .selection-line { flex-wrap: wrap; }
+.dialog-preview .footer-actions button { min-height: 46px; }
+.dialog-preview .time-display { padding-top: 10px; }
+.dialog-preview .wheel-columns { padding: 0 16px; }
+.dialog-preview .time-hint { margin-top: 16px; }
+@media (max-width: 350px) {
+  .dialog-preview .sheet { left: 12px; right: 12px; width: calc(100% - 24px); }
+  .dialog-preview .sheet-heading { padding-inline: 12px; gap: 7px; }
+  .dialog-preview .heading-icon { display: none; }
+  .dialog-preview .heading-copy h3 { font-size: 16px; }
+  .dialog-preview .heading-copy p { font-size: 9px; }
+  .dialog-preview .day { height: 40px; }
+  .dialog-preview .sheet-body, .dialog-preview .sheet-footer { padding-inline: 12px; }
+}

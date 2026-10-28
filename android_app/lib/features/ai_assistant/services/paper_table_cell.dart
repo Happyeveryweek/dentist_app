@@ -412,8 +412,9 @@ bool toothCropMostlyBlank(
 List<ToothCellRect> tightenToothCellRowBands(
   List<ToothCellRect> cellsInRowOrder,
 ) {
-  if (cellsInRowOrder.length <= 1)
+  if (cellsInRowOrder.length <= 1) {
     return List<ToothCellRect>.from(cellsInRowOrder);
+  }
   final tops = [for (final c in cellsInRowOrder) c.top];
   final bottoms = [for (final c in cellsInRowOrder) c.bottom];
   for (var i = 0; i < cellsInRowOrder.length - 1; i++) {

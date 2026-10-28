@@ -1,3 +1,4 @@
+import '../../../widgets/desktop_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
 import 'package:dentist_app_windows/widgets/compact_dropdown_form_field.dart';
@@ -58,38 +59,39 @@ class FinancialDetailEditingItemRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: FinancialDetailTableLayout.buildRow(
           children: [
-            InkWell(
-              mouseCursor: SystemMouseCursors.click,
-              onTap: () async {
-                final date = await onDateSelect();
-                if (date != null) {
-                  // The parent widget should handle the state update.
-                }
-              },
-              child: Container(
-                height: 32,
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                decoration: BoxDecoration(
-                  color: tokens.cardBackground,
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: tokens.primaryAccent),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.calendar_today,
-                        size: 12, color: tokens.primaryAccent),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: Text(
-                        chargeDateController.text,
-                        style: const TextStyle(fontSize: 12),
-                        overflow: TextOverflow.ellipsis,
+            Builder(
+                builder: (anchorContext) => InkWell(
+                      mouseCursor: SystemMouseCursors.click,
+                      onTap: () => DesktopPicker.at(anchorContext, () async {
+                        final date = await onDateSelect();
+                        if (date != null) {
+                          // The parent widget should handle the state update.
+                        }
+                      }),
+                      child: Container(
+                        height: 32,
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        decoration: BoxDecoration(
+                          color: tokens.cardBackground,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: tokens.primaryAccent),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(Icons.calendar_today,
+                                size: 12, color: tokens.primaryAccent),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                chargeDateController.text,
+                                style: const TextStyle(fontSize: 12),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+                    )),
             Container(
               height: 32,
               padding: const EdgeInsets.symmetric(horizontal: 8),

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>材料管理 · Android 界面设计</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="prototype.js" defer></script>
+</head>
+<body>
+  <header class="preview-header">
+    <div><p class="eyebrow">ANDROID · MATERIALS</p><h1>材料管理<span>界面设计</span></h1><p class="intro">沿用采购管理的布局，以材料模块橙色统一录入与查看。</p></div>
+    <div class="preview-tools"><nav aria-label="设计页面"><button class="active" data-view="all">三页对比</button><button data-view="add">添加材料</button><button data-view="edit">编辑材料</button><button data-view="detail">查看详情</button></nav><label class="offline-control"><input id="offline-toggle" type="checkbox">显示离线提示</label></div>
+  </header>
+  <main id="gallery" class="gallery" data-view="all"></main>
+  <footer class="preview-note">本地交互设计稿 · 示例材料数据 · 修改仅保留在当前页面，刷新后重置</footer>
+  <template id="screen-template">
+    <section class="screen-column">
+      <div class="screen-caption"><span class="screen-index"></span><div><h2></h2><p></p></div></div>
+      <div class="app-screen">
+        <div class="offline-banner" hidden><span class="mi" aria-hidden="true">warning_amber</span>MySQL 主库离线，请检查网络；离线勿编辑上传</div>
+        <header class="app-bar"></header>
+        <div class="app-content"></div>
+        <div class="app-footer"></div>
+        <div class="toast" role="status" hidden></div>
+        <dialog class="picker"><div class="sheet-handle"></div><header><h3></h3><button type="button" class="icon-button close-picker" aria-label="关闭"><span class="mi" aria-hidden="true">close</span></button></header><div class="picker-options"></div></dialog>
+      </div>
+    </section>
+  </template>
+</body>
+</html>

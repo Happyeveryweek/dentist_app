@@ -6,11 +6,12 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../../../providers/database_provider.dart';
+import '../../../theme/app_theme.dart';
 import '../../../services/data_sync/replica_data_sources.dart';
 import '../services/patient_image_import_service.dart';
 import '../services/patient_image_repository.dart';
 
-const kImgPrimary = Color(0xFF1A73E8);
+const kImgPrimary = AppTheme.pagePatient;
 const kImgText = Color(0xFF202124);
 const kImgSub = Color(0xFF5F6368);
 const kImgHint = Color(0xFF9AA0A6);
@@ -37,7 +38,7 @@ Future<PatientImageSource?> showPatientImageSourceSheet(BuildContext context) {
       ListTile(
         key: ValueKey('image_source_${s.name}'),
         leading: CircleAvatar(
-          backgroundColor: const Color(0xFFE8F0FE),
+          backgroundColor: AppTheme.patientSoft,
           child: Icon(icon, color: kImgPrimary),
         ),
         title: Text(title, style: const TextStyle(color: kImgText)),

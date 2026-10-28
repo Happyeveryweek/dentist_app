@@ -126,7 +126,7 @@ void main() {
 
     final conflicts =
         (head.fields['conflicts'] as List)
-            .whereType<Map>()
+            .whereType<Map<String, Object?>>()
             .map((c) => c['key'])
             .toSet();
     expect(conflicts, contains('name'), reason: 'OCR 姓名与库中不同应进冲突');
@@ -226,7 +226,12 @@ void main() {
     );
     final head = draft.items.firstWhere((item) => item.kind == 'patient');
     final conflicts = (head.fields['conflicts'] as List?) ?? const [];
-    expect(conflicts.whereType<Map>().any((c) => c['key'] == 'name'), isFalse);
+    expect(
+      conflicts.whereType<Map<String, Object?>>().any(
+        (c) => c['key'] == 'name',
+      ),
+      isFalse,
+    );
     expect(patientFieldStatus(head, 'name'), 'same');
   });
 }

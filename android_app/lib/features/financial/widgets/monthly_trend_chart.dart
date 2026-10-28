@@ -1,3 +1,4 @@
+import 'finance_ui_style.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -54,16 +55,16 @@ class MonthlyTrendChart extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          const Row(
             children: [
-              Icon(Icons.trending_up, color: Colors.blue[600], size: 20),
-              const SizedBox(width: 8),
+              Icon(Icons.trending_up, color: FinanceUiStyle.accent, size: 20),
+              SizedBox(width: 8),
               Text(
                 '月度收费趋势',
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
-                  color: Colors.blue[600],
+                  color: FinanceUiStyle.accent,
                 ),
               ),
             ],
@@ -91,10 +92,10 @@ class MonthlyTrendChart extends StatelessWidget {
                     vertical: 8,
                   ),
                   decoration: BoxDecoration(
-                    color: Colors.blue.withValues(alpha: 0.05),
+                    color: FinanceUiStyle.accent.withValues(alpha: 0.05),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
-                      color: Colors.blue.withValues(alpha: 0.2),
+                      color: FinanceUiStyle.accent.withValues(alpha: 0.2),
                       width: 1,
                     ),
                   ),
@@ -105,7 +106,7 @@ class MonthlyTrendChart extends StatelessWidget {
                         width: 40,
                         height: 28,
                         decoration: BoxDecoration(
-                          color: Colors.blue[400],
+                          color: FinanceUiStyle.accent,
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Center(
@@ -143,10 +144,10 @@ class MonthlyTrendChart extends StatelessWidget {
                                     child: SingleLineAmountText(
                                       text:
                                           '¥${NumberFormat('#,##0').format(collected)}',
-                                      style: TextStyle(
+                                      style: const TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.bold,
-                                        color: Colors.blue[700],
+                                        color: FinanceUiStyle.accent,
                                       ),
                                       alignment: Alignment.centerRight,
                                     ),
@@ -158,8 +159,8 @@ class MonthlyTrendChart extends StatelessWidget {
                             LinearProgressIndicator(
                               value: collectedRate,
                               backgroundColor: Colors.grey[200],
-                              valueColor: AlwaysStoppedAnimation<Color>(
-                                Colors.blue.shade600,
+                              valueColor: const AlwaysStoppedAnimation<Color>(
+                                FinanceUiStyle.accent,
                               ),
                               minHeight: 3,
                             ),
@@ -176,14 +177,14 @@ class MonthlyTrendChart extends StatelessWidget {
                           vertical: 2,
                         ),
                         decoration: BoxDecoration(
-                          color: Colors.blue.withValues(alpha: 0.15),
+                          color: FinanceUiStyle.accent.withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(4),
                         ),
                         child: Text(
                           '$records条',
-                          style: TextStyle(
+                          style: const TextStyle(
                             fontSize: 10,
-                            color: Colors.blue[700],
+                            color: FinanceUiStyle.accent,
                             fontWeight: FontWeight.w500,
                           ),
                         ),

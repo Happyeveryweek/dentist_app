@@ -5,7 +5,8 @@ import 'package:provider/provider.dart';
 
 import '../../../models/material.dart';
 import '../../../providers/material_provider.dart';
-import '../../../theme/app_theme.dart';
+import '../../../widgets/single_line_amount_text.dart';
+import 'material_ui_style.dart';
 import '../../../widgets/toast_manager.dart';
 import '../services/material_catalog.dart';
 import 'material_sheet_header.dart';
@@ -74,6 +75,8 @@ class _MaterialFormPageState extends State<MaterialFormPage>
     if (_selectedUnit.isNotEmpty && !_unitItems.contains(_selectedUnit)) {
       _unitItems.add(_selectedUnit);
     }
+    _quantityController.addListener(_refreshValue);
+    _priceController.addListener(_refreshValue);
     if (material == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _loadNextCode();
@@ -131,7 +134,7 @@ class _MaterialFormPageState extends State<MaterialFormPage>
         );
       },
     );
-    if (selected == null) return;
+    if (selected == null || !mounted) return;
     onSelected(selected);
   }
 
@@ -188,110 +191,240 @@ class _MaterialFormPageState extends State<MaterialFormPage>
     }
   }
 
+  void _refreshValue() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _selectType() => _pickValue(
+    title: '材料类型',
+    current: _selectedType,
+    items: _typeItems,
+    onSelected: (value) => setState(() => _selectedType = value),
+  );
+
+  Future<void> _selectUnit() => _pickValue(
+    title: '单位',
+    current: _selectedUnit,
+    items: _unitItems,
+    onSelected: (value) => setState(() => _selectedUnit = value),
+  );
+
   @override
   Widget build(BuildContext context) {
+    final total =
+        parseStockQuantity(_quantityController.text) *
+        parseDefaultPrice(_priceController.text);
     return Scaffold(
-      backgroundColor: AppTheme.backgroundColor,
+      backgroundColor: MaterialUiStyle.pageBg,
       appBar: AppBar(
-        title: Text(_isEditing ? '编辑材料' : '添加材料'),
-        backgroundColor: AppTheme.primaryColor,
-        foregroundColor: Colors.white,
+        title: Text(
+          _isEditing ? '编辑材料' : '添加材料',
+          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+        ),
+        centerTitle: true,
+        backgroundColor: Colors.white,
+        foregroundColor: MaterialUiStyle.text,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_ios_new, size: 18),
+          onPressed: _saving ? null : () => Navigator.of(context).pop(false),
+          tooltip: '返回',
+        ),
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
         children: [
           MaterialSectionCard(
             title: '基本信息',
+            icon: Icons.inventory_2_outlined,
+            hint: _isEditing ? widget.material?.materialCode : '材料资料',
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _field(
                   controller: _nameController,
                   label: '材料名称',
                   hint: '请输入材料名称',
-                  icon: Icons.inventory_rounded,
+                  icon: Icons.inventory_2_outlined,
                   requiredField: true,
                 ),
-                _field(
-                  controller: _codeController,
-                  label: '材料编码',
-                  hint: '例如: M001',
-                  icon: Icons.qr_code_rounded,
-                ),
-                MaterialChoiceTile(
-                  icon: Icons.category_rounded,
-                  label: '材料类型',
-                  value: _selectedType,
-                  onTap: () {
-                    _pickValue(
-                      title: '材料类型',
-                      current: _selectedType,
-                      items: _typeItems,
-                      onSelected: (value) {
-                        setState(() => _selectedType = value);
-                      },
+                const SizedBox(height: 10),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final code = _field(
+                      controller: _codeController,
+                      label: '材料编码',
+                      hint: '例如: M001',
+                      icon: Icons.qr_code,
+                    );
+                    final type = MaterialChoiceTile(
+                      icon: Icons.category_outlined,
+                      label: '材料类型',
+                      value: _selectedType,
+                      onTap: _saving ? null : _selectType,
+                    );
+                    if (MediaQuery.textScalerOf(context).scale(13) > 20) {
+                      return Column(
+                        children: [code, const SizedBox(height: 10), type],
+                      );
+                    }
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(flex: 5, child: code),
+                        const SizedBox(width: 9),
+                        Expanded(flex: 7, child: type),
+                      ],
                     );
                   },
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 11),
           MaterialSectionCard(
             title: '数量与价格',
+            icon: Icons.bar_chart,
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _field(
-                  controller: _quantityController,
-                  label: '数量',
-                  hint: '例如: 1',
-                  icon: Icons.numbers_rounded,
-                  keyboardType: TextInputType.number,
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: _numberField(
+                        controller: _quantityController,
+                        label: '数量',
+                        color: MaterialUiStyle.quantity,
+                        background: MaterialUiStyle.quantityBg,
+                        border: MaterialUiStyle.quantityBorder,
+                      ),
+                    ),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: _numberField(
+                        controller: _priceController,
+                        label: '默认价格',
+                        color: MaterialUiStyle.price,
+                        background: MaterialUiStyle.priceBg,
+                        border: MaterialUiStyle.priceBorder,
+                        price: true,
+                      ),
+                    ),
+                  ],
                 ),
-                MaterialChoiceTile(
-                  icon: Icons.straighten_rounded,
-                  label: '单位',
-                  value: _selectedUnit.isEmpty ? '未设置' : _selectedUnit,
-                  onTap: () {
-                    _pickValue(
-                      title: '单位',
-                      current: _selectedUnit,
-                      items: _unitItems,
-                      onSelected: (value) {
-                        setState(() => _selectedUnit = value);
-                      },
-                    );
-                  },
+                const SizedBox(height: 11),
+                MaterialFieldLabel(
+                  label: _selectedUnit.isEmpty ? '单位 · 未设置' : '单位',
+                  icon: Icons.straighten,
                 ),
-                _field(
-                  controller: _priceController,
-                  label: '默认价格',
-                  hint: '0.00',
-                  icon: Icons.attach_money_rounded,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final unit in _visibleUnits)
+                      ChoiceChip(
+                        label: Text(unit),
+                        selected: _selectedUnit == unit,
+                        onSelected:
+                            _saving
+                                ? null
+                                : (_) => setState(() => _selectedUnit = unit),
+                        showCheckmark: false,
+                        labelStyle: TextStyle(
+                          fontSize: 12,
+                          color:
+                              _selectedUnit == unit
+                                  ? MaterialUiStyle.accentDeep
+                                  : MaterialUiStyle.secondary,
+                        ),
+                        selectedColor: MaterialUiStyle.accentSoft,
+                        backgroundColor: MaterialUiStyle.pageBg,
+                        side: BorderSide(
+                          color:
+                              _selectedUnit == unit
+                                  ? MaterialUiStyle.accentBorder
+                                  : MaterialUiStyle.pageBg,
+                        ),
+                        shape: const StadiumBorder(),
+                        labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                      ),
+                    ActionChip(
+                      label: const Text('更多', style: TextStyle(fontSize: 11)),
+                      avatar: const Icon(Icons.expand_more, size: 15),
+                      onPressed: _saving ? null : _selectUnit,
+                      backgroundColor: MaterialUiStyle.pageBg,
+                      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      side: BorderSide.none,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(11),
+                  decoration: BoxDecoration(
+                    color: MaterialUiStyle.priceBg,
+                    border: Border.all(color: MaterialUiStyle.priceBorder),
+                    borderRadius: BorderRadius.circular(11),
                   ),
-                  prefix: '¥',
+                  child: Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          '参考价值（数量 × 默认价格）',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: MaterialUiStyle.accentDeep,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        fit: FlexFit.tight,
+                        child: SingleLineAmountText(
+                          text: MaterialUiStyle.currency(
+                            total.isFinite ? total : 0,
+                          ),
+                          alignment: Alignment.centerRight,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: MaterialUiStyle.accentDeep,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 11),
           MaterialSectionCard(
             title: '补充说明',
+            icon: Icons.notes,
+            hint: '选填',
             child: Column(
               children: [
                 _field(
                   controller: _supplierController,
                   label: '供应商',
                   hint: '请输入供应商名称',
-                  icon: Icons.business_rounded,
+                  icon: Icons.business_outlined,
                 ),
+                const SizedBox(height: 10),
                 _field(
                   controller: _descriptionController,
                   label: '描述',
                   hint: '请输入材料描述信息',
-                  icon: Icons.description_rounded,
-                  maxLines: 4,
+                  icon: Icons.description_outlined,
+                  maxLines: 2,
                 ),
               ],
             ),
@@ -300,27 +433,43 @@ class _MaterialFormPageState extends State<MaterialFormPage>
       ),
       bottomNavigationBar: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          padding: EdgeInsets.fromLTRB(
+            14,
+            8,
+            14,
+            12 + MediaQuery.viewInsetsOf(context).bottom,
+          ),
           child: Row(
             children: [
-              Expanded(
+              SizedBox(
+                width: 91,
                 child: OutlinedButton(
                   onPressed:
                       _saving ? null : () => Navigator.of(context).pop(false),
                   style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    foregroundColor: MaterialUiStyle.secondary,
+                    backgroundColor: Colors.white,
+                    side: const BorderSide(color: MaterialUiStyle.border),
+                    minimumSize: const Size.fromHeight(48),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(13),
+                    ),
                   ),
                   child: const Text('取消'),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
                 child: ElevatedButton(
                   onPressed: _saving ? null : _submit,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.primaryColor,
+                    backgroundColor: MaterialUiStyle.accent,
                     foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    side: BorderSide.none,
+                    minimumSize: const Size.fromHeight(48),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(13),
+                    ),
                   ),
                   child:
                       _saving
@@ -332,7 +481,10 @@ class _MaterialFormPageState extends State<MaterialFormPage>
                               color: Colors.white,
                             ),
                           )
-                          : Text(_isEditing ? '更新' : '添加'),
+                          : Text(
+                            _isEditing ? '保存修改' : '添加材料',
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
                 ),
               ),
             ],
@@ -342,47 +494,87 @@ class _MaterialFormPageState extends State<MaterialFormPage>
     );
   }
 
+  List<String> get _visibleUnits {
+    const common = ['个', '件', '盒', '包', '瓶', '支'];
+    if (_selectedUnit.isEmpty || common.contains(_selectedUnit)) return common;
+    return [...common.take(5), _selectedUnit];
+  }
+
   Widget _field({
     required TextEditingController controller,
     required String label,
     required String hint,
     required IconData icon,
     bool requiredField = false,
-    TextInputType? keyboardType,
-    String? prefix,
     int maxLines = 1,
   }) {
-    final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: BorderSide(color: Colors.grey.shade300),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        MaterialFieldLabel(
+          label: label,
+          icon: icon,
+          requiredField: requiredField,
+        ),
+        TextField(
+          controller: controller,
+          enabled: !_saving,
+          maxLines: maxLines,
+          style: const TextStyle(fontSize: 14, color: MaterialUiStyle.text),
+          decoration: MaterialUiStyle.inputDecoration(hint: hint),
+        ),
+      ],
     );
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: TextField(
-        controller: controller,
-        keyboardType: keyboardType,
-        maxLines: maxLines,
-        decoration: InputDecoration(
-          labelText: requiredField ? '$label *' : label,
-          hintText: hint,
-          prefixIcon: Icon(icon, color: AppTheme.primaryColor),
-          prefixText: prefix,
-          filled: true,
-          fillColor: AppTheme.backgroundColor,
-          border: border,
-          enabledBorder: border,
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(
-              color: AppTheme.primaryColor,
-              width: 1.5,
+  }
+
+  Widget _numberField({
+    required TextEditingController controller,
+    required String label,
+    required Color color,
+    required Color background,
+    required Color border,
+    bool price = false,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
+      decoration: BoxDecoration(
+        color: background,
+        border: Border.all(color: border),
+        borderRadius: BorderRadius.circular(13),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              color: color,
             ),
           ),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 12,
-            vertical: 14,
+          const SizedBox(height: 5),
+          TextField(
+            controller: controller,
+            enabled: !_saving,
+            keyboardType: TextInputType.numberWithOptions(decimal: price),
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              color: color,
+            ),
+            decoration: InputDecoration(
+              isDense: true,
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              filled: false,
+              contentPadding: const EdgeInsets.symmetric(vertical: 2),
+              prefixText: price ? '¥ ' : null,
+              prefixStyle: TextStyle(fontSize: 14, color: color),
+            ),
           ),
-        ),
+        ],
       ),
     );
   }

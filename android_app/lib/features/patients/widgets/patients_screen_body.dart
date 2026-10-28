@@ -129,7 +129,7 @@ class PatientsScreenBody extends StatelessWidget {
                 TextButton(
                   onPressed: onClearAllFilters,
                   style: TextButton.styleFrom(
-                    foregroundColor: AppTheme.secondaryColor,
+                    foregroundColor: AppTheme.pagePatient,
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     minimumSize: const Size(0, 28),
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -147,7 +147,7 @@ class PatientsScreenBody extends StatelessWidget {
             currentPage: currentPage,
             totalPages: totalPages,
             unitLabel: '人',
-            accentColor: AppTheme.secondaryColor,
+            accentColor: AppTheme.pagePatient,
           ),
       ],
     );
@@ -167,7 +167,7 @@ class PatientsScreenBody extends StatelessWidget {
     }
     return RefreshIndicator(
       onRefresh: onRefresh,
-      color: AppTheme.secondaryColor,
+      color: AppTheme.pagePatient,
       child: ListView.separated(
         padding: const EdgeInsets.fromLTRB(0, 4, 0, 16),
         controller: scrollController,

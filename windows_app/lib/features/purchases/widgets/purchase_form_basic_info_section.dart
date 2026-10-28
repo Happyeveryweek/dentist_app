@@ -1,3 +1,4 @@
+import '../../../widgets/desktop_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
@@ -111,30 +112,32 @@ class PurchaseFormBasicInfoSection extends StatelessWidget {
                   requiredField: true,
                   field: MouseRegion(
                     cursor: SystemMouseCursors.click,
-                    child: TextField(
-                      controller: dateController,
-                      decoration: _fieldDecoration(context, hint: '选择日期'),
-                      readOnly: true,
-                      style: const TextStyle(fontSize: 13, height: 1.25),
-                      onTap: () async {
-                        final date = await showDialog<DateTime>(
-                          context: context,
-                          builder: (context) => ModernDatePickerDialog(
-                            initialDate: isEditing
-                                ? (initialDate ?? DateTime.now())
-                                : DateTime.now(),
-                            firstDate: DateTime(2020),
-                            lastDate:
-                                DateTime.now().add(const Duration(days: 365)),
-                            title: '选择采购日期',
-                          ),
-                        );
-                        if (date != null) {
-                          dateController.text =
-                              DateFormat('yyyy-MM-dd').format(date);
-                        }
-                      },
-                    ),
+                    child: Builder(
+                        builder: (anchorContext) => TextField(
+                              controller: dateController,
+                              decoration:
+                                  _fieldDecoration(context, hint: '选择日期'),
+                              readOnly: true,
+                              style:
+                                  const TextStyle(fontSize: 13, height: 1.25),
+                              onTap: () =>
+                                  DesktopPicker.at(anchorContext, () async {
+                                final date = await ModernDatePickerDialog.show(
+                                  context,
+                                  initialDate: isEditing
+                                      ? (initialDate ?? DateTime.now())
+                                      : DateTime.now(),
+                                  firstDate: DateTime(2020),
+                                  lastDate: DateTime.now()
+                                      .add(const Duration(days: 365)),
+                                  title: '选择采购日期',
+                                );
+                                if (date != null) {
+                                  dateController.text =
+                                      DateFormat('yyyy-MM-dd').format(date);
+                                }
+                              }),
+                            )),
                   ),
                 ),
               ),

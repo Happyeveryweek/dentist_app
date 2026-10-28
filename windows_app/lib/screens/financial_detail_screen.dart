@@ -919,14 +919,12 @@ class _FinancialDetailScreenState extends State<FinancialDetailScreen> {
             totalPriceController: _editTotalPriceController,
             chargeDate: _editChargeDate,
             onDateSelect: () async {
-              final date = await showDialog<DateTime>(
-                context: context,
-                builder: (context) => ModernDatePickerDialog(
-                  initialDate: _editChargeDate,
-                  firstDate: DateTime(2020),
-                  lastDate: DateTime.now().add(const Duration(days: 365)),
-                  title: '选择收费日期',
-                ),
+              final date = await ModernDatePickerDialog.show(
+                context,
+                initialDate: _editChargeDate,
+                firstDate: DateTime(2020),
+                lastDate: DateTime.now().add(const Duration(days: 365)),
+                title: '选择收费日期',
               );
               if (date != null) {
                 setState(() {
@@ -967,14 +965,12 @@ class _FinancialDetailScreenState extends State<FinancialDetailScreen> {
             totalPriceController: _editTotalPriceController,
             chargeDate: _editChargeDate,
             onDateSelect: () async {
-              final date = await showDialog<DateTime>(
-                context: context,
-                builder: (context) => ModernDatePickerDialog(
-                  initialDate: _editChargeDate,
-                  firstDate: DateTime(2020),
-                  lastDate: DateTime.now().add(const Duration(days: 365)),
-                  title: '选择收费日期',
-                ),
+              final date = await ModernDatePickerDialog.show(
+                context,
+                initialDate: _editChargeDate,
+                firstDate: DateTime(2020),
+                lastDate: DateTime.now().add(const Duration(days: 365)),
+                title: '选择收费日期',
               );
               if (date != null) {
                 setState(() {

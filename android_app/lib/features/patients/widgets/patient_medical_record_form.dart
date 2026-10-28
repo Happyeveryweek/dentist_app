@@ -14,6 +14,7 @@ import '../../../services/data_sync/replica_form_mixin.dart';
 import '../../../theme/app_theme.dart';
 import '../../../utils/datetime_formatter.dart';
 import '../../../utils/permission_utils.dart';
+import '../../../widgets/modern_date_picker.dart';
 import '../../medical_records/utils/dental_condition_integration.dart';
 import '../../medical_records/widgets/allergy_selection_widget.dart';
 import '../../medical_records/widgets/disease_selection_widget.dart';
@@ -315,11 +316,16 @@ class _PatientMedicalRecordFormState extends State<PatientMedicalRecordForm>
   }
 
   Future<void> _pickDate() async {
-    final date = await showDatePicker(
+    final date = await showPickerSheet<DateTime>(
       context: context,
-      initialDate: _date,
-      firstDate: DateTime(1900),
-      lastDate: DateTime(2100),
+      builder:
+          (_) => ModernDatePickerDialog(
+            initialDate: _date,
+            firstDate: DateTime(1900),
+            lastDate: DateTime(2100),
+            title: '选择病历日期',
+            accentColor: AppTheme.pagePatient,
+          ),
     );
     if (date != null && mounted) setState(() => _date = date);
   }

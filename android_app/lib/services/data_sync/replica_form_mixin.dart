@@ -11,6 +11,7 @@ mixin ReplicaFormMixin<T extends StatefulWidget> on State<T> {
 
   void initializeReplicaEdit({
     Map<String, Map<String, Object?>> displayedRows = const {},
+    Set<String> childTables = const {},
   }) {
     _editError = null;
     final session = boundReplicaSession;
@@ -18,6 +19,7 @@ mixin ReplicaFormMixin<T extends StatefulWidget> on State<T> {
     _editSnapshot = AggregateEditSnapshot.capture(
       session,
       displayedRows: displayedRows,
+      childTables: childTables,
     ).then<AggregateEditSnapshot?>(
       (value) => value,
       onError: (Object error) {

@@ -1,3 +1,4 @@
+import '../../../widgets/desktop_picker.dart';
 import '../../../services/data_sync/replica_form_mixin.dart';
 import '../../../services/data_sync/replica_data_sources.dart';
 import 'package:flutter/material.dart';
@@ -786,50 +787,49 @@ class _FinancialRecordEditDialogState extends State<FinancialRecordEditDialog>
       FinancialItem? item, AppThemeTokens tokens, ColorScheme colors) {
     return FinancialDetailTableLayout.buildRow(
       children: [
-        InkWell(
-          mouseCursor: SystemMouseCursors.click,
-          onTap: () async {
-            final date = await showDialog<DateTime>(
-              context: context,
-              builder: (context) => ModernDatePickerDialog(
-                initialDate: _editChargeDate,
-                firstDate: DateTime(2020),
-                lastDate: DateTime.now().add(const Duration(days: 365)),
-                title: '选择收费日期',
-              ),
-            );
-            if (date != null) {
-              setState(() {
-                _editChargeDate = date;
-                _editChargeDateController.text =
-                    DateFormat('yyyy-MM-dd').format(date);
-              });
-            }
-          },
-          child: Container(
-            height: 32,
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            decoration: BoxDecoration(
-              color: tokens.cardBackground,
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: tokens.primaryAccent),
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.calendar_today,
-                    size: 12, color: tokens.primaryAccent),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: Text(
-                    _editChargeDateController.text,
-                    style: const TextStyle(fontSize: 12),
-                    overflow: TextOverflow.ellipsis,
+        Builder(
+            builder: (anchorContext) => InkWell(
+                  mouseCursor: SystemMouseCursors.click,
+                  onTap: () => DesktopPicker.at(anchorContext, () async {
+                    final date = await ModernDatePickerDialog.show(
+                      context,
+                      initialDate: _editChargeDate,
+                      firstDate: DateTime(2020),
+                      lastDate: DateTime.now().add(const Duration(days: 365)),
+                      title: '选择收费日期',
+                    );
+                    if (date != null) {
+                      setState(() {
+                        _editChargeDate = date;
+                        _editChargeDateController.text =
+                            DateFormat('yyyy-MM-dd').format(date);
+                      });
+                    }
+                  }),
+                  child: Container(
+                    height: 32,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    decoration: BoxDecoration(
+                      color: tokens.cardBackground,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: tokens.primaryAccent),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.calendar_today,
+                            size: 12, color: tokens.primaryAccent),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            _editChargeDateController.text,
+                            style: const TextStyle(fontSize: 12),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
-            ),
-          ),
-        ),
+                )),
         Container(
           height: 32,
           padding: const EdgeInsets.symmetric(horizontal: 8),

@@ -1,3 +1,4 @@
+import '../../../widgets/desktop_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
 
@@ -83,54 +84,56 @@ class AppointmentFilterBar extends StatelessWidget {
                   borderRadius: BorderRadius.circular(16),
                   side: BorderSide(color: context.tokens.border),
                 ),
-                child: InkWell(
-                  mouseCursor: SystemMouseCursors.click,
-                  borderRadius: BorderRadius.circular(16),
-                  onTap: onSelectDateRange,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.calendar_today,
-                          size: 20,
-                          color: context.tokens.info,
-                        ),
-                        const SizedBox(width: 8),
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(
-                            minWidth: 200,
-                            maxWidth: 280,
-                          ),
-                          child: Text(
-                            _buildDateText(),
-                            style: TextStyle(
-                              color: context.colors.onSurface,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w500,
+                child: Builder(
+                    builder: (anchorContext) => InkWell(
+                          mouseCursor: SystemMouseCursors.click,
+                          borderRadius: BorderRadius.circular(16),
+                          onTap: () => DesktopPicker.at(
+                              anchorContext, onSelectDateRange),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.calendar_today,
+                                  size: 20,
+                                  color: context.tokens.info,
+                                ),
+                                const SizedBox(width: 8),
+                                ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    minWidth: 200,
+                                    maxWidth: 280,
+                                  ),
+                                  child: Text(
+                                    _buildDateText(),
+                                    style: TextStyle(
+                                      color: context.colors.onSurface,
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                if (isFiltering) ...[
+                                  const SizedBox(width: 8),
+                                  IconButton(
+                                    icon: Icon(
+                                      Icons.clear,
+                                      size: 20,
+                                      color: context.colors.onSurfaceVariant,
+                                    ),
+                                    onPressed: onToggleFiltering,
+                                    tooltip: '清空日期筛选',
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(),
+                                  ),
+                                ],
+                              ],
                             ),
-                            overflow: TextOverflow.ellipsis,
                           ),
-                        ),
-                        if (isFiltering) ...[
-                          const SizedBox(width: 8),
-                          IconButton(
-                            icon: Icon(
-                              Icons.clear,
-                              size: 20,
-                              color: context.colors.onSurfaceVariant,
-                            ),
-                            onPressed: onToggleFiltering,
-                            tooltip: '清空日期筛选',
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
+                        )),
               ),
             ),
           ),

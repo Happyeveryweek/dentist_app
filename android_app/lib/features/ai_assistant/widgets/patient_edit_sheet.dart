@@ -8,6 +8,8 @@ import '../services/visit_revision.dart';
 import '../../patients/models/dental_chart_data.dart';
 import '../../../widgets/confirm_dialogs.dart';
 import '../../../widgets/modern_date_picker.dart';
+import '../../../theme/app_theme.dart';
+import '../../appointments/widgets/time_picker_dialog.dart';
 import '../../../models/database_models.dart';
 import 'assistant_chrome.dart';
 import 'assistant_visual.dart';
@@ -407,11 +409,16 @@ class _PatientEditSheetState extends State<PatientEditSheet> {
   String _dateText(DateTime date) =>
       '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
 
-  Future<void> _pickDate(TextEditingController input, String label) async {
-    final date = await showDialog<DateTime>(
+  Future<void> _pickDate(
+    TextEditingController input,
+    String label,
+    Color accent,
+  ) async {
+    final date = await showPickerSheet<DateTime>(
       context: context,
       builder:
           (_) => ModernDatePickerDialog(
+            accentColor: accent,
             initialDate: parseDateOnly(input.text) ?? DateTime.now(),
             title: label,
           ),
@@ -425,10 +432,12 @@ class _PatientEditSheetState extends State<PatientEditSheet> {
     final current =
         parseAppointmentTime(input.text) ??
         (appointmentDefaultHour, appointmentDefaultMinute);
-    final time = await showTimePicker(
+    final time = await showPickerSheet<TimeOfDay>(
       context: context,
-      initialTime: TimeOfDay(hour: current.$1, minute: current.$2),
-      helpText: '预约时间',
+      builder:
+          (_) => CustomTimePickerDialog(
+            initialTime: TimeOfDay(hour: current.$1, minute: current.$2),
+          ),
     );
     if (time != null && mounted) {
       setState(
@@ -444,6 +453,7 @@ class _PatientEditSheetState extends State<PatientEditSheet> {
     required Key key,
     required String label,
     required bool locked,
+    Color accent = AppTheme.pagePatient,
   }) => _input(
     input,
     key: key,
@@ -453,7 +463,8 @@ class _PatientEditSheetState extends State<PatientEditSheet> {
     hint: 'YYYY-MM-DD',
     suffix: IconButton(
       tooltip: '选择$label',
-      onPressed: _saving || locked ? null : () => _pickDate(input, label),
+      onPressed:
+          _saving || locked ? null : () => _pickDate(input, label, accent),
       icon: const Icon(Icons.calendar_month_outlined, size: 20),
     ),
   );
@@ -823,6 +834,7 @@ class _PatientEditSheetState extends State<PatientEditSheet> {
           child: _dateInput(
             date,
             key: ValueKey('$keyPrefix-appointmentDate'),
+            accent: AppTheme.pageAppointment,
             label: '日期',
             locked: locked('appointmentDate'),
           ),

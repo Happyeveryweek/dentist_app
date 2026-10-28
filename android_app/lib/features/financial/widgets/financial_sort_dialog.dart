@@ -1,97 +1,51 @@
 import 'package:flutter/material.dart';
 
-/// 财务排序对话框内容组件
-/// 职责：显示财务记录排序选项对话框内容
-class FinancialSortDialogContent extends StatelessWidget {
-  final String currentSort;
-  final bool isAscending;
-  final Function(String) onSortChanged;
+import '../../../theme/app_theme.dart';
+import '../../../widgets/management_sort_sheet.dart';
 
-  const FinancialSortDialogContent({
-    super.key,
-    required this.currentSort,
-    required this.isAscending,
-    required this.onSortChanged,
-  });
+class FinancialSortOptions {
+  FinancialSortOptions._();
 
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Padding(
-              padding: EdgeInsets.only(bottom: 16),
-              child: Text(
-                '排序选项',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-              ),
-            ),
-            const Divider(height: 1),
-            _buildSortOption(
-              title: '按更新时间排序',
-              icon: Icons.update,
-              isSelected: currentSort == 'updated_time',
-              isAscending: isAscending,
-              onTap: () {
-                onSortChanged('updated_time');
-                Navigator.pop(context);
-              },
-            ),
-            const Divider(height: 1),
-            _buildSortOption(
-              title: '按已收金额排序',
-              icon: Icons.payment,
-              isSelected: currentSort == 'collected_amount',
-              isAscending: isAscending,
-              onTap: () {
-                onSortChanged('collected_amount');
-                Navigator.pop(context);
-              },
-            ),
-            const Divider(height: 1),
-            _buildSortOption(
-              title: '按欠费金额排序',
-              icon: Icons.money_off,
-              isSelected: currentSort == 'outstanding_amount',
-              isAscending: isAscending,
-              onTap: () {
-                onSortChanged('outstanding_amount');
-                Navigator.pop(context);
-              },
-            ),
-          ],
-        ),
-      ),
+  static const options = [
+    ManagementSortOption(
+      value: 'updated_time',
+      label: '更新时间',
+      icon: Icons.update,
+      ascendingDescription: '较早更新的记录排在前面',
+      descendingDescription: '最近更新的记录排在前面',
+    ),
+    ManagementSortOption(
+      value: 'collected_amount',
+      label: '已收金额',
+      icon: Icons.account_balance_wallet_outlined,
+      ascendingDescription: '已收金额从低到高',
+      descendingDescription: '已收金额从高到低',
+    ),
+    ManagementSortOption(
+      value: 'outstanding_amount',
+      label: '欠费金额',
+      icon: Icons.receipt_long_outlined,
+      ascendingDescription: '欠费金额从低到高',
+      descendingDescription: '欠费金额从高到低',
+    ),
+  ];
+
+  static Future<void> showDialogMenu(
+    BuildContext context, {
+    required String currentSort,
+    required bool ascending,
+    required void Function(String field, bool ascending) onApply,
+  }) async {
+    final selection = await ManagementSortSheet.show(
+      context,
+      options: options,
+      currentSort: currentSort,
+      ascending: ascending,
+      accent: AppTheme.financeAccent,
+      accentSurface: AppTheme.financeSoft,
     );
-  }
-
-  Widget _buildSortOption({
-    required String title,
-    required IconData icon,
-    required bool isSelected,
-    required bool isAscending,
-    required VoidCallback onTap,
-  }) {
-    return ListTile(
-      leading: Icon(
-        icon,
-        color: isSelected ? Colors.purple[600] : Colors.grey[600],
-      ),
-      title: Text(title),
-      trailing:
-          isSelected
-              ? Icon(
-                isAscending ? Icons.arrow_upward : Icons.arrow_downward,
-                color: Colors.purple[600],
-                size: 18,
-              )
-              : null,
-      onTap: onTap,
-      selected: isSelected,
-      selectedColor: Colors.purple[600],
-    );
+    if (selection != null && context.mounted) {
+      onApply(selection.field, selection.ascending);
+    }
   }
 }

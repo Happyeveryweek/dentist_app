@@ -107,9 +107,9 @@ class _PatientSearchFilterBarState extends State<PatientSearchFilterBar> {
     var draftPreset = widget.timePreset;
     DateTime? draftStart = widget.startDate;
     DateTime? draftEnd = widget.endDate;
-    const accent = AppTheme.secondaryColor;
+    const accent = AppTheme.pagePatient;
 
-    await showDialog<void>(
+    await showPickerSheet<void>(
       context: context,
       builder: (ctx) {
         return Dialog(
@@ -123,10 +123,11 @@ class _PatientSearchFilterBarState extends State<PatientSearchFilterBar> {
                     isStart
                         ? (draftStart ?? DateTime.now())
                         : (draftEnd ?? draftStart ?? DateTime.now());
-                final picked = await showDialog<DateTime>(
+                final picked = await showPickerSheet<DateTime>(
                   context: context,
                   builder:
                       (_) => ModernDatePickerDialog(
+                        accentColor: AppTheme.pagePatient,
                         initialDate: initial,
                         firstDate:
                             isStart
@@ -139,7 +140,7 @@ class _PatientSearchFilterBarState extends State<PatientSearchFilterBar> {
                         title: isStart ? '选择开始日期' : '选择结束日期',
                       ),
                 );
-                if (picked == null) return;
+                if (picked == null || !context.mounted) return;
                 setLocal(() {
                   draftPreset = PatientTimePreset.custom;
                   if (isStart) {
@@ -271,7 +272,11 @@ class _PatientSearchFilterBarState extends State<PatientSearchFilterBar> {
                     ),
                     child: Row(
                       children: [
-                        const Icon(Icons.calendar_today, size: 18, color: accent),
+                        const Icon(
+                          Icons.calendar_today,
+                          size: 18,
+                          color: accent,
+                        ),
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
@@ -439,18 +444,16 @@ class _PatientSearchFilterBarState extends State<PatientSearchFilterBar> {
                   OutlinedButton(
                     onPressed: _openFilterDialog,
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: AppTheme.secondaryColor,
+                      foregroundColor: AppTheme.pagePatient,
                       backgroundColor:
                           filterActive
-                              ? AppTheme.secondaryColor.withValues(alpha: 0.1)
+                              ? AppTheme.pagePatient.withValues(alpha: 0.1)
                               : Colors.white,
                       side: BorderSide(
                         color:
                             filterActive
-                                ? AppTheme.secondaryColor
-                                : AppTheme.secondaryColor.withValues(
-                                  alpha: 0.65,
-                                ),
+                                ? AppTheme.pagePatient
+                                : AppTheme.pagePatient.withValues(alpha: 0.65),
                       ),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,
@@ -567,7 +570,7 @@ class _PatientSearchFilterBarState extends State<PatientSearchFilterBar> {
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(16),
             borderSide: const BorderSide(
-              color: AppTheme.secondaryColor,
+              color: AppTheme.pagePatient,
               width: 1.2,
             ),
           ),

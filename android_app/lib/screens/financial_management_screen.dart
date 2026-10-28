@@ -1,3 +1,4 @@
+import '../features/financial/widgets/finance_ui_style.dart';
 import 'package:dentist_app/utils/refresh_with_sync.dart';
 import 'dart:async';
 
@@ -92,68 +93,71 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: FinancialManagementScreenBody(
-        isLoading: _isLoading,
-        hasError: _hasError,
-        errorMessage: _errorMessage,
-        searchController: _searchController,
-        searchQuery: _searchQuery,
-        startDate: _startDate,
-        endDate: _endDate,
-        onSearchChanged: _onSearchChanged,
-        financialRecords: _financialRecords,
-        filteredRecords: _filteredRecords,
-        recordItemsMap: _recordItemsMap,
-        totalRecordsInDatabase: _totalRecordsInDatabase,
-        currentPage: _currentPage,
-        hasMoreData: _hasMoreData,
-        isLoadingMore: _isLoadingMore,
-        isSearchMode: _isSearchMode,
-        scrollController: _scrollController,
-        onShowStatistics: _showStatisticsDialog,
-        onSearchSubmitted: (value) {
-          _searchDebounce?.cancel();
-          setState(() {
-            _searchQuery = value.trim();
-          });
-          _performSearch();
-        },
-        onClearSearch: () {
-          _searchDebounce?.cancel();
-          setState(() {
-            _searchQuery = '';
-            _searchController.clear();
-          });
-          _loadData(showToast: false);
-        },
-        onSortPressed: () => _showSortOptions(context),
-        onDateFilterPressed: _showCustomDateRangePicker,
-        onPresetDateFilter: _applyPresetDateFilter,
-        onClearDateFilter: () {
-          setState(() {
-            _startDate = null;
-            _endDate = null;
-          });
-          _onDateFilterChanged();
-        },
-        onRefresh:
-            () => refreshWithSync(context, () async {
-              await _loadData(showToast: false, forceRefresh: true);
-              if (context.mounted) {
-                SuccessToastManager.show(context, message: '刷新成功');
-              }
-            }),
-        onReconnect: _reconnectDatabase,
-        onShowRecordDetails:
-            (record) => _showFinancialRecordDetails(context, record),
-        onDeleteRecord: (record) => _deleteFinancialRecord(record),
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => _showAddFinancialRecordDialog(context),
-        backgroundColor: Theme.of(context).primaryColor,
-        heroTag: 'financial_add_button',
-        child: const Icon(Icons.add, color: Colors.white),
+    return Theme(
+      data: FinanceUiStyle.theme(Theme.of(context)),
+      child: Scaffold(
+        body: FinancialManagementScreenBody(
+          isLoading: _isLoading,
+          hasError: _hasError,
+          errorMessage: _errorMessage,
+          searchController: _searchController,
+          searchQuery: _searchQuery,
+          startDate: _startDate,
+          endDate: _endDate,
+          onSearchChanged: _onSearchChanged,
+          financialRecords: _financialRecords,
+          filteredRecords: _filteredRecords,
+          recordItemsMap: _recordItemsMap,
+          totalRecordsInDatabase: _totalRecordsInDatabase,
+          currentPage: _currentPage,
+          hasMoreData: _hasMoreData,
+          isLoadingMore: _isLoadingMore,
+          isSearchMode: _isSearchMode,
+          scrollController: _scrollController,
+          onShowStatistics: _showStatisticsDialog,
+          onSearchSubmitted: (value) {
+            _searchDebounce?.cancel();
+            setState(() {
+              _searchQuery = value.trim();
+            });
+            _performSearch();
+          },
+          onClearSearch: () {
+            _searchDebounce?.cancel();
+            setState(() {
+              _searchQuery = '';
+              _searchController.clear();
+            });
+            _loadData(showToast: false);
+          },
+          onSortPressed: () => _showSortOptions(context),
+          onDateFilterPressed: _showCustomDateRangePicker,
+          onPresetDateFilter: _applyPresetDateFilter,
+          onClearDateFilter: () {
+            setState(() {
+              _startDate = null;
+              _endDate = null;
+            });
+            _onDateFilterChanged();
+          },
+          onRefresh:
+              () => refreshWithSync(context, () async {
+                await _loadData(showToast: false, forceRefresh: true);
+                if (context.mounted) {
+                  SuccessToastManager.show(context, message: '刷新成功');
+                }
+              }),
+          onReconnect: _reconnectDatabase,
+          onShowRecordDetails:
+              (record) => _showFinancialRecordDetails(context, record),
+          onDeleteRecord: (record) => _deleteFinancialRecord(record),
+        ),
+        floatingActionButton: FloatingActionButton(
+          onPressed: () => _showAddFinancialRecordDialog(context),
+          backgroundColor: FinanceUiStyle.accent,
+          heroTag: 'financial_add_button',
+          child: const Icon(Icons.add, color: Colors.white),
+        ),
       ),
     );
   }
@@ -589,6 +593,7 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
     final DateTime initialEnd = _endDate ?? now;
     final picked = await ReusableDateRangePicker.show(
       context,
+      theme: FinanceUiStyle.theme(Theme.of(context)),
       start: initialStart,
       end: initialEnd,
       title: '选择财务记录日期范围',
@@ -642,32 +647,19 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
     _onDateFilterChanged();
   }
 
-  /// 显示排序选项对话框
+  /// 点击选项立即应用；相同字段反向，切换字段默认降序。
   void _showSortOptions(BuildContext context) {
-    showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder:
-          (context) => sort_dialog.FinancialSortDialogContent(
-            currentSort: _currentSort,
-            isAscending: _ascending,
-            onSortChanged: (sortType) {
-              setState(() {
-                if (_currentSort == sortType) {
-                  // 如果已经是当前排序项，则切换顺序
-                  _ascending = !_ascending;
-                } else {
-                  // 否则更改排序项并设置为降序
-                  _currentSort = sortType;
-                  _ascending = false;
-                }
-              });
-              // 应用排序
-              _applySort();
-            },
-          ),
+    sort_dialog.FinancialSortOptions.showDialogMenu(
+      context,
+      currentSort: _currentSort,
+      ascending: _ascending,
+      onApply: (sortType, ascending) {
+        setState(() {
+          _currentSort = sortType;
+          _ascending = ascending;
+        });
+        _applySort();
+      },
     );
   }
 
@@ -759,13 +751,9 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
     });
   }
 
-  /// 显示添加财务记录对话框
+  /// 显示添加财务记录（整页，对齐设计稿图1）
   void _showAddFinancialRecordDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      barrierDismissible: false, // 防止误触关闭
-      builder: (context) => const FinancialRecordDialog(),
-    ).then((result) {
+    FinancialRecordDialog.openAddPage(context).then((result) {
       if (result == true) {
         AppLogger.info('🔄 财务记录添加成功，正在刷新数据...');
         // 延迟刷新，确保数据库操作完成

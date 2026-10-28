@@ -8,8 +8,10 @@ import 'package:dentist_app/providers/financial_provider.dart';
 
 import 'package:dentist_app/providers/patient_provider.dart';
 import 'package:dentist_app/models/database_models.dart';
-import 'package:dentist_app/widgets/app_card.dart';
-import 'package:dentist_app/features/patients/widgets/patient_basic_info_card.dart';
+import 'package:dentist_app/widgets/management_ui.dart';
+import 'package:dentist_app/features/financial/widgets/financial_record_dialog.dart';
+import 'package:dentist_app/features/patients/models/dental_chart_data.dart';
+import 'package:dentist_app/features/patients/widgets/patient_detail_info_card.dart';
 import 'package:dentist_app/features/patients/widgets/patient_dental_condition_display.dart';
 import 'package:dentist_app/features/patients/widgets/patient_medical_records_section.dart';
 import 'package:dentist_app/screens/financial_detail_screen.dart';
@@ -36,157 +38,129 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
   int _imagesRefreshToken = 0;
   List<String> _phoneNumbers = [];
   Patient? _freshPatient;
-  double _totalCollectedAmount = 0.0;
+  double? _totalCollectedAmount;
+  bool _loadingCharges = true;
+  bool _chargeFailed = false;
+  bool _openingFinancial = false;
+  int _loadToken = 0;
 
   @override
   void initState() {
     super.initState();
     // 使用 addPostFrameCallback 避免在构建过程中调用状态更新
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _loadPatientData();
+      if (mounted) _loadPatientData();
     });
   }
 
   Future<void> _loadPatientData() async {
+    final token = ++_loadToken;
+    final patientId = _currentPatient.id;
+    final patients = context.read<PatientProvider>();
+    final financial = context.read<FinancialProvider>();
+    setState(() {
+      _loadingCharges = true;
+      _chargeFailed = false;
+    });
     try {
-      final patientId = widget.patient.id;
       if (patientId != null) {
-        try {
-          AppLogger.info('获取患者详情数据 ID: $patientId');
-          final freshPatient = await Provider.of<PatientProvider>(
-            context,
-            listen: false,
-          ).getPatientById(patientId);
-          final totalCollectedAmount = await _loadTotalCollectedAmount(
-            patientId,
-          );
-
-          if (freshPatient != null && mounted) {
-            setState(() {
-              _freshPatient = freshPatient;
-              _totalCollectedAmount = totalCollectedAmount;
-              // 重新初始化电话号码列表
-              _initPhoneNumbers(freshPatient);
-            });
-
-            AppLogger.info('患者详情已刷新');
-          } else {
-            if (mounted) {
-              AppLogger.info('获取最新患者数据失败，使用缓存数据');
-              // 使用传入的数据初始化
-              setState(() {
-                _totalCollectedAmount = totalCollectedAmount;
-              });
-              _initPhoneNumbers(widget.patient);
-            }
-          }
-        } catch (dbError) {
-          AppLogger.info('获取患者数据错误: $dbError');
-          // 使用传入的数据初始化
-          if (mounted) {
-            _initPhoneNumbers(widget.patient);
-          }
-        }
-      } else {
-        // 如果没有ID，使用传入的数据初始化
-        if (mounted) {
-          _initPhoneNumbers(widget.patient);
-        }
+        final fresh = await patients.getPatientById(patientId);
+        if (!mounted || token != _loadToken) return;
+        if (fresh != null) setState(() => _freshPatient = fresh);
       }
     } catch (e) {
-      AppLogger.info('加载患者数据错误: $e');
-      // 使用传入的数据初始化
-      if (mounted) {
-        _initPhoneNumbers(widget.patient);
-      }
+      AppLogger.info('获取最新患者数据失败，保留当前资料: $e');
+    }
+    if (!mounted || token != _loadToken) return;
+    _initPhoneNumbers(_currentPatient);
+    try {
+      if (patientId == null) throw StateError('患者尚未保存');
+      final amount = await _loadTotalCollectedAmount(financial, patientId);
+      if (!mounted || token != _loadToken) return;
+      setState(() {
+        _totalCollectedAmount = amount;
+        _loadingCharges = false;
+      });
+    } catch (e) {
+      AppLogger.info('加载患者已收费总金额失败: $e');
+      if (!mounted || token != _loadToken) return;
+      setState(() {
+        _chargeFailed = true;
+        _loadingCharges = false;
+      });
     }
   }
 
-  Future<double> _loadTotalCollectedAmount(int patientId) async {
-    try {
-      final financialProvider = Provider.of<FinancialProvider>(
-        context,
-        listen: false,
-      );
-      final records = await financialProvider.getFinancialRecordsByPatientId(
-        patientId,
-      );
-
-      double totalCollected = 0.0;
-      for (final record in records) {
-        final recordId = record.id;
-        if (recordId == null) {
-          continue;
-        }
-        final items = await financialProvider.getFinancialItemsByRecordId(
-          recordId,
-        );
-        for (final item in items) {
-          totalCollected += item.totalPrice;
-        }
+  Future<double> _loadTotalCollectedAmount(
+    FinancialProvider financial,
+    int patientId,
+  ) async {
+    final records = await financial.getFinancialRecordsByPatientId(patientId);
+    double total = 0;
+    for (final record in records) {
+      final id = record.id;
+      if (id == null) throw StateError('收费记录缺少 ID');
+      final items = await financial.getFinancialItemsByRecordId(id);
+      for (final item in items) {
+        total += item.totalPrice;
       }
-
-      return totalCollected;
-    } catch (e) {
-      AppLogger.info('加载患者已收费总金额失败: $e');
-      return 0.0;
     }
+    return total;
   }
 
   Future<void> _openPatientFinancialDetail() async {
-    final patientId = _currentPatient.id;
+    if (_openingFinancial || _loadingCharges) return;
+    final patient = _currentPatient;
+    final patientId = patient.id;
     if (patientId == null) {
-      SuccessToastManager.showError(context, message: '当前患者缺少ID，无法查看财务详情');
+      SuccessToastManager.showError(context, message: '当前患者缺少 ID，无法打开收费页面');
       return;
     }
-
+    final financial = context.read<FinancialProvider>();
+    _openingFinancial = true;
+    setState(() {
+      _loadingCharges = true;
+      _chargeFailed = false;
+    });
     try {
-      final totalCollectedAmount = await _loadTotalCollectedAmount(patientId);
-      if (mounted) {
-        setState(() {
-          _totalCollectedAmount = totalCollectedAmount;
-        });
-      }
-      if (!mounted) {
-        return;
-      }
-
-      final financialProvider = Provider.of<FinancialProvider>(
-        context,
-        listen: false,
-      );
-      final records = await financialProvider.getFinancialRecordsByPatientId(
-        patientId,
-      );
-
-      if (records.isEmpty) {
-        if (mounted) {
-          SuccessToastManager.showInfo(context, message: '该患者暂无财务记录');
+      final amount = await _loadTotalCollectedAmount(financial, patientId);
+      if (!mounted) return;
+      setState(() {
+        _totalCollectedAmount = amount;
+        _loadingCharges = false;
+      });
+      if (amount == 0) {
+        final allowed = await PermissionUtils.canCreate(context, 'financial');
+        if (!mounted) return;
+        if (!allowed) {
+          PermissionUtils.showPermissionDeniedMessage(context);
+          return;
         }
-        return;
+        await FinancialRecordDialog.openAddPage(context, patient: patient);
+      } else {
+        final records = await financial.getFinancialRecordsByPatientId(
+          patientId,
+        );
+        if (!mounted) return;
+        if (records.isEmpty) throw StateError('收费记录已变化，请刷新后重试');
+        records.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => FinancialDetailScreen(record: records.first),
+          ),
+        );
       }
-
-      records.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-      final latestRecord = records.first;
-
-      if (!mounted) {
-        return;
-      }
-
-      await Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (context) => FinancialDetailScreen(record: latestRecord),
-        ),
-      );
-
-      if (mounted) {
-        await _loadPatientData();
-      }
+      if (mounted) await _loadPatientData();
     } catch (e) {
-      if (mounted) {
-        SuccessToastManager.showError(context, message: '打开财务详情失败: $e');
-      }
+      if (!mounted) return;
+      setState(() {
+        _loadingCharges = false;
+        _chargeFailed = true;
+      });
+      SuccessToastManager.showError(context, message: '打开收费页面失败，请重试：$e');
+    } finally {
+      _openingFinancial = false;
     }
   }
 
@@ -303,243 +277,232 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
       final currentPatient = _currentPatient;
       final dentalCondition = currentPatient.dentalCondition;
 
-      return Scaffold(
-        backgroundColor: AppTheme.backgroundColor,
-        appBar: AppBar(
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back, color: Colors.black87),
-            onPressed: () => Navigator.of(context).pop(),
-          ),
-          centerTitle: true,
-          title: const Text(
-            '患者详情',
-            style: TextStyle(
-              color: Colors.black87,
-              fontWeight: FontWeight.bold,
+      return Theme(
+        data: AppTheme.patientTheme(Theme.of(context)),
+        child: Scaffold(
+          backgroundColor: AppTheme.managementBackground,
+          appBar: AppBar(
+            leading: IconButton(
+              icon: const Icon(Icons.arrow_back, color: Colors.black87),
+              onPressed: () => Navigator.of(context).pop(),
             ),
-          ),
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          actions: [
-            PermissionWrapper(
-              module: 'patients',
-              action: 'edit',
-              recordDoctor: _currentPatient.doctor,
-              onPermissionDenied: () {
-                PermissionUtils.showPermissionDeniedMessage(
-                  context,
-                  customMessage: '您只能编辑自己负责的患者',
-                );
-              },
-              child: IconButton(
-                icon: const Icon(Icons.edit, color: AppTheme.primaryColor),
-                onPressed: () async {
-                  // 确保使用包含原始电话号码格式的患者对象
-                  final patientToEdit = _currentPatient;
-                  // 打印详细日志用于诊断
-                  AppLogger.info('传递给编辑表单的患者数据: ${patientToEdit.toMap()}');
-                  AppLogger.info('传递的电话号码格式: ${patientToEdit.phone}');
-                  AppLogger.info(
-                    '电话号码格式类型: ${patientToEdit.phone.runtimeType}',
-                  );
-                  patientToEdit.debugPhoneFormat();
-                  AppLogger.info(
-                    '电话号码是否包含逗号: ${patientToEdit.phone.contains(',')}',
-                  );
-                  AppLogger.info('解析后的电话号码列表: $_phoneNumbers');
-
-                  // 创建一个确保电话号码为JSON格式的患者对象
-                  final Patient patientForEdit =
-                      patientToEdit.withPhoneAsJson();
-
-                  // 如果电话号码包含逗号但不是JSON格式，强制转换为JSON格式
-                  if (patientForEdit.phone.contains(',') &&
-                      !patientForEdit.phone.startsWith('[')) {
-                    // 手动创建新的患者对象并设置JSON格式的电话号码
-                    List<String> phones =
-                        patientForEdit.phone
-                            .split(',')
-                            .map((p) => p.trim())
-                            .where((p) => p.isNotEmpty)
-                            .toList();
-
-                    if (phones.length > 1) {
-                      String jsonPhones = jsonEncode(phones);
-                      AppLogger.info('手动强制转换为JSON格式电话: $jsonPhones');
-
-                      final forcedJsonPatient = patientForEdit.copyWithPhone(
-                        jsonPhones,
-                      );
-                      patientForEdit.debugPhoneFormat();
-                      AppLogger.info('转换后的电话格式: ${forcedJsonPatient.phone}');
-
-                      // 使用新患者对象
-                      final result = await Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder:
-                              (context) => PatientFormSheet(
-                                patient: forcedJsonPatient,
-                                initialMedicalRecordNumber:
-                                    forcedJsonPatient.medicalRecordNumber,
-                                onSaved: (isSuccess, message) {
-                                  if (isSuccess) {
-                                    _loadPatientData();
-                                    if (mounted) {
-                                      // 使用公共组件的成功提示
-                                      SuccessToastManager.show(
-                                        context,
-                                        message: "患者信息已更新",
-                                      );
-                                    }
-                                  }
-                                },
-                              ),
-                        ),
-                      );
-
-                      // 处理结果
-                      if (result == true && mounted) {
-                        setState(() {
-                          _freshPatient = null;
-                        });
-                        await _loadPatientData();
-                      }
-                      return; // 提前返回，避免执行下面的代码
-                    }
-                  }
-
-                  // 如果不需要特殊处理，使用原始逻辑
-                  AppLogger.info('使用标准流程处理电话: ${patientForEdit.phone}');
-                  patientForEdit.debugPhoneFormat();
-
-                  await Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder:
-                          (context) => PatientFormSheet(
-                            patient: patientForEdit,
-                            initialMedicalRecordNumber:
-                                patientForEdit.medicalRecordNumber,
-                            onSaved: (isSuccess, message) {
-                              if (isSuccess) {
-                                _loadPatientData();
-                                if (mounted) {
-                                  // 使用公共组件的成功提示
-                                  SuccessToastManager.show(
-                                    context,
-                                    message: "患者信息已更新",
-                                  );
-                                }
-                              }
-                            },
-                          ),
-                    ),
-                  );
-                },
+            centerTitle: true,
+            title: const Text(
+              '患者详情',
+              style: TextStyle(
+                color: Colors.black87,
+                fontWeight: FontWeight.bold,
               ),
             ),
-          ],
-        ),
-        body: RefreshIndicator(
-          onRefresh:
-              () => refreshWithSync(context, () async {
-                setState(() => _imagesRefreshToken++);
-                await _loadPatientData();
-              }),
-          child: SingleChildScrollView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.all(AppTheme.padding),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                PatientBasicInfoCard(
-                  patient: _currentPatient,
-                  onPhoneCall: _callPhoneNumber,
-                  displayedTotalCost: _totalCollectedAmount,
-                  onTotalCostTap: _openPatientFinancialDetail,
-                ),
-                const SizedBox(height: 16),
-
-                // 牙齿状况显示
-                if (dentalCondition != null && dentalCondition.isNotEmpty) ...[
-                  AppCard(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Text(
-                              '牙齿状况',
-                              style: TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                                color: AppTheme.textColor,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Tooltip(
-                              message: '从医生视角看患者：显示的是患者的实际牙位（右上、左上、右下、左下）',
-                              child: Icon(
-                                Icons.info_outline,
-                                size: 16,
-                                color: Colors.grey[600],
-                              ),
-                            ),
-                          ],
-                        ),
-                        const Divider(height: 24),
-                        // 添加牙位方向提示信息
-                        Container(
-                          margin: const EdgeInsets.only(bottom: 16),
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: Colors.blue.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                              color: Colors.blue.withValues(alpha: 0.3),
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.info_outline,
-                                size: 16,
-                                color: Colors.blue[700],
-                              ),
-                              const SizedBox(width: 8),
-                              const Expanded(
-                                child: Text(
-                                  '注意：牙位显示为从医生视角看患者，对应患者的实际牙位',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: Colors.blue,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        PatientDentalConditionDisplay(
-                          dentalConditionJson: dentalCondition,
-                        ),
-                      ],
+            backgroundColor: AppTheme.cardBackground,
+            elevation: 0,
+            actionsPadding: const EdgeInsets.only(right: 12),
+            actions: [
+              PermissionWrapper(
+                module: 'patients',
+                action: 'edit',
+                recordDoctor: _currentPatient.doctor,
+                onPermissionDenied: () {
+                  PermissionUtils.showPermissionDeniedMessage(
+                    context,
+                    customMessage: '您只能编辑自己负责的患者',
+                  );
+                },
+                child: IconButton.outlined(
+                  tooltip: '编辑患者',
+                  style: IconButton.styleFrom(
+                    side: const BorderSide(color: AppTheme.managementBorder),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
                     ),
                   ),
-                  const SizedBox(height: 16),
-                ],
+                  icon: const Icon(
+                    Icons.edit_outlined,
+                    color: AppTheme.pagePatient,
+                  ),
+                  onPressed: () async {
+                    // 确保使用包含原始电话号码格式的患者对象
+                    final patientToEdit = _currentPatient;
+                    // 打印详细日志用于诊断
+                    AppLogger.info('传递给编辑表单的患者数据: ${patientToEdit.toMap()}');
+                    AppLogger.info('传递的电话号码格式: ${patientToEdit.phone}');
+                    AppLogger.info(
+                      '电话号码格式类型: ${patientToEdit.phone.runtimeType}',
+                    );
+                    patientToEdit.debugPhoneFormat();
+                    AppLogger.info(
+                      '电话号码是否包含逗号: ${patientToEdit.phone.contains(',')}',
+                    );
+                    AppLogger.info('解析后的电话号码列表: $_phoneNumbers');
 
-                PatientImagesCard(
-                  patient: _currentPatient,
-                  refreshToken: _imagesRefreshToken,
+                    // 创建一个确保电话号码为JSON格式的患者对象
+                    final Patient patientForEdit =
+                        patientToEdit.withPhoneAsJson();
+
+                    // 如果电话号码包含逗号但不是JSON格式，强制转换为JSON格式
+                    if (patientForEdit.phone.contains(',') &&
+                        !patientForEdit.phone.startsWith('[')) {
+                      // 手动创建新的患者对象并设置JSON格式的电话号码
+                      List<String> phones =
+                          patientForEdit.phone
+                              .split(',')
+                              .map((p) => p.trim())
+                              .where((p) => p.isNotEmpty)
+                              .toList();
+
+                      if (phones.length > 1) {
+                        String jsonPhones = jsonEncode(phones);
+                        AppLogger.info('手动强制转换为JSON格式电话: $jsonPhones');
+
+                        final forcedJsonPatient = patientForEdit.copyWithPhone(
+                          jsonPhones,
+                        );
+                        patientForEdit.debugPhoneFormat();
+                        AppLogger.info('转换后的电话格式: ${forcedJsonPatient.phone}');
+
+                        // 使用新患者对象
+                        final result = await Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder:
+                                (context) => PatientFormSheet(
+                                  patient: forcedJsonPatient,
+                                  initialMedicalRecordNumber:
+                                      forcedJsonPatient.medicalRecordNumber,
+                                  onSaved: (isSuccess, message) {
+                                    if (isSuccess) {
+                                      _loadPatientData();
+                                      if (mounted) {
+                                        // 使用公共组件的成功提示
+                                        SuccessToastManager.show(
+                                          context,
+                                          message: "患者信息已更新",
+                                        );
+                                      }
+                                    }
+                                  },
+                                ),
+                          ),
+                        );
+
+                        // 处理结果
+                        if (result == true && mounted) {
+                          setState(() {
+                            _freshPatient = null;
+                          });
+                          await _loadPatientData();
+                        }
+                        return; // 提前返回，避免执行下面的代码
+                      }
+                    }
+
+                    // 如果不需要特殊处理，使用原始逻辑
+                    AppLogger.info('使用标准流程处理电话: ${patientForEdit.phone}');
+                    patientForEdit.debugPhoneFormat();
+
+                    await Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder:
+                            (context) => PatientFormSheet(
+                              patient: patientForEdit,
+                              initialMedicalRecordNumber:
+                                  patientForEdit.medicalRecordNumber,
+                              onSaved: (isSuccess, message) {
+                                if (isSuccess) {
+                                  _loadPatientData();
+                                  if (mounted) {
+                                    // 使用公共组件的成功提示
+                                    SuccessToastManager.show(
+                                      context,
+                                      message: "患者信息已更新",
+                                    );
+                                  }
+                                }
+                              },
+                            ),
+                      ),
+                    );
+                  },
                 ),
+              ),
+            ],
+          ),
+          body: RefreshIndicator(
+            onRefresh:
+                () => refreshWithSync(context, () async {
+                  setState(() => _imagesRefreshToken++);
+                  await _loadPatientData();
+                }),
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.all(AppTheme.padding),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  PatientDetailInfoCard(
+                    patient: _currentPatient,
+                    onPhoneCall: _callPhoneNumber,
+                    totalCollected: _totalCollectedAmount,
+                    loadingCharges: _loadingCharges,
+                    chargeFailed: _chargeFailed,
+                    onChargeTap: _openPatientFinancialDetail,
+                  ),
+                  const SizedBox(height: 16),
 
-                const SizedBox(height: 16),
+                  // 牙齿状况显示
+                  if (dentalCondition != null &&
+                      dentalCondition.isNotEmpty) ...[
+                    ManagementCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          ManagementSectionTitle(
+                            icon: Icons.medical_services_outlined,
+                            title: '牙齿状况',
+                            color: AppTheme.pagePatient,
+                            trailing: Text(
+                              '${parseDentalCondition(dentalCondition).where((visit) => visit.nonEmptyCharts.isNotEmpty).length} 次记录',
+                              style: AppTheme.captionStyle,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          Container(
+                            margin: const EdgeInsets.only(bottom: 14),
+                            padding: const EdgeInsets.all(12),
+                            width: double.infinity,
+                            decoration: BoxDecoration(
+                              color: AppTheme.patientSoft,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Text(
+                              '从医生视角记录患者实际牙位',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppTheme.pagePatient,
+                              ),
+                            ),
+                          ),
+                          PatientDentalConditionDisplay(
+                            dentalConditionJson: dentalCondition,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
 
-                // 病历记录查看器
-                PatientMedicalRecordsSection(patient: _currentPatient),
-              ],
+                  PatientImagesCard(
+                    patient: _currentPatient,
+                    refreshToken: _imagesRefreshToken,
+                  ),
+
+                  const SizedBox(height: 16),
+
+                  // 病历记录查看器
+                  PatientMedicalRecordsSection(patient: _currentPatient),
+                ],
+              ),
             ),
           ),
         ),

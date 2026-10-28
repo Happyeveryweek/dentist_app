@@ -1,3 +1,4 @@
+import '../../../widgets/desktop_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
@@ -149,48 +150,49 @@ class _DateRangeSelector extends StatelessWidget {
             color: context.tokens.border.withValues(alpha: 0.12),
           ),
         ),
-        child: InkWell(
-          mouseCursor: SystemMouseCursors.click,
-          borderRadius: BorderRadius.circular(16),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.calendar_today,
-                  size: 16,
-                  color: context.tokens.textMuted,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  startDate == null && endDate == null
-                      ? '全部时间'
-                      : '${DateFormat('yyyy-MM-dd').format(startDate!)} - ${DateFormat('yyyy-MM-dd').format(endDate!)}',
-                  style: TextStyle(
-                    color: context.colors.onSurface,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                if (startDate != null && endDate != null) ...[
-                  const SizedBox(width: 6),
-                  InkWell(
-                    mouseCursor: SystemMouseCursors.click,
-                    onTap: onClear,
-                    borderRadius: BorderRadius.circular(12),
-                    child: Icon(
-                      Icons.close_rounded,
-                      size: 16,
-                      color: context.tokens.textMuted,
+        child: Builder(
+            builder: (anchorContext) => InkWell(
+                  mouseCursor: SystemMouseCursors.click,
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () => DesktopPicker.at(anchorContext, onTap),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.calendar_today,
+                          size: 16,
+                          color: context.tokens.textMuted,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          startDate == null && endDate == null
+                              ? '全部时间'
+                              : '${DateFormat('yyyy-MM-dd').format(startDate!)} - ${DateFormat('yyyy-MM-dd').format(endDate!)}',
+                          style: TextStyle(
+                            color: context.colors.onSurface,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        if (startDate != null && endDate != null) ...[
+                          const SizedBox(width: 6),
+                          InkWell(
+                            mouseCursor: SystemMouseCursors.click,
+                            onTap: onClear,
+                            borderRadius: BorderRadius.circular(12),
+                            child: Icon(
+                              Icons.close_rounded,
+                              size: 16,
+                              color: context.tokens.textMuted,
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
-                ],
-              ],
-            ),
-          ),
-        ),
+                )),
       ),
     );
   }

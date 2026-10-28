@@ -1,13 +1,10 @@
-import 'package:dentist_app/models/sync_config.dart';
 import 'package:dentist_app/utils/sync_table_config.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test('同步配置拒绝未知表名和重复表名', () {
     expect(
-      () => SyncConfig.fromJson({
-        'sync_tables': ['patients', 'unknown_table'],
-      }),
+      () => SyncTableConfig.validate(['patients', 'unknown_table']),
       throwsFormatException,
     );
     expect(

@@ -45,6 +45,7 @@ import 'services/medical_template_service.dart';
 import 'config/app_defaults.dart';
 import 'models/data_source.dart';
 import 'models/app_module.dart';
+import 'widgets/app_startup.dart';
 
 /// 保持引用，窗口恢复前台时触发同步。
 // ignore: unused_element
@@ -105,7 +106,12 @@ void main() async {
     }
   }
 
+  runApp(const AppStartup(initialize: _initializeApplication));
+}
+
+Future<Widget> _initializeApplication(ValueChanged<String> onStatus) async {
   try {
+    onStatus('正在准备本地文件…');
     // 初始化应用路径管理（日志落盘前必须先初始化）
     await AppPaths.initialize();
     await AppPaths.initializeAllDirectories();
@@ -137,6 +143,7 @@ void main() async {
     LogManager.i('Main', 'main(): 应用启动开始');
 
     // 初始化医疗模板服务（如果没有模板数据则创建默认模板）
+    onStatus('正在加载诊疗模板…');
     try {
       final hasV2Profile =
           await File('${AppPaths.configDirectory}/${SyncProfileV2.fileName}')
@@ -154,6 +161,7 @@ void main() async {
     }
 
     // 设置Windows应用窗口
+    onStatus('正在准备应用窗口…');
     if (Platform.isWindows) {
       try {
         LogManager.i('Main', 'main(): 初始化Windows窗口...');
@@ -179,6 +187,7 @@ void main() async {
     }
 
     // 初始化intl日期格式
+    onStatus('正在加载日期与界面资源…');
     try {
       LogManager.i('Main', 'main(): 初始化日期格式...');
       Intl.defaultLocale = 'zh_CN';
@@ -202,6 +211,7 @@ void main() async {
                 .getString('mysqlPassword') ??
             '';
         try {
+          onStatus('正在连接数据源并检查本地副本…');
           await SyncSessionFactory.attachFromConfigDirectory(
             AppPaths.configDirectory,
             openMysql: SyncSessionFactory.connectExplicitMysql,
@@ -228,13 +238,13 @@ void main() async {
     );
 
     LogManager.i('Main', 'main(): 准备启动应用...');
-    runApp(const DentistApp());
+    return const DentistApp();
   } catch (e, stackTrace) {
     // 日志系统可能尚未初始化，使用 debugPrint 作为最后兜底
     debugPrint('应用启动失败: $e');
     debugPrint('堆栈: $stackTrace');
     // 显示错误应用
-    runApp(ErrorApp(error: '应用启动失败:\n\n$e\n\n堆栈:\n$stackTrace'));
+    return ErrorApp(error: '应用启动失败:\n\n$e\n\n堆栈:\n$stackTrace');
   }
 }
 
@@ -783,8 +793,10 @@ class _AppWithProvidersState extends State<AppWithProviders> {
     Future<void>(() async {
       if (!mounted || _backupUser?.currentUser == null) return;
       final session = SyncRuntime.instance.session;
-      if (session is PatientSyncSession && !session.authenticatedForMaintenance)
+      if (session is PatientSyncSession &&
+          !session.authenticatedForMaintenance) {
         return;
+      }
       final settings = _backupSettings;
       if (settings == null) return;
       try {

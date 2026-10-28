@@ -1,6 +1,7 @@
 import 'package:dentist_app/features/materials/widgets/material_detail_sheet.dart';
 import 'package:dentist_app/models/material.dart';
-import 'package:dentist_app/theme/app_theme.dart';
+import 'package:dentist_app/features/materials/widgets/material_ui_style.dart';
+import 'package:dentist_app/widgets/list_card_icon_action.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -45,18 +46,81 @@ void main() {
     expect(find.text('阿莫西林胶囊'), findsOneWidget);
     expect(find.text('M001'), findsWidgets);
     expect(find.text('基本信息'), findsOneWidget);
-    expect(find.text('补充说明'), findsOneWidget);
+    expect(find.text('材料概览'), findsOneWidget);
+    expect(find.text('¥36'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('材料描述'), 150);
+    expect(find.text('材料描述'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('记录时间'), 200);
     expect(find.text('记录时间'), findsOneWidget);
-    expect(find.text('华南医药'), findsOneWidget);
-    expect(find.text('编辑'), findsOneWidget);
-    expect(find.text('删除'), findsOneWidget);
-    final deleteButton = tester.widget<ElevatedButton>(
-      find.widgetWithText(ElevatedButton, '删除'),
+    expect(find.byTooltip('编辑材料'), findsOneWidget);
+    expect(find.byTooltip('删除材料'), findsOneWidget);
+    final deleteButton = tester.widget<ListCardIconAction>(
+      find.widgetWithIcon(ListCardIconAction, Icons.delete_outline),
     );
+    expect(deleteButton.iconColor, MaterialUiStyle.danger);
     expect(
-      deleteButton.style?.backgroundColor?.resolve(const <WidgetState>{}),
-      AppTheme.errorColor,
+      tester.widget<AppBar>(find.byType(AppBar)).backgroundColor,
+      Colors.white,
     );
+    expect(tester.takeException(), isNull);
   });
+
+  testWidgets('详情保留小数价格，顶部编辑仍调用原回调', (tester) async {
+    var edits = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MaterialDetailPage(
+          material: DentalMaterial(
+            materialName: '牙胶尖',
+            defaultPrice: 12.5,
+            stockQuantity: 18,
+          ),
+          onEdit: () async {
+            edits++;
+            return false;
+          },
+          onDelete: () async => false,
+        ),
+      ),
+    );
+    expect(find.text('¥12.5'), findsOneWidget);
+    expect(find.text('¥225'), findsOneWidget);
+    await tester.tap(find.byTooltip('编辑材料'));
+    await tester.pump();
+    expect(edits, 1);
+    expect(find.text('材料详情'), findsOneWidget);
+  });
+
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('详情在 320 宽度和 $scale 倍字体下无溢出', (tester) async {
+      tester.view.physicalSize = const Size(320, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          builder:
+              (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: TextScaler.linear(scale)),
+                child: child ?? const SizedBox(),
+              ),
+          home: MaterialDetailPage(
+            material: DentalMaterial(
+              materialName: '很长的材料名称与规格测试',
+              materialType: '根管治疗器械',
+              defaultPrice: 9999999.99,
+              stockQuantity: 9999999,
+            ),
+            onEdit: () async => false,
+            onDelete: () async => false,
+          ),
+        ),
+      );
+      await tester.drag(find.byType(ListView), const Offset(0, -600));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

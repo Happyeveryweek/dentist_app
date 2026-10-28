@@ -158,6 +158,7 @@ class _SyncMaintenancePageState extends State<SyncMaintenancePage> {
       return;
     }
     _refreshing = true;
+    if (mounted) setState(() {});
     do {
       _refreshAgain = false;
       try {
@@ -571,7 +572,9 @@ class _SyncMaintenancePageState extends State<SyncMaintenancePage> {
           FilledButton.icon(
             style: _primaryStyle,
             onPressed:
-                !_ready || widget.session.repairPending
+                !_ready ||
+                        widget.session.offline ||
+                        widget.session.repairPending
                     ? null
                     : () => _run(() async {
                       final result = await widget.session.synchronize();
@@ -651,6 +654,7 @@ class _SyncMaintenancePageState extends State<SyncMaintenancePage> {
   );
   ButtonStyle get _outlineStyle => OutlinedButton.styleFrom(
     minimumSize: const Size(132, 44),
+    backgroundColor: Theme.of(context).colorScheme.surface,
     foregroundColor: Theme.of(context).colorScheme.primary,
     side: BorderSide(color: Theme.of(context).colorScheme.outline),
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),

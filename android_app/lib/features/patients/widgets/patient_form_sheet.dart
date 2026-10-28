@@ -14,6 +14,7 @@ import 'package:dentist_app/widgets/toast_manager.dart';
 import '../../../services/data_sync/replica_form_mixin.dart';
 import '../../../services/data_sync/replica_data_sources.dart';
 import '../../../utils/app_logger.dart';
+import '../../../theme/app_theme.dart';
 import '../models/dental_chart_data.dart';
 import '../services/medical_record_number.dart';
 import 'dental_cross_view.dart';
@@ -347,88 +348,91 @@ class PatientFormSheetState extends State<PatientFormSheet>
   Widget build(BuildContext context) {
     final dentalCount =
         _visits.where((v) => v.nonEmptyCharts.isNotEmpty).length;
-    return PopScope(
-      canPop: _allowPop,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _attemptLeave();
-      },
-      child: Scaffold(
-        backgroundColor: const Color(0xFFF8F9FA),
-        appBar: AppBar(
-          backgroundColor: const Color(0xFFF8F9FA),
-          surfaceTintColor: Colors.transparent,
-          leading: IconButton(
-            tooltip: '关闭',
-            icon: const Icon(Icons.close),
-            onPressed: _attemptLeave,
-          ),
-          titleSpacing: 0,
-          title: Text(
-            _isEdit ? '编辑患者' : '新增患者',
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
-          actions: [
-            Padding(
-              padding: const EdgeInsets.only(right: 12),
-              child: ActionChip(
-                key: const ValueKey('record-number-chip'),
-                label: Text(
-                  _numberLabel,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color:
-                        _numberState == _NumberState.failed
-                            ? Colors.red.shade700
-                            : kDentalPrimary,
-                    fontWeight: FontWeight.w600,
+    return Theme(
+      data: AppTheme.patientTheme(Theme.of(context)),
+      child: PopScope(
+        canPop: _allowPop,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _attemptLeave();
+        },
+        child: Scaffold(
+          backgroundColor: AppTheme.managementBackground,
+          appBar: AppBar(
+            backgroundColor: AppTheme.cardBackground,
+            surfaceTintColor: Colors.transparent,
+            leading: IconButton(
+              tooltip: '关闭',
+              icon: const Icon(Icons.close),
+              onPressed: _attemptLeave,
+            ),
+            titleSpacing: 0,
+            title: Text(
+              _isEdit ? '编辑患者' : '新增患者',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            actions: [
+              Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: ActionChip(
+                  key: const ValueKey('record-number-chip'),
+                  label: Text(
+                    _numberLabel,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color:
+                          _numberState == _NumberState.failed
+                              ? Colors.red.shade700
+                              : AppTheme.pagePatient,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
+                  backgroundColor: AppTheme.patientSoft,
+                  side: BorderSide.none,
+                  tooltip:
+                      _isEdit && _recordNumber == null
+                          ? '该患者没有病历号；编辑不会自动补号'
+                          : '病历号自动生成，不可手动修改',
+                  onPressed:
+                      !_isEdit && _numberState == _NumberState.failed
+                          ? _fetchNumber
+                          : null,
                 ),
-                backgroundColor: const Color(0xFFE8F0FE),
-                side: BorderSide.none,
-                tooltip:
-                    _isEdit && _recordNumber == null
-                        ? '该患者没有病历号；编辑不会自动补号'
-                        : '病历号自动生成，不可手动修改',
-                onPressed:
-                    !_isEdit && _numberState == _NumberState.failed
-                        ? _fetchNumber
-                        : null,
+              ),
+            ],
+            bottom: TabBar(
+              controller: _tabs,
+              labelColor: AppTheme.pagePatient,
+              unselectedLabelColor: kDentalSubText,
+              indicatorColor: AppTheme.pagePatient,
+              tabs: [
+                const Tab(text: '基本信息'),
+                Tab(text: dentalCount == 0 ? '牙齿状况' : '牙齿状况 $dentalCount'),
+              ],
+            ),
+          ),
+          body: GestureDetector(
+            onTap: () => FocusScope.of(context).unfocus(),
+            child: Form(
+              key: _formKey,
+              child: AnimatedBuilder(
+                animation: _tabs,
+                builder:
+                    (context, _) => IndexedStack(
+                      index: _tabs.index,
+                      children: [
+                        _buildBasic(),
+                        PatientDentalEditor(
+                          initialVisits: _visits,
+                          currentDoctor: _currentDoctor,
+                          onChanged: (v) => setState(() => _visits = v),
+                        ),
+                      ],
+                    ),
               ),
             ),
-          ],
-          bottom: TabBar(
-            controller: _tabs,
-            labelColor: kDentalPrimary,
-            unselectedLabelColor: kDentalSubText,
-            indicatorColor: kDentalPrimary,
-            tabs: [
-              const Tab(text: '基本信息'),
-              Tab(text: dentalCount == 0 ? '牙齿状况' : '牙齿状况 $dentalCount'),
-            ],
           ),
+          bottomNavigationBar: _buildSaveBar(),
         ),
-        body: GestureDetector(
-          onTap: () => FocusScope.of(context).unfocus(),
-          child: Form(
-            key: _formKey,
-            child: AnimatedBuilder(
-              animation: _tabs,
-              builder:
-                  (context, _) => IndexedStack(
-                    index: _tabs.index,
-                    children: [
-                      _buildBasic(),
-                      PatientDentalEditor(
-                        initialVisits: _visits,
-                        currentDoctor: _currentDoctor,
-                        onChanged: (v) => setState(() => _visits = v),
-                      ),
-                    ],
-                  ),
-            ),
-          ),
-        ),
-        bottomNavigationBar: _buildSaveBar(),
       ),
     );
   }
@@ -464,7 +468,7 @@ class PatientFormSheetState extends State<PatientFormSheet>
             FilledButton(
               key: const ValueKey('save-patient'),
               style: _barButtonStyle(
-                background: kDentalPrimary,
+                background: AppTheme.pagePatient,
                 foreground: Colors.white,
               ),
               onPressed: (_saving || waitingNumber) ? null : _savePatient,
@@ -497,7 +501,9 @@ class PatientFormSheetState extends State<PatientFormSheet>
     minimumSize: const Size(96, 44),
     padding: const EdgeInsets.symmetric(horizontal: 18),
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-    textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+    textStyle: Theme.of(
+      context,
+    ).textTheme.labelLarge?.copyWith(fontSize: 15, fontWeight: FontWeight.w600),
   );
 
   Widget _section(String title, List<Widget> children, {String? trailing}) {
@@ -546,6 +552,10 @@ class PatientFormSheetState extends State<PatientFormSheet>
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
           borderSide: const BorderSide(color: Color(0xFFDADCE0)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: const BorderSide(color: AppTheme.pagePatient),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
@@ -628,7 +638,7 @@ class PatientFormSheetState extends State<PatientFormSheet>
                     trailing: const Icon(
                       Icons.calendar_today,
                       size: 16,
-                      color: kDentalPrimary,
+                      color: AppTheme.pagePatient,
                     ),
                   ),
                 ),
@@ -676,10 +686,11 @@ class PatientFormSheetState extends State<PatientFormSheet>
   }
 
   Future<void> _pickFirstVisit() async {
-    final picked = await showDialog<DateTime>(
+    final picked = await showPickerSheet<DateTime>(
       context: context,
       builder:
           (_) => ModernDatePickerDialog(
+            accentColor: AppTheme.pagePatient,
             initialDate: _firstVisitDate,
             firstDate: DateTime(1900),
             lastDate: DateTime(2100),

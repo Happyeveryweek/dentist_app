@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../models/dental_chart_data.dart';
 import '../services/treatment_preset_store.dart';
-import 'dental_cross_view.dart';
 import 'dental_quadrant_selector.dart';
 
 /// 点击十字图象限后弹出的选牙底部面板。返回编辑后的图表，取消返回 null。
@@ -553,7 +552,10 @@ class _PresetEditorDialogState extends State<_PresetEditorDialog> {
                 ),
                 IconButton(
                   key: const ValueKey('preset-add'),
-                  icon: const Icon(Icons.add_circle, color: kDentalPrimary),
+                  icon: Icon(
+                    Icons.add_circle,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
                   onPressed: _add,
                 ),
               ],

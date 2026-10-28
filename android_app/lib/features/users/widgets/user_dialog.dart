@@ -9,12 +9,19 @@ import '../../../providers/user_provider.dart';
 import '../../../utils/image_compressor.dart';
 import '../../../widgets/toast_manager.dart';
 import '../../../utils/app_logger.dart';
+import '../../../theme/app_theme.dart';
+import '../../../widgets/management_ui.dart';
+import 'user_ui.dart';
 
-/// 用户对话框
+/// 用户添加／编辑整页表单
 class UserDialog extends StatefulWidget {
   final User? user; // 如果是编辑模式，传入现有用户
 
   const UserDialog({super.key, this.user});
+
+  static Future<bool?> open(BuildContext context, {User? user}) => Navigator.of(
+    context,
+  ).push<bool>(MaterialPageRoute(builder: (_) => UserDialog(user: user)));
 
   @override
   State<UserDialog> createState() => _UserDialogState();
@@ -36,7 +43,9 @@ class _UserDialogState extends State<UserDialog> {
   List<int>? _uploadedImageData;
   String? _avatarFileName;
 
-  final List<String> _roles = ['user', 'doctor', 'admin'];
+  final List<String> _roles = UserUi.roles;
+  bool _showPassword = false;
+  bool _showConfirmPassword = false;
 
   @override
   void initState() {
@@ -94,374 +103,349 @@ class _UserDialogState extends State<UserDialog> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final uploadedImageData = _uploadedImageData;
-    return Dialog(
-      child: Container(
-        width: MediaQuery.of(context).size.width * 0.9,
-        constraints: BoxConstraints(
-          maxWidth: 600,
-          maxHeight: MediaQuery.of(context).size.height * 0.7,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // 标题栏
-            _buildHeader(),
-
-            // 表单内容
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(24),
-                child: Form(
-                  key: _formKey,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // 头像上传
-                      _buildAvatarUploadSection(uploadedImageData),
-
-                      const SizedBox(height: 24),
-
-                      // 基本信息
-                      _buildBasicInfoSection(),
-
-                      const SizedBox(height: 24),
-
-                      // 角色选择
-                      _buildRoleSection(),
-
-                      const SizedBox(height: 24),
-                    ],
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_isLoading,
+    child: Scaffold(
+      backgroundColor: AppTheme.managementBackground,
+      appBar: AppBar(
+        title: Text(_isEditMode ? '编辑用户' : '添加用户', style: AppTheme.titleStyle),
+      ),
+      bottomNavigationBar: ManagementActionBar(
+        label: _isEditMode ? '保存修改' : '添加用户',
+        loading: _isLoading,
+        onCancel: () => Navigator.of(context).pop(),
+        onSave: _saveUser,
+      ),
+      body: SafeArea(
+        top: false,
+        bottom: false,
+        child: AbsorbPointer(
+          absorbing: _isLoading,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Form(
+              key: _formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildAvatarUploadSection(),
+                  const SizedBox(height: 14),
+                  ManagementCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const ManagementSectionTitle(
+                          icon: Icons.person_outline,
+                          title: '账号信息',
+                        ),
+                        const SizedBox(height: 22),
+                        _fieldLabel('用户名 *'),
+                        TextFormField(
+                          controller: _usernameController,
+                          decoration: _decoration('请输入用户名'),
+                          textInputAction: TextInputAction.next,
+                          validator:
+                              (value) =>
+                                  value == null || value.isEmpty
+                                      ? '请输入用户名'
+                                      : value.length < 3
+                                      ? '用户名至少3个字符'
+                                      : null,
+                        ),
+                        const SizedBox(height: 18),
+                        _fieldLabel('邮箱 *'),
+                        TextFormField(
+                          controller: _emailController,
+                          decoration: _decoration('请输入邮箱地址'),
+                          keyboardType: TextInputType.emailAddress,
+                          textInputAction: TextInputAction.next,
+                          validator: (value) {
+                            if (value == null || value.isEmpty) {
+                              return '请输入邮箱地址';
+                            }
+                            if (!RegExp(
+                              r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$',
+                            ).hasMatch(value)) {
+                              return '请输入有效的邮箱地址';
+                            }
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 18),
+                        _fieldLabel(_isEditMode ? '新密码' : '密码 *'),
+                        TextFormField(
+                          controller: _passwordController,
+                          obscureText: !_showPassword,
+                          enableSuggestions: false,
+                          autocorrect: false,
+                          textInputAction: TextInputAction.next,
+                          decoration: _decoration(
+                            _isEditMode ? '留空则不修改密码' : '至少 6 个字符',
+                          ).copyWith(
+                            suffixIcon: IconButton(
+                              tooltip: _showPassword ? '隐藏密码' : '显示密码',
+                              icon: Icon(
+                                _showPassword
+                                    ? Icons.visibility_outlined
+                                    : Icons.visibility_off_outlined,
+                              ),
+                              onPressed:
+                                  () => setState(
+                                    () => _showPassword = !_showPassword,
+                                  ),
+                            ),
+                          ),
+                          validator: (value) {
+                            if (!_isEditMode &&
+                                (value == null || value.isEmpty)) {
+                              return '请输入密码';
+                            }
+                            return value != null &&
+                                    value.isNotEmpty &&
+                                    value.length < 6
+                                ? '密码至少6个字符'
+                                : null;
+                          },
+                        ),
+                        const SizedBox(height: 18),
+                        _fieldLabel(_isEditMode ? '确认新密码' : '确认密码 *'),
+                        TextFormField(
+                          controller: _confirmPasswordController,
+                          obscureText: !_showConfirmPassword,
+                          enableSuggestions: false,
+                          autocorrect: false,
+                          textInputAction: TextInputAction.next,
+                          decoration: _decoration(
+                            _isEditMode ? '修改密码时请再次输入' : '请再次输入密码',
+                          ).copyWith(
+                            suffixIcon: IconButton(
+                              tooltip:
+                                  _showConfirmPassword ? '隐藏确认密码' : '显示确认密码',
+                              icon: Icon(
+                                _showConfirmPassword
+                                    ? Icons.visibility_outlined
+                                    : Icons.visibility_off_outlined,
+                              ),
+                              onPressed:
+                                  () => setState(
+                                    () =>
+                                        _showConfirmPassword =
+                                            !_showConfirmPassword,
+                                  ),
+                            ),
+                          ),
+                          validator: (value) {
+                            if (!_isEditMode &&
+                                (value == null || value.isEmpty)) {
+                              return '请确认密码';
+                            }
+                            return (value ?? '') != _passwordController.text
+                                ? '两次输入的密码不一致'
+                                : null;
+                          },
+                        ),
+                      ],
+                    ),
                   ),
-                ),
+                  const SizedBox(height: 14),
+                  ManagementCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const ManagementSectionTitle(
+                          icon: Icons.badge_outlined,
+                          title: '角色与身份',
+                        ),
+                        const SizedBox(height: 22),
+                        _fieldLabel('用户角色 *'),
+                        LayoutBuilder(
+                          builder: (_, constraints) {
+                            final vertical =
+                                constraints.maxWidth < 260 ||
+                                MediaQuery.textScalerOf(context).scale(14) > 20;
+                            final options = [
+                              for (final role in _roles) _roleOption(role),
+                            ];
+                            return vertical
+                                ? Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    for (final option in options)
+                                      Padding(
+                                        padding: const EdgeInsets.only(
+                                          bottom: 8,
+                                        ),
+                                        child: option,
+                                      ),
+                                  ],
+                                )
+                                : Row(
+                                  children: [
+                                    for (
+                                      var i = 0;
+                                      i < options.length;
+                                      i++
+                                    ) ...[
+                                      if (i > 0) const SizedBox(width: 8),
+                                      Expanded(child: options[i]),
+                                    ],
+                                  ],
+                                );
+                          },
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          UserUi.roleDescription(_selectedRole),
+                          style: AppTheme.bodyStyle,
+                        ),
+                        const SizedBox(height: 18),
+                        _fieldLabel('医生姓名 *'),
+                        TextFormField(
+                          controller: _doctorController,
+                          decoration: _decoration('请输入医生姓名'),
+                          validator:
+                              (value) =>
+                                  value == null || value.trim().isEmpty
+                                      ? '请输入医生姓名'
+                                      : null,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
               ),
             ),
-
-            // 操作按钮
-            _buildActionButtons(),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// 构建标题栏
-  Widget _buildHeader() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-      decoration: BoxDecoration(
-        color: Theme.of(context).primaryColor,
-        borderRadius: const BorderRadius.only(
-          topLeft: Radius.circular(12),
-          topRight: Radius.circular(12),
-        ),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            _isEditMode ? Icons.edit : Icons.add,
-            color: Colors.white,
-            size: 18,
           ),
-          const SizedBox(width: 10),
-          Text(
-            _isEditMode ? '编辑用户' : '新增用户',
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 17,
-              fontWeight: FontWeight.bold,
+        ),
+      ),
+    ),
+  );
+
+  Widget _fieldLabel(String label) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Text(
+      label,
+      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+    ),
+  );
+
+  InputDecoration _decoration(String hint) => InputDecoration(
+    hintText: hint,
+    fillColor: AppTheme.managementField,
+    border: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: const BorderSide(color: AppTheme.managementBorder),
+    ),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: const BorderSide(color: AppTheme.managementBorder),
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: const BorderSide(color: AppTheme.userAccent),
+    ),
+  );
+
+  Widget _roleOption(String role) {
+    final selected = _selectedRole == role;
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => setState(() => _selectedRole = role),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 5),
+          decoration: BoxDecoration(
+            color: selected ? AppTheme.userSoft : AppTheme.managementField,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: selected ? AppTheme.userAccent : AppTheme.managementBorder,
             ),
           ),
-        ],
+          child: Column(
+            children: [
+              Icon(
+                UserUi.roleIcon(role),
+                color: selected ? AppTheme.userAccent : AppTheme.secondaryText,
+              ),
+              const SizedBox(height: 7),
+              Text(
+                UserUi.roleName(role),
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: selected ? AppTheme.userAccent : AppTheme.primaryText,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
 
-  /// 构建基本信息部分
-  Widget _buildBasicInfoSection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _buildAvatarUploadSection() => ManagementCard(
+    child: Column(
       children: [
-        const Text(
-          '基本信息',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+        const ManagementSectionTitle(
+          icon: Icons.account_circle_outlined,
+          title: '用户头像',
+          trailing: Text('可选', style: AppTheme.captionStyle),
         ),
-        const SizedBox(height: 16),
-
-        _buildUsernameField(),
-        const SizedBox(height: 16),
-        _buildEmailField(),
-        const SizedBox(height: 16),
-        _buildPasswordField(),
-        const SizedBox(height: 16),
-        _buildConfirmPasswordField(),
-      ],
-    );
-  }
-
-  /// 构建用户名字段
-  Widget _buildUsernameField() {
-    return TextFormField(
-      controller: _usernameController,
-      decoration: const InputDecoration(
-        labelText: '用户名 *',
-        hintText: '请输入用户名',
-        border: OutlineInputBorder(),
-        prefixIcon: Icon(Icons.person, size: 18),
-        contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-        isDense: true,
-      ),
-      validator: (value) {
-        if (value == null || value.isEmpty) {
-          return '请输入用户名';
-        }
-        if (value.length < 3) {
-          return '用户名至少3个字符';
-        }
-        return null;
-      },
-    );
-  }
-
-  /// 构建邮箱字段
-  Widget _buildEmailField() {
-    return TextFormField(
-      controller: _emailController,
-      decoration: const InputDecoration(
-        labelText: '邮箱 *',
-        hintText: '请输入邮箱地址',
-        border: OutlineInputBorder(),
-        prefixIcon: Icon(Icons.email, size: 18),
-        contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-        isDense: true,
-      ),
-      keyboardType: TextInputType.emailAddress,
-      validator: (value) {
-        if (value == null || value.isEmpty) {
-          return '请输入邮箱地址';
-        }
-        if (!RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$').hasMatch(value)) {
-          return '请输入有效的邮箱地址';
-        }
-        return null;
-      },
-    );
-  }
-
-  /// 构建密码字段
-  Widget _buildPasswordField() {
-    return TextFormField(
-      controller: _passwordController,
-      decoration: InputDecoration(
-        labelText: _isEditMode ? '新密码' : '密码 *',
-        hintText: _isEditMode ? '留空则不修改密码' : '请输入密码',
-        border: const OutlineInputBorder(),
-        prefixIcon: const Icon(Icons.lock, size: 18),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 12,
-          vertical: 12,
-        ),
-        isDense: true,
-      ),
-      obscureText: true,
-      validator: (value) {
-        if (!_isEditMode && (value == null || value.isEmpty)) {
-          return '请输入密码';
-        }
-        if (value != null && value.isNotEmpty && value.length < 6) {
-          return '密码至少6个字符';
-        }
-        return null;
-      },
-    );
-  }
-
-  /// 构建确认密码字段
-  Widget _buildConfirmPasswordField() {
-    return TextFormField(
-      controller: _confirmPasswordController,
-      decoration: InputDecoration(
-        labelText: _isEditMode ? '确认新密码' : '确认密码 *',
-        hintText: _isEditMode ? '留空则不修改密码' : '请再次输入密码',
-        border: const OutlineInputBorder(),
-        prefixIcon: const Icon(Icons.lock_outline, size: 18),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 12,
-          vertical: 12,
-        ),
-        isDense: true,
-      ),
-      obscureText: true,
-      validator: (value) {
-        if (!_isEditMode && (value == null || value.isEmpty)) {
-          return '请确认密码';
-        }
-        if (value != null &&
-            value.isNotEmpty &&
-            value != _passwordController.text) {
-          return '两次输入的密码不一致';
-        }
-        return null;
-      },
-    );
-  }
-
-  /// 构建角色选择部分
-  Widget _buildRoleSection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _buildRoleDropdown(),
-        const SizedBox(height: 16),
-        _buildDoctorSection(),
-      ],
-    );
-  }
-
-  /// 构建角色下拉选择
-  Widget _buildRoleDropdown() {
-    return DropdownButtonFormField<String>(
-      initialValue: _selectedRole,
-      decoration: const InputDecoration(
-        labelText: '角色 *',
-        border: OutlineInputBorder(),
-        prefixIcon: Icon(Icons.security, size: 18),
-        contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-        isDense: true,
-      ),
-      items:
-          _roles.map((role) {
-            return DropdownMenuItem(
-              value: role,
-              child: Text(_getRoleDisplayName(role)),
-            );
-          }).toList(),
-      onChanged: (value) {
-        if (value == null) return;
-        setState(() {
-          _selectedRole = value;
-        });
-      },
-      validator: (value) {
-        if (value == null || value.isEmpty) {
-          return '请选择用户角色';
-        }
-        return null;
-      },
-    );
-  }
-
-  /// 构建医生姓名字段
-  Widget _buildDoctorSection() {
-    return TextFormField(
-      controller: _doctorController,
-      decoration: const InputDecoration(
-        labelText: '医生姓名 *',
-        hintText: '请输入医生姓名',
-        border: OutlineInputBorder(),
-        prefixIcon: Icon(Icons.medical_services, size: 18),
-        contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-        isDense: true,
-      ),
-      validator: (value) {
-        if (value == null || value.trim().isEmpty) {
-          return '请输入医生姓名';
-        }
-        return null;
-      },
-    );
-  }
-
-  /// 构建头像上传部分
-  Widget _buildAvatarUploadSection(List<int>? uploadedImageData) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          '用户头像',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 16),
-
-        // 头像预览和上传按钮
+        const SizedBox(height: 22),
         Row(
           children: [
-            // 头像预览
-            Container(
-              width: 80,
-              height: 80,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.grey[200],
-                border: Border.all(color: Colors.grey.shade300, width: 1),
-              ),
-              child:
-                  uploadedImageData != null && uploadedImageData.isNotEmpty
-                      ? CircleAvatar(
-                        backgroundImage: MemoryImage(
-                          Uint8List.fromList(uploadedImageData),
-                        ),
-                      )
-                      : CircleAvatar(
-                        backgroundColor: Colors.grey[200],
-                        backgroundImage: _getDefaultAvatarImage(_selectedRole),
-                        child:
-                            _getDefaultAvatarImage(_selectedRole) == null
-                                ? Icon(
-                                  Icons.person,
-                                  size: 40,
-                                  color: Colors.grey[400],
-                                )
-                                : null,
-                      ),
+            UserAvatar(
+              name: _doctorController.text,
+              imageData: _uploadedImageData,
+              size: 66,
             ),
             const SizedBox(width: 16),
-
-            // 上传和删除按钮
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ElevatedButton.icon(
-                  onPressed: _pickAndCompressImage,
-                  icon: const Icon(Icons.image, size: 18),
-                  label: const Text('选择图片'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.blue,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                if (uploadedImageData != null && uploadedImageData.isNotEmpty)
-                  ElevatedButton.icon(
-                    onPressed: () {
-                      setState(() {
-                        _uploadedImageData = null;
-                        _avatarFileName = null;
-                      });
-                    },
-                    icon: const Icon(Icons.delete, size: 18),
-                    label: const Text('删除图片'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.red,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 8,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('设置一个容易辨认的头像', style: TextStyle(fontSize: 13)),
+                  const SizedBox(height: 6),
+                  const Text('支持 JPG、PNG 图片', style: AppTheme.captionStyle),
+                  Wrap(
+                    children: [
+                      TextButton.icon(
+                        onPressed: _pickAndCompressImage,
+                        style: TextButton.styleFrom(
+                          foregroundColor: AppTheme.userAccent,
+                        ),
+                        icon: const Icon(
+                          Icons.add_photo_alternate_outlined,
+                          size: 18,
+                        ),
+                        label: const Text('选择图片'),
                       ),
-                    ),
+                      if (_uploadedImageData != null)
+                        TextButton(
+                          onPressed:
+                              () => setState(() {
+                                _uploadedImageData = null;
+                                _avatarFileName = null;
+                              }),
+                          style: TextButton.styleFrom(
+                            foregroundColor: AppTheme.errorColor,
+                          ),
+                          child: const Text('移除'),
+                        ),
+                    ],
                   ),
-              ],
+                ],
+              ),
             ),
           ],
         ),
       ],
-    );
-  }
+    ),
+  );
 
   /// 选择并压缩图片
   Future<void> _pickAndCompressImage() async {
@@ -555,6 +539,7 @@ class _UserDialogState extends State<UserDialog> {
         }
 
         AppLogger.info('调用setState更新图片数据...');
+        if (!mounted) return;
         setState(() {
           _uploadedImageData = compressedBytes;
           _avatarFileName = file.name;
@@ -571,76 +556,6 @@ class _UserDialogState extends State<UserDialog> {
       AppLogger.info('堆栈跟踪: $stackTrace');
       if (!mounted) return;
       SuccessToastManager.showError(context, message: '选择图片失败: $e');
-    }
-  }
-
-  /// 构建操作按钮
-  Widget _buildActionButtons() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.grey[50],
-        borderRadius: const BorderRadius.only(
-          bottomLeft: Radius.circular(12),
-          bottomRight: Radius.circular(12),
-        ),
-        border: Border(top: BorderSide(color: Colors.grey.shade300, width: 1)),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            style: TextButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-            ),
-            child: const Text('取消', style: TextStyle(fontSize: 15)),
-          ),
-          const SizedBox(width: 16),
-          ElevatedButton(
-            onPressed: _isLoading ? null : _saveUser,
-            style: ElevatedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 10),
-              backgroundColor: Theme.of(context).primaryColor,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(6),
-              ),
-            ),
-            child:
-                _isLoading
-                    ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                      ),
-                    )
-                    : Text(
-                      _isEditMode ? '更新' : '保存',
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// 获取角色显示名称
-  String _getRoleDisplayName(String role) {
-    switch (role.toLowerCase()) {
-      case 'admin':
-        return '管理员';
-      case 'doctor':
-        return '医生';
-      case 'user':
-        return '普通用户';
-      default:
-        return '未知';
     }
   }
 
@@ -701,6 +616,8 @@ class _UserDialogState extends State<UserDialog> {
         password:
             _passwordController.text.isNotEmpty ? _passwordController.text : '',
         role: _selectedRole,
+        createdAt: widget.user?.createdAt,
+        modulePermissions: widget.user?.modulePermissions,
         doctor:
             _doctorController.text.trim().isNotEmpty
                 ? _doctorController.text.trim()
@@ -765,22 +682,9 @@ class _UserDialogState extends State<UserDialog> {
         );
       }
     } finally {
-      setState(() {
-        _isLoading = false;
-      });
-    }
-  }
-
-  /// 获取默认头像图片
-  ImageProvider<Object>? _getDefaultAvatarImage(String role) {
-    switch (role.toLowerCase()) {
-      case 'admin':
-      case 'doctor':
-        return const AssetImage('assets/icons/doctor.png');
-      case 'user':
-        return const AssetImage('assets/icons/nurse.png');
-      default:
-        return null;
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
     }
   }
 }

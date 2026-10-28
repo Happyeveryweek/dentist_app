@@ -349,7 +349,7 @@ void main() {
   });
 
   group('tooth quadrant ink realign', () {
-    Uint8List _crossWithBlob({
+    Uint8List crossWithBlob({
       required bool blobLeft,
       required bool blobTop,
       int size = 120,
@@ -380,19 +380,19 @@ void main() {
 
     test('detectInkQuadrant maps UL/UR/LL/LR blobs', () {
       expect(
-        detectInkQuadrant(_crossWithBlob(blobLeft: true, blobTop: true)),
+        detectInkQuadrant(crossWithBlob(blobLeft: true, blobTop: true)),
         ToothQuadrantSlot.topLeft,
       );
       expect(
-        detectInkQuadrant(_crossWithBlob(blobLeft: false, blobTop: true)),
+        detectInkQuadrant(crossWithBlob(blobLeft: false, blobTop: true)),
         ToothQuadrantSlot.topRight,
       );
       expect(
-        detectInkQuadrant(_crossWithBlob(blobLeft: true, blobTop: false)),
+        detectInkQuadrant(crossWithBlob(blobLeft: true, blobTop: false)),
         ToothQuadrantSlot.bottomLeft,
       );
       expect(
-        detectInkQuadrant(_crossWithBlob(blobLeft: false, blobTop: false)),
+        detectInkQuadrant(crossWithBlob(blobLeft: false, blobTop: false)),
         ToothQuadrantSlot.bottomRight,
       );
     });
@@ -400,8 +400,8 @@ void main() {
     test('empty cross (arms only) returns null', () {
       final image = img.Image(width: 100, height: 100);
       image.clear(img.ColorRgb8(255, 255, 255));
-      final cx = 50;
-      final cy = 50;
+      const cx = 50;
+      const cy = 50;
       for (var x = 15; x < 85; x++) {
         image.setPixelRgb(x, cy, 20, 20, 20);
       }
@@ -447,7 +447,7 @@ void main() {
     });
 
     test('realignTeethByCropGeometry end-to-end for UL blob', () {
-      final bytes = _crossWithBlob(blobLeft: true, blobTop: true);
+      final bytes = crossWithBlob(blobLeft: true, blobTop: true);
       final teeth = realignTeethByCropGeometry(
         teeth: {'img#4': const ToothCross(topRight: '7')},
         crops: [

@@ -1,3 +1,4 @@
+import '../../../widgets/desktop_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
@@ -86,8 +87,7 @@ class FinancialSearchBar extends StatelessWidget {
               SegmentedFilter<bool>(
                 options: const [
                   SegmentOption(false, '全部', key: ValueKey('debt-filter-all')),
-                  SegmentOption(true, '有欠费',
-                      key: ValueKey('debt-filter-debt')),
+                  SegmentOption(true, '有欠费', key: ValueKey('debt-filter-debt')),
                 ],
                 value: debtOnly,
                 onChanged: onDebtOnlyChanged!,
@@ -120,45 +120,50 @@ class FinancialSearchBar extends StatelessWidget {
                     side: BorderSide(
                         color: context.tokens.border.withValues(alpha: 0.12)),
                   ),
-                  child: InkWell(
-                    mouseCursor: SystemMouseCursors.click,
-                    borderRadius: BorderRadius.circular(16),
-                    onTap: onDateRangeTap,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.calendar_today,
-                              size: 16, color: context.tokens.textMuted),
-                          const SizedBox(width: 6),
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(
-                                minWidth: 120, maxWidth: 280),
-                            child: Text(
-                              (startDate == null && endDate == null)
-                                  ? '全部时间'
-                                  : '${DateFormat('yyyy-MM-dd').format(startDate ?? DateTime.now())} - ${DateFormat('yyyy-MM-dd').format(endDate ?? DateTime.now())}',
-                              style: TextStyle(
-                                  color: context.colors.onSurface,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w500),
-                              overflow: TextOverflow.ellipsis,
+                  child: Builder(
+                      builder: (anchorContext) => InkWell(
+                            mouseCursor: SystemMouseCursors.click,
+                            borderRadius: BorderRadius.circular(16),
+                            onTap: () =>
+                                DesktopPicker.at(anchorContext, onDateRangeTap),
+                            child: Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 12),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.calendar_today,
+                                      size: 16,
+                                      color: context.tokens.textMuted),
+                                  const SizedBox(width: 6),
+                                  ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                        minWidth: 120, maxWidth: 280),
+                                    child: Text(
+                                      (startDate == null && endDate == null)
+                                          ? '全部时间'
+                                          : '${DateFormat('yyyy-MM-dd').format(startDate ?? DateTime.now())} - ${DateFormat('yyyy-MM-dd').format(endDate ?? DateTime.now())}',
+                                      style: TextStyle(
+                                          color: context.colors.onSurface,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w500),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  if (startDate != null || endDate != null) ...[
+                                    const SizedBox(width: 6),
+                                    InkWell(
+                                      onTap: onDateRangeCleared,
+                                      borderRadius: BorderRadius.circular(12),
+                                      child: Icon(Icons.close_rounded,
+                                          size: 16,
+                                          color: context.tokens.textMuted),
+                                    ),
+                                  ],
+                                ],
+                              ),
                             ),
-                          ),
-                          if (startDate != null || endDate != null) ...[
-                            const SizedBox(width: 6),
-                            InkWell(
-                              onTap: onDateRangeCleared,
-                              borderRadius: BorderRadius.circular(12),
-                              child: Icon(Icons.close_rounded,
-                                  size: 16, color: context.tokens.textMuted),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
+                          )),
                 ),
               ),
             ),

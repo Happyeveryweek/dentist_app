@@ -1,3 +1,4 @@
+import 'finance_ui_style.dart';
 import 'package:flutter/material.dart';
 
 /// 财务搜索栏组件
@@ -69,7 +70,7 @@ class FinancialSearchBar extends StatelessWidget {
               const SizedBox(width: 8),
               _StatsChip(
                 label: '统计',
-                color: Colors.blue,
+                color: FinanceUiStyle.accent,
                 icon: Icons.bar_chart_rounded,
                 onTap: onShowStatistics,
                 tooltip: '财务统计图表',
@@ -77,14 +78,17 @@ class FinancialSearchBar extends StatelessWidget {
               const SizedBox(width: 8),
               Container(
                 decoration: BoxDecoration(
-                  color: Colors.purple.shade100,
+                  color: FinanceUiStyle.accentSoft,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.purple.shade200, width: 1),
+                  border: Border.all(
+                    color: FinanceUiStyle.accentBorder,
+                    width: 1,
+                  ),
                 ),
                 child: IconButton(
-                  icon: Icon(
+                  icon: const Icon(
                     Icons.sort,
-                    color: Colors.purple.shade600,
+                    color: FinanceUiStyle.accent,
                     size: 20,
                   ),
                   onPressed: onSortPressed,
@@ -188,10 +192,10 @@ class FinancialSearchBar extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
-          color: isSelected ? Colors.blue : Colors.grey.shade100,
+          color: isSelected ? FinanceUiStyle.accent : Colors.grey.shade100,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: isSelected ? Colors.blue : Colors.grey.shade300,
+            color: isSelected ? FinanceUiStyle.accent : Colors.grey.shade300,
           ),
         ),
         child: Text(
@@ -262,18 +266,18 @@ class _StatsChip extends StatelessWidget {
   });
 
   final String label;
-  final MaterialColor color;
+  final Color color;
   final IconData icon;
   final VoidCallback onTap;
   final String tooltip;
 
   @override
   Widget build(BuildContext context) {
-    final fg = color.shade700;
+    final fg = color;
     return Tooltip(
       message: tooltip,
       child: Material(
-        color: color.shade50,
+        color: color.withValues(alpha: .08),
         borderRadius: BorderRadius.circular(20),
         child: InkWell(
           onTap: onTap,
@@ -281,7 +285,7 @@ class _StatsChip extends StatelessWidget {
           child: Container(
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: color.shade200),
+              border: Border.all(color: color.withValues(alpha: .2)),
             ),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             child: Row(
