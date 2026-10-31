@@ -34,6 +34,18 @@ class PatientDetailScreen extends StatefulWidget {
 }
 
 class _PatientDetailScreenState extends State<PatientDetailScreen> {
+  String _dentalRecordCount(String raw) {
+    try {
+      final count =
+          parseDentalCondition(
+            raw,
+          ).where((v) => v.nonEmptyCharts.isNotEmpty).length;
+      return '$count 次记录';
+    } on FormatException {
+      return '历史格式异常';
+    }
+  }
+
   /// 下拉刷新后递增，让患者图片卡片重新读库。
   int _imagesRefreshToken = 0;
   List<String> _phoneNumbers = [];
@@ -322,7 +334,30 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
                   ),
                   onPressed: () async {
                     // 确保使用包含原始电话号码格式的患者对象
-                    final patientToEdit = _currentPatient;
+                    final id = _currentPatient.id;
+                    if (id == null) return;
+                    final Patient? patientToEdit;
+                    try {
+                      patientToEdit = await context
+                          .read<PatientProvider>()
+                          .getPatientById(id);
+                    } catch (error) {
+                      if (context.mounted) {
+                        SuccessToastManager.showError(
+                          context,
+                          message: '患者完整资料读取失败，请重试',
+                        );
+                      }
+                      return;
+                    }
+                    if (!context.mounted) return;
+                    if (patientToEdit == null) {
+                      SuccessToastManager.showError(
+                        context,
+                        message: '患者不存在或无法读取，请刷新后重试',
+                      );
+                      return;
+                    }
                     // 打印详细日志用于诊断
                     AppLogger.info('传递给编辑表单的患者数据: ${patientToEdit.toMap()}');
                     AppLogger.info('传递的电话号码格式: ${patientToEdit.phone}');
@@ -462,7 +497,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
                             title: '牙齿状况',
                             color: AppTheme.pagePatient,
                             trailing: Text(
-                              '${parseDentalCondition(dentalCondition).where((visit) => visit.nonEmptyCharts.isNotEmpty).length} 次记录',
+                              _dentalRecordCount(dentalCondition),
                               style: AppTheme.captionStyle,
                             ),
                           ),

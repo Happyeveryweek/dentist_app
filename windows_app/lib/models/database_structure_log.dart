@@ -32,35 +32,8 @@ class DatabaseStructureLog {
 
   /// 从Map创建对象
   factory DatabaseStructureLog.fromMap(Map<String, dynamic> map) {
-    DateTime created = DateTime.now();
-    if (map['created_at'] != null) {
-      try {
-        if (map['created_at'] is DateTime) {
-          created = map['created_at'];
-        } else {
-          created = DateTimeFormatter.fromDbString(map['created_at']);
-        }
-      } catch (e) {
-        LogManager.e(
-            'DatabaseStructureLog', '解析created_at错误: ${map['created_at']}');
-      }
-    }
-
-    // 安全解析detection_time
-    DateTime detectionTime;
-    try {
-      if (map['detection_time'] is DateTime) {
-        detectionTime = map['detection_time'];
-      } else if (map['detection_time'] is String) {
-        detectionTime = DateTimeFormatter.fromDbString(map['detection_time']);
-      } else {
-        detectionTime = DateTime.now();
-      }
-    } catch (e) {
-      LogManager.e('DatabaseStructureLog',
-          '解析detection_time错误: ${map['detection_time']}');
-      detectionTime = DateTime.now();
-    }
+    final created = DateTimeFormatter.fromStored(map['created_at']);
+    final detectionTime = DateTimeFormatter.fromStored(map['detection_time']);
 
     // 安全解析errors字段
     List<String> errorsList;

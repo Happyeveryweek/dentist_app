@@ -11,8 +11,63 @@ import 'package:dentist_app/screens/patients_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  for (final outcome in ['success', 'missing', 'failure']) {
+    testWidgets('列表编辑先读取完整患者资料：$outcome', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final lightweight = Patient(
+        id: 7,
+        name: '隔离编辑患者',
+        age: 30,
+        gender: '男',
+        phone: '',
+      );
+      final full = Patient.fromMap({
+        ...lightweight.toMap(),
+        'dental_condition':
+            '{"date-3":"2024/3/5 19:29:06.434","chart1-top-left-3":"6","chart1-note-3":"旧治疗"}',
+      });
+      final pending = Completer<Patient?>();
+      final provider =
+          _Patients(() async => 99)
+            ..list = [lightweight]
+            ..fullPatient = pending;
+      await _showPatients(tester, provider, _Routes());
+      await tester.tap(find.byTooltip('编辑'));
+      await tester.pump();
+      expect(provider.detailReads, 1);
+      expect(find.byType(PatientFormSheet), findsNothing);
+      // 等待期间再次点击不能重复读取或打开第二份表单。
+      await tester.tap(find.byTooltip('编辑'));
+      await tester.pump();
+      expect(provider.detailReads, 1);
+      if (outcome == 'failure') {
+        pending.completeError(StateError('隔离读取失败'));
+      } else {
+        pending.complete(outcome == 'success' ? full : null);
+      }
+      await tester.pumpAndSettle();
+      if (outcome == 'success') {
+        final form = tester.widget<PatientFormSheet>(
+          find.byType(PatientFormSheet),
+        );
+        expect(form.patient?.dentalCondition, full.dentalCondition);
+        await tester.tap(find.text('牙齿状况 1'));
+        await tester.pumpAndSettle();
+        expect(find.text('旧治疗'), findsOneWidget);
+      } else {
+        expect(find.byType(PatientFormSheet), findsNothing);
+        expect(tester.takeException(), isNull);
+        provider.fullPatient = Completer<Patient?>()..complete(full);
+        await tester.tap(find.byTooltip('编辑'));
+        await tester.pumpAndSettle();
+        expect(provider.detailReads, 2);
+        expect(find.byType(PatientFormSheet), findsOneWidget);
+      }
+    });
+  }
   testWidgets('预约选人加载失败结束转圈，重试后显示患者', (tester) async {
     var calls = 0;
     await tester.pumpWidget(
@@ -149,6 +204,15 @@ class _Patients extends PatientProvider {
   int numberReads = 0;
   int countReads = 0;
   bool failListOnce = false;
+  List<Patient> list = [];
+  Completer<Patient?>? fullPatient;
+  int detailReads = 0;
+
+  @override
+  Future<Patient?> getPatientById(int id) async {
+    detailReads++;
+    return fullPatient?.future;
+  }
 
   @override
   void setUserProvider(UserProvider userProvider) {}
@@ -165,7 +229,7 @@ class _Patients extends PatientProvider {
       failListOnce = false;
       throw StateError('隔离测试列表读取失败');
     }
-    return 0;
+    return list.length;
   }
 
   @override
@@ -174,7 +238,7 @@ class _Patients extends PatientProvider {
     int pageSize, {
     String? sortField,
     bool? ascending,
-  }) async => [];
+  }) async => list;
 }
 
 class _Routes extends NavigatorObserver {

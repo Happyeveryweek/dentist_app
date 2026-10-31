@@ -64,7 +64,7 @@ void main() {
       );
       expect(visits.map((v) => v.dateLabel), ['2026-03-04', '2025-01-02']);
       expect(visits.last.charts.single.treatment, '');
-      expect(parseDentalCondition('not json'), isEmpty);
+      expect(() => parseDentalCondition('not json'), throwsFormatException);
     });
 
     test('tooth text split/compose', () {

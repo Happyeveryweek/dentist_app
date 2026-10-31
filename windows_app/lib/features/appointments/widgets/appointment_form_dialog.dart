@@ -47,6 +47,8 @@ class _AppointmentFormDialogState extends State<AppointmentFormDialog> {
   late DateTime _defaultDate;
   late TimeOfDay _defaultTime;
   String _status = AppointmentStatus.scheduled.storageValue;
+  late String _initialTreatmentData;
+  late String _initialStatus;
   Patient? _selectedPatient;
   final TextEditingController _treatmentTypeController =
       TextEditingController();
@@ -103,6 +105,8 @@ class _AppointmentFormDialogState extends State<AppointmentFormDialog> {
 
     _defaultDate = _date;
     _defaultTime = _time;
+    _initialTreatmentData = _buildTreatmentTypeData();
+    _initialStatus = _status;
 
     // 如果有预选患者，直接设置
     if (widget.preselectedPatient != null) {
@@ -410,13 +414,23 @@ class _AppointmentFormDialogState extends State<AppointmentFormDialog> {
       return;
     }
     _ensurePendingTreatmentInputIncluded();
-    final appointmentDateTime = DateTime(
+    var appointmentDateTime = DateTime(
       _date.year,
       _date.month,
       _date.day,
       _time.hour,
       _time.minute,
     );
+    final original = widget.appointment;
+    final oldDate = original?.appointmentDate;
+    final unchangedTime = oldDate != null &&
+        oldDate.year == appointmentDateTime.year &&
+        oldDate.month == appointmentDateTime.month &&
+        oldDate.day == appointmentDateTime.day &&
+        oldDate.hour == appointmentDateTime.hour &&
+        oldDate.minute == appointmentDateTime.minute;
+    if (unchangedTime) appointmentDateTime = oldDate;
+    final treatment = _buildTreatmentTypeData();
 
     final appointment = Appointment(
       id: widget.appointment?.id,
@@ -424,11 +438,20 @@ class _AppointmentFormDialogState extends State<AppointmentFormDialog> {
       patientId: selectedPatient.id,
       patient: selectedPatient,
       appointmentDate: appointmentDateTime,
-      appointmentTime:
-          '${_time.hour.toString().padLeft(2, '0')}:${_time.minute.toString().padLeft(2, '0')}:00',
-      status: _status,
-      treatmentType: _buildTreatmentTypeData(),
-      notes: _notesController.text.isEmpty ? null : _notesController.text,
+      appointmentTime: unchangedTime
+          ? original?.appointmentTime
+          : '${_time.hour.toString().padLeft(2, '0')}:${_time.minute.toString().padLeft(2, '0')}:00',
+      status: original != null && _status == _initialStatus
+          ? original.status
+          : _status,
+      treatmentType: original != null && treatment == _initialTreatmentData
+          ? original.treatmentType
+          : treatment,
+      notes: original != null && _notesController.text == (original.notes ?? '')
+          ? original.notes
+          : _notesController.text.isEmpty
+              ? null
+              : _notesController.text,
       cost: _costController.text.isEmpty
           ? null
           : double.tryParse(_costController.text),

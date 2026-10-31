@@ -158,7 +158,7 @@ void main() {
       );
     });
 
-    test('满 3 个十字时只有显式替换才改动，选不录入则原样', () {
+    test('满 3 个十字时不覆盖历史，旧草稿的替换选择也不生效', () {
       final full =
           Map<String, String>.of(_existing)
             ..['chart2-note-2'] = 'a'
@@ -198,7 +198,7 @@ void main() {
           expect(replaced[entry.key], entry.value, reason: entry.key);
         }
       }
-      expect(replaced['chart3-top-left-2'], '9');
+      expect(replaced, full, reason: '旧草稿中显式替换的选择也不能覆盖历史牙位');
     });
   });
 

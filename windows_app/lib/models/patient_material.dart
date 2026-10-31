@@ -20,33 +20,8 @@ class PatientMaterial {
 
   // 从Map构造PatientMaterial对象
   factory PatientMaterial.fromMap(Map<String, dynamic> map) {
-    DateTime createdAt = DateTime.now();
-    if (map['created_at'] != null) {
-      try {
-        if (map['created_at'] is DateTime) {
-          createdAt = map['created_at'];
-        } else {
-          createdAt =
-              DateTimeFormatter.fromDbString(map['created_at'].toString());
-        }
-      } catch (e) {
-        LogManager.e('PatientMaterial', '解析created_at错误: ${map['created_at']}');
-      }
-    }
-
-    DateTime updatedAt = DateTime.now();
-    if (map['updated_at'] != null) {
-      try {
-        if (map['updated_at'] is DateTime) {
-          updatedAt = map['updated_at'];
-        } else {
-          updatedAt =
-              DateTimeFormatter.fromDbString(map['updated_at'].toString());
-        }
-      } catch (e) {
-        LogManager.e('PatientMaterial', '解析updated_at错误: ${map['updated_at']}');
-      }
-    }
+    final createdAt = DateTimeFormatter.fromStored(map['created_at']);
+    final updatedAt = DateTimeFormatter.fromStored(map['updated_at']);
 
     final result = PatientMaterial(
       id: map['id'],

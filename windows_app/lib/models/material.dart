@@ -1,6 +1,5 @@
 import 'package:intl/intl.dart';
 import '../utils/datetime_formatter.dart';
-import '../utils/log_manager.dart';
 import '../utils/map_parser.dart';
 
 // 材料信息模型
@@ -37,14 +36,7 @@ class MaterialInfo {
         updatedAt = updatedAt ?? DateTime.now();
 
   static DateTime _parseDateTime(dynamic value) {
-    if (value is DateTime) return value;
-    if (value == null) return DateTime.now();
-    try {
-      return DateTimeFormatter.fromDbString(value.toString());
-    } catch (e) {
-      LogManager.w('Material', '日期解析失败: $value');
-      return DateTime.now();
-    }
+    return DateTimeFormatter.fromStored(value);
   }
 
   // 从Map创建MaterialInfo对象

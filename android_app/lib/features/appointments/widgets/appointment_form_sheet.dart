@@ -52,7 +52,6 @@ class _AppointmentFormSheetState extends State<AppointmentFormSheet>
   int? _selectedPatientId;
   String _status = 'scheduled';
   String _notes = '';
-  double _cost = 0.0;
 
   List<Map<String, String>> _teethData = blankAppointmentTeethData();
   int _teethDataVersion = 0;
@@ -70,6 +69,8 @@ class _AppointmentFormSheetState extends State<AppointmentFormSheet>
   final TextEditingController _treatmentTypeController =
       TextEditingController();
   final TextEditingController _costController = TextEditingController();
+  late String _initialTreatmentData;
+  late String _initialStatus;
   final TextEditingController _notesController = TextEditingController();
 
   final Map<String, String> _statusMapping = {
@@ -121,14 +122,13 @@ class _AppointmentFormSheetState extends State<AppointmentFormSheet>
       _selectedPatientId = appointment.patientId;
       _status = _statusMapping[appointment.status] ?? 'scheduled';
       _notes = appointment.notes ?? '';
-      _cost = appointment.cost;
 
       final treatmentType = appointment.treatmentType;
       if (treatmentType != null && treatmentType.isNotEmpty) {
         _parseTreatmentTypeData(treatmentType);
       }
 
-      _costController.text = _cost.toString();
+      _costController.text = appointment.cost?.toString() ?? '';
       _notesController.text = _notes;
 
       _loadSelectedPatientName();
@@ -153,6 +153,8 @@ class _AppointmentFormSheetState extends State<AppointmentFormSheet>
 
     _defaultDate = _selectedDate;
     _defaultTime = _selectedTime;
+    _initialTreatmentData = _buildTreatmentTypeData();
+    _initialStatus = _status;
   }
 
   Future<void> _loadTreatmentSuggestions() async {
@@ -306,6 +308,12 @@ class _AppointmentFormSheetState extends State<AppointmentFormSheet>
   Future<void> _saveAppointment() => runReplicaEdit(_persistReplicaForm);
 
   Future<void> _persistReplicaForm() async {
+    final costText = _costController.text.trim();
+    final cost = costText.isEmpty ? null : double.tryParse(costText);
+    if (costText.isNotEmpty && (cost == null || !cost.isFinite)) {
+      ToastUtil.showError(context, '请输入有效的预约费用，未填写可留空');
+      return;
+    }
     if (_selectedPatientId == null) {
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
       ScaffoldMessenger.of(context).showSnackBar(
@@ -321,13 +329,24 @@ class _AppointmentFormSheetState extends State<AppointmentFormSheet>
     try {
       _ensurePendingTreatmentInputIncluded();
 
-      final appointmentDate = DateTime(
+      var appointmentDate = DateTime(
         _selectedDate.year,
         _selectedDate.month,
         _selectedDate.day,
         _selectedTime.hour,
         _selectedTime.minute,
       );
+      final original = widget.appointment;
+      final oldDate = original?.appointmentDate;
+      if (oldDate != null &&
+          oldDate.year == appointmentDate.year &&
+          oldDate.month == appointmentDate.month &&
+          oldDate.day == appointmentDate.day &&
+          oldDate.hour == appointmentDate.hour &&
+          oldDate.minute == appointmentDate.minute) {
+        appointmentDate = oldDate;
+      }
+      final treatment = _buildTreatmentTypeData();
 
       final selectedPatientId = _selectedPatientId;
       if (selectedPatientId == null) {
@@ -341,10 +360,22 @@ class _AppointmentFormSheetState extends State<AppointmentFormSheet>
         id: widget.appointment?.id,
         patientId: selectedPatientId,
         appointmentDate: appointmentDate,
-        status: _persistStatusMapping[_status] ?? _status,
-        treatmentType: _buildTreatmentTypeData(),
-        notes: _notesController.text.isEmpty ? null : _notesController.text,
-        cost: double.tryParse(_costController.text) ?? 0.0,
+        status:
+            original != null && _status == _initialStatus
+                ? original.status
+                : _persistStatusMapping[_status] ?? _status,
+        treatmentType:
+            original != null && treatment == _initialTreatmentData
+                ? original.treatmentType
+                : treatment,
+        notes:
+            original != null && _notesController.text == (original.notes ?? '')
+                ? original.notes
+                : _notesController.text.isEmpty
+                ? null
+                : _notesController.text,
+        cost: cost,
+        createdAt: widget.appointment?.createdAt,
       );
 
       final appointmentsProvider = Provider.of<AppointmentsProvider>(

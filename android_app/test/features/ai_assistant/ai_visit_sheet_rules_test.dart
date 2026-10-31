@@ -301,7 +301,7 @@ void main() {
       expect(tooth.fields['newSlots'], ['0:1']);
     });
 
-    test('当天已有 3 个十字时新行被拦截，用户可替换或不录入', () {
+    test('当天已有 3 个十字时新行被拦截，不能替换历史，只能不录入', () {
       final existing = jsonEncode({
         'date-0': '2026-10-19',
         'chart1-top-left-0': '1',
@@ -324,11 +324,9 @@ void main() {
       resolveDraftItem(draft, tooth.id, {
         'overflow': {'0': '0:2'},
       });
-      expect(tooth.action, DraftAction.append);
+      expect(tooth.action, DraftAction.incomplete);
       final replaced = jsonDecode(tooth.fields['dentalJson'] as String) as Map;
-      expect(replaced['chart2-top-right-0'], '45');
-      expect(replaced['chart2-note-0'], '拔牙');
-      expect(replaced['chart1-top-left-0'], '1');
+      expect(replaced, jsonDecode(existing));
 
       final skipDraft = _draft(
         [_row(1, tooth: const ToothCross(topRight: '45'))],

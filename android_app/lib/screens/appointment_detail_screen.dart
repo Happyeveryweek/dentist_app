@@ -440,7 +440,7 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
           ),
           if (notes != null && notes.isNotEmpty)
             _buildKvRow(icon: Icons.notes_outlined, label: '备注', value: notes),
-          if (cost > 0)
+          if (cost != null && cost > 0)
             _buildKvRow(
               icon: Icons.payments_outlined,
               label: '费用',

@@ -532,6 +532,26 @@ class _PatientsScreenState extends State<PatientsScreen>
         }
       }
     } else {
+      final id = patient.id;
+      if (id == null) {
+        SuccessToastManager.showError(context, message: '患者 ID 无效，无法编辑');
+        return;
+      }
+      final Patient? fullPatient;
+      try {
+        fullPatient = await context.read<PatientProvider>().getPatientById(id);
+      } catch (error) {
+        if (context.mounted) {
+          SuccessToastManager.showError(context, message: '患者完整资料读取失败，请重试');
+        }
+        return;
+      }
+      if (!context.mounted) return;
+      if (fullPatient == null) {
+        SuccessToastManager.showError(context, message: '患者不存在或无法读取，请刷新后重试');
+        return;
+      }
+      final Patient patientForEdit = fullPatient;
       await Navigator.push(
         context,
         MaterialPageRoute(
@@ -540,8 +560,9 @@ class _PatientsScreenState extends State<PatientsScreen>
                 resizeToAvoidBottomInset: true,
                 body: SafeArea(
                   child: PatientFormSheet(
-                    patient: patient,
-                    initialMedicalRecordNumber: patient.medicalRecordNumber,
+                    patient: patientForEdit,
+                    initialMedicalRecordNumber:
+                        patientForEdit.medicalRecordNumber,
                     onSaved: (isSuccess, message) {
                       if (isSuccess) {
                         AppLogger.info('患者表单保存成功，直接刷新患者列表');

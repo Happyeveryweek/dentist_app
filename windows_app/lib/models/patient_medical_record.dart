@@ -67,15 +67,8 @@ class PatientMedicalRecord {
   }
 
   static DateTime _parseDateTime(dynamic value) {
-    if (value is DateTime) return value;
-    final s = _safeStringFromField(value);
-    if (s.isEmpty) return DateTime.now();
-    try {
-      return DateTimeFormatter.fromDbString(s);
-    } catch (e) {
-      LogManager.w('PatientMedicalRecord', '日期解析失败: $value');
-      return DateTime.now();
-    }
+    return DateTimeFormatter.fromStored(
+        value is DateTime ? value : _safeStringFromField(value));
   }
 
   /// 从Map构造PatientMedicalRecord对象

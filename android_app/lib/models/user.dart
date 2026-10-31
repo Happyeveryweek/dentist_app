@@ -208,18 +208,6 @@ class User {
 
   // 解析日期时间字符串或处理DateTime对象 - 使用统一格式
   static DateTime _parseDateTime(dynamic dateTime, String dataSource) {
-    // 如果已经是DateTime类型，直接返回
-    if (dateTime is DateTime) {
-      return dateTime;
-    }
-
-    // 如果是字符串，使用统一的时间格式工具解析
-    if (dateTime is String) {
-      return DateTimeFormatter.fromDbString(dateTime);
-    }
-
-    // 如果无法解析，返回当前时间
-    AppLogger.info('无法解析日期时间: $dateTime，使用当前时间');
-    return DateTime.now();
+    return DateTimeFormatter.fromStored(dateTime);
   }
 }

@@ -73,6 +73,8 @@ class _PurchaseRecordDialogState extends State<PurchaseRecordDialog>
   List<PurchaseItem> _purchaseItems = [];
   bool _isEditing = false;
   bool _isSaving = false;
+  bool _loadingItems = false;
+  bool _itemsLoadFailed = false;
 
   @override
   void initState() {
@@ -150,6 +152,10 @@ class _PurchaseRecordDialogState extends State<PurchaseRecordDialog>
 
   Future<void> _loadPurchaseItems() async {
     if (!_isEditing) return;
+    setState(() {
+      _loadingItems = true;
+      _itemsLoadFailed = false;
+    });
 
     try {
       final purchaseProvider = Provider.of<PurchaseProvider>(
@@ -159,11 +165,15 @@ class _PurchaseRecordDialogState extends State<PurchaseRecordDialog>
       final items = await purchaseProvider.getPurchaseItemsByRecordId(
         _recordId,
       );
+      if (!mounted) return;
       setState(() {
         _purchaseItems = items;
       });
     } catch (e) {
       AppLogger.info('加载采购项目失败: $e');
+      if (mounted) setState(() => _itemsLoadFailed = true);
+    } finally {
+      if (mounted) setState(() => _loadingItems = false);
     }
   }
 
@@ -521,7 +531,10 @@ class _PurchaseRecordDialogState extends State<PurchaseRecordDialog>
                 elevation: 2,
                 shadowColor: PurchaseUiStyle.accent.withValues(alpha: 0.35),
                 child: InkWell(
-                  onTap: _addPurchaseItem,
+                  onTap:
+                      _loadingItems || _itemsLoadFailed
+                          ? null
+                          : _addPurchaseItem,
                   borderRadius: BorderRadius.circular(10),
                   child: const Padding(
                     padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -546,7 +559,19 @@ class _PurchaseRecordDialogState extends State<PurchaseRecordDialog>
             ],
           ),
           const SizedBox(height: 12),
-          if (_purchaseItems.isEmpty)
+          if (_loadingItems)
+            const Center(child: CircularProgressIndicator())
+          else if (_itemsLoadFailed)
+            Column(
+              children: [
+                const Text('采购明细读取失败，请重试'),
+                TextButton(
+                  onPressed: _loadPurchaseItems,
+                  child: const Text('重试'),
+                ),
+              ],
+            )
+          else if (_purchaseItems.isEmpty)
             Container(
               width: double.infinity,
               padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 12),
@@ -656,7 +681,10 @@ class _PurchaseRecordDialogState extends State<PurchaseRecordDialog>
             child: SizedBox(
               height: 48,
               child: ElevatedButton(
-                onPressed: _isSaving ? null : _savePurchaseRecord,
+                onPressed:
+                    _isSaving || _loadingItems || _itemsLoadFailed
+                        ? null
+                        : _savePurchaseRecord,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: PurchaseUiStyle.accent,
                   foregroundColor: Colors.white,
@@ -702,6 +730,7 @@ class _PurchaseRecordDialogState extends State<PurchaseRecordDialog>
   Future<void> _savePurchaseRecord() => runReplicaEdit(_persistReplicaForm);
 
   Future<void> _persistReplicaForm() async {
+    if (_loadingItems || _itemsLoadFailed) return;
     if (_isEditing && _purchaseItems.isEmpty) {
       final confirmed = await DeleteConfirmDialogManager.show(
         context,

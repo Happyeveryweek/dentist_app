@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:intl/intl.dart';
+import '../../../utils/datetime_formatter.dart';
 
 /// 十字图四个象限（医生视角：左上=患者右上）。
 enum DentalQuadrant { topLeft, topRight, bottomLeft, bottomRight }
@@ -74,6 +75,7 @@ class DentalVisit {
   final DateTime date;
   final String createdByDoctor;
   final List<DentalChartData> charts;
+  _DentalVisitSource? _source;
 
   DentalVisit({
     required this.date,
@@ -94,18 +96,27 @@ class DentalVisit {
     date: date ?? this.date,
     createdByDoctor: createdByDoctor ?? this.createdByDoctor,
     charts: charts ?? this.charts,
-  );
+  ).._source = _source;
+}
+
+class _DentalVisitSource {
+  _DentalVisitSource(this.index, this.fields, DentalVisit visit, this.slots)
+    : date = visit.date,
+      doctor = visit.createdByDoctor,
+      charts = List.of(visit.charts);
+
+  final int index;
+  final Map<String, dynamic> fields;
+  final DateTime date;
+  final String doctor;
+  final List<DentalChartData> charts;
+  final List<int> slots;
 }
 
 DateTime? _parseDate(String raw) {
-  final s = raw.trim();
-  if (s.isEmpty) return null;
-  final normalized = s.replaceAll('/', '-');
-  final direct = DateTime.tryParse(normalized);
-  if (direct != null) return direct;
   try {
-    return DateFormat('yyyy-M-d').parseStrict(normalized);
-  } catch (_) {
+    return DateTimeFormatter.calendarDateFromStored(raw);
+  } on FormatException {
     return null;
   }
 }
@@ -114,14 +125,11 @@ DateTime? _parseDate(String raw) {
 /// 与 Windows 端格式一致。返回按日期倒序的就诊列表。
 List<DentalVisit> parseDentalCondition(String? json) {
   if (json == null || json.trim().isEmpty) return [];
-  Map<String, dynamic> data;
-  try {
-    final decoded = jsonDecode(json);
-    if (decoded is! Map) return [];
-    data = Map<String, dynamic>.from(decoded);
-  } catch (_) {
-    return [];
+  final decoded = jsonDecode(json);
+  if (decoded is! Map<String, dynamic>) {
+    throw const FormatException('牙位历史不是有效的记录对象');
   }
+  final data = decoded;
   String value(String key) => data[key]?.toString() ?? '';
 
   final indexes = <int>{};
@@ -146,14 +154,29 @@ List<DentalVisit> parseDentalCondition(String? json) {
     }
     final date = _parseDate(value('date-$i'));
     final nonEmpty = charts.where((c) => !c.isEmpty).toList();
-    if (date == null && nonEmpty.isEmpty) continue;
-    visits.add(
-      DentalVisit(
-        date: date ?? DateTime.now(),
-        createdByDoctor: value('created_by_doctor-$i').trim(),
-        charts: nonEmpty,
-      ),
+    if (date == null) {
+      throw FormatException('第 ${i + 1} 组历史牙位日期无效，已保留原数据');
+    }
+    final visit = DentalVisit(
+      date: date,
+      createdByDoctor: value('created_by_doctor-$i').trim(),
+      charts: nonEmpty,
     );
+    visit._source = _DentalVisitSource(
+      i,
+      {
+        for (final entry in data.entries)
+          if (entry.key.endsWith('-$i') ||
+              !RegExp(r'-\d+$').hasMatch(entry.key))
+            entry.key: entry.value,
+      },
+      visit,
+      [
+        for (var n = 0; n < charts.length; n++)
+          if (!charts[n].isEmpty) n + 1,
+      ],
+    );
+    visits.add(visit);
   }
   visits.sort((a, b) => b.date.compareTo(a.date));
   return visits;
@@ -164,15 +187,68 @@ List<DentalVisit> parseDentalCondition(String? json) {
 String encodeDentalCondition(List<DentalVisit> visits) {
   final sorted = [
     for (final v in visits)
-      if (v.nonEmptyCharts.isNotEmpty) v,
+      if (v._source != null || v.nonEmptyCharts.isNotEmpty) v,
   ]..sort((a, b) => b.date.compareTo(a.date));
   if (sorted.isEmpty) return '';
-  final result = <String, String>{};
-  for (var i = 0; i < sorted.length; i++) {
-    final visit = sorted[i];
+  final result = <String, dynamic>{};
+  var nextIndex = 0;
+  for (final visit in sorted) {
+    final index = visit._source?.index;
+    if (index != null && index >= nextIndex) nextIndex = index + 1;
+  }
+  for (final visit in sorted) {
+    final source = visit._source;
+    final i = source?.index ?? nextIndex++;
+    if (source != null) result.addAll(source.fields);
     final charts = visit.nonEmptyCharts;
-    result['date-$i'] = visit.dateLabel;
-    result['created_by_doctor-$i'] = visit.createdByDoctor;
+    if (source == null || visit.date != source.date) {
+      result['date-$i'] = visit.dateLabel;
+    }
+    if (source == null || visit.createdByDoctor != source.doctor) {
+      result['created_by_doctor-$i'] = visit.createdByDoctor;
+    }
+    if (source != null) {
+      final assigned = <int, DentalChartData>{};
+      final matched = <int>{};
+      // 先固定未改动的旧十字；新增／移除不会挪动其他旧十字的槽位。
+      for (var n = 0; n < charts.length; n++) {
+        for (var old = 0; old < source.charts.length; old++) {
+          final slot = source.slots[old];
+          if (!assigned.containsKey(slot) && charts[n] == source.charts[old]) {
+            assigned[slot] = charts[n];
+            matched.add(n);
+            break;
+          }
+        }
+      }
+      for (var n = 0; n < charts.length; n++) {
+        if (matched.contains(n)) continue;
+        final originalSlot = n < source.slots.length ? source.slots[n] : null;
+        final slot =
+            originalSlot != null && !assigned.containsKey(originalSlot)
+                ? originalSlot
+                : [
+                  for (var s = 1; s <= DentalVisit.maxCharts; s++)
+                    if (!assigned.containsKey(s)) s,
+                ].first;
+        assigned[slot] = charts[n];
+      }
+      for (var slot = 1; slot <= DentalVisit.maxCharts; slot++) {
+        final chart = assigned[slot];
+        final old = source.slots.indexOf(slot);
+        final previous = old < 0 ? null : source.charts[old];
+        if (chart == null && previous == null) continue;
+        for (final q in DentalQuadrant.values) {
+          if (chart?.tooth(q) != previous?.tooth(q)) {
+            result['chart$slot-${q.key}-$i'] = chart?.tooth(q) ?? '';
+          }
+        }
+        if (chart?.treatment.trim() != previous?.treatment.trim()) {
+          result['chart$slot-note-$i'] = chart?.treatment.trim() ?? '';
+        }
+      }
+      continue;
+    }
     for (var n = 1; n <= DentalVisit.maxCharts; n++) {
       final chart = n <= charts.length ? charts[n - 1] : null;
       for (final q in DentalQuadrant.values) {

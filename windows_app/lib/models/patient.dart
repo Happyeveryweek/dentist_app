@@ -78,15 +78,8 @@ class Patient {
     final p = MapParser(map, context: 'Patient');
 
     DateTime parseDateTime(dynamic value) {
-      if (value is DateTime) return value;
-      final s = _safeStringFromField(value);
-      if (s == null || s.isEmpty) return DateTime.now();
-      try {
-        return DateTimeFormatter.fromDbString(s);
-      } catch (e) {
-        LogManager.w('Patient', '日期解析失败: $value');
-        return DateTime.now();
-      }
+      return DateTimeFormatter.fromStored(
+          value is DateTime ? value : _safeStringFromField(value));
     }
 
     return Patient(

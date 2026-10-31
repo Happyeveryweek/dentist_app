@@ -1,3 +1,5 @@
+import '../utils/datetime_formatter.dart';
+
 /// 医疗模板数据模型
 /// 用于存储治疗方案模板和医嘱模板
 class MedicalTemplate {
@@ -28,12 +30,8 @@ class MedicalTemplate {
       content: map['content'] ?? '',
       type: map['type'] ?? 'treatment',
       sortOrder: map['sortOrder'] ?? 0,
-      createdAt: map['createdAt'] != null
-          ? DateTime.parse(map['createdAt'])
-          : DateTime.now(),
-      updatedAt: map['updatedAt'] != null
-          ? DateTime.parse(map['updatedAt'])
-          : DateTime.now(),
+      createdAt: DateTimeFormatter.fromStored(map['createdAt']),
+      updatedAt: DateTimeFormatter.fromStored(map['updatedAt']),
     );
   }
 

@@ -55,35 +55,8 @@ class MedicalRecordTemplate {
     }
 
     // 处理创建时间和更新时间
-    DateTime createdAt = DateTime.now();
-    if (map['created_at'] != null) {
-      try {
-        if (map['created_at'] is DateTime) {
-          createdAt = map['created_at'];
-        } else {
-          createdAt =
-              DateTimeFormatter.fromDbString(map['created_at'].toString());
-        }
-      } catch (e) {
-        LogManager.e(
-            'MedicalRecordTemplate', '解析created_at错误: ${map['created_at']}');
-      }
-    }
-
-    DateTime updatedAt = DateTime.now();
-    if (map['updated_at'] != null) {
-      try {
-        if (map['updated_at'] is DateTime) {
-          updatedAt = map['updated_at'];
-        } else {
-          updatedAt =
-              DateTimeFormatter.fromDbString(map['updated_at'].toString());
-        }
-      } catch (e) {
-        LogManager.e(
-            'MedicalRecordTemplate', '解析updated_at错误: ${map['updated_at']}');
-      }
-    }
+    final createdAt = DateTimeFormatter.fromStored(map['created_at']);
+    final updatedAt = DateTimeFormatter.fromStored(map['updated_at']);
 
     // 处理parent_name字段，确保NULL值被正确识别
     String? parentName;

@@ -1,6 +1,5 @@
 import 'package:intl/intl.dart';
 import '../utils/datetime_formatter.dart';
-import '../utils/log_manager.dart';
 
 // 采购记录模型
 class PurchaseRecord {
@@ -31,50 +30,9 @@ class PurchaseRecord {
 
   // 从Map构造PurchaseRecord对象
   factory PurchaseRecord.fromMap(Map<String, dynamic> map) {
-    DateTime created = DateTime.now();
-    if (map['created_at'] != null) {
-      try {
-        if (map['created_at'] is DateTime) {
-          created = map['created_at'];
-        } else {
-          created =
-              DateTimeFormatter.fromDbString(map['created_at'].toString());
-        }
-      } catch (e) {
-        LogManager.e('PurchaseRecord', '解析created_at错误: ${map['created_at']}');
-      }
-    }
-
-    DateTime updated = DateTime.now();
-    if (map['updated_at'] != null) {
-      try {
-        if (map['updated_at'] is DateTime) {
-          updated = map['updated_at'];
-        } else {
-          updated =
-              DateTimeFormatter.fromDbString(map['updated_at'].toString());
-        }
-      } catch (e) {
-        LogManager.e('PurchaseRecord', '解析updated_at错误: ${map['updated_at']}');
-      }
-    }
-
-    DateTime purchaseDate = DateTime.now();
-    if (map['purchase_date'] != null) {
-      try {
-        if (map['purchase_date'] is DateTime) {
-          purchaseDate = map['purchase_date'];
-        } else {
-          final value = map['purchase_date'].toString();
-          purchaseDate = RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value)
-              ? DateFormat('yyyy-MM-dd').parseStrict(value)
-              : DateTimeFormatter.fromDbString(value);
-        }
-      } catch (e) {
-        LogManager.e(
-            'PurchaseRecord', '解析purchase_date错误: ${map['purchase_date']}');
-      }
-    }
+    final created = DateTimeFormatter.fromStored(map['created_at']);
+    final updated = DateTimeFormatter.fromStored(map['updated_at']);
+    final purchaseDate = DateTimeFormatter.fromStored(map['purchase_date']);
 
     return PurchaseRecord(
       id: _parseIntOrNull(map['id']),

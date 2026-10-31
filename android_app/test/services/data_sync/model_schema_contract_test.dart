@@ -53,6 +53,9 @@ void main() {
                       _ => 'fixture',
                     },
         };
+        for (final key in ['created_at', 'updated_at']) {
+          if (row.containsKey(key)) row[key] = '2026-10-23 09:30:00';
+        }
         if (row.containsKey('gender')) row['gender'] = '男';
         if (row.containsKey('role')) row['role'] = 'admin';
         if (row.containsKey('status')) row['status'] = 'scheduled';

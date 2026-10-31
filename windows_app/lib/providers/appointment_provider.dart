@@ -636,9 +636,21 @@ class AppointmentProvider extends ChangeNotifier with ReplicaProviderMixin {
 
     final session = _boundSession();
     if (session != null) {
+      final actual = await session.resolveRowId('appointments', appointmentId);
+      final rows = await session.cache
+          .query('appointments', where: 'id = ?', whereArgs: [actual]);
+      if (rows.isEmpty) {
+        throw SyncProtocolException('version_conflict', '预约已变化，请重新打开');
+      }
+      final fields = replicaChangedFields(
+          session,
+          'appointments',
+          _appointmentFields(appointment),
+          _appointmentFields(Appointment.fromMap(rows.single)));
+      if (fields.isEmpty) return 1;
       await session.updateAppointment(
-        appointmentId,
-        _appointmentFields(appointment),
+        actual,
+        fields,
         expectedRevision: appointment.syncRevision,
       );
       await getAllAppointments(forceRefresh: true);

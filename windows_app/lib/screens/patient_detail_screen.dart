@@ -26,6 +26,7 @@ import '../features/medical_records/widgets/medical_record_form_dialog.dart';
 import '../features/patients/services/patient_detail_loader_service.dart';
 import '../features/patients/widgets/patient_detail_components.dart';
 import '../utils/log_manager.dart';
+import '../utils/datetime_formatter.dart';
 
 class PatientDetailScreen extends StatefulWidget {
   final Patient patient;
@@ -381,51 +382,19 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
         return const PatientDentalConditionEmptyState();
       }
 
-      // 找出有多少行数据
-      int rowCount = 0;
-      for (String key in dentalCharts.keys) {
-        if (key.startsWith('date-')) {
-          int index = int.tryParse(key.split('-').last) ?? 0;
-          rowCount = rowCount > index ? rowCount : index + 1;
-        }
+      final indexes = <int>{};
+      for (final key in dentalCharts.keys) {
+        final index = int.tryParse(key.split('-').last);
+        if (index != null) indexes.add(index);
       }
-
-      // 创建包含日期和索引的列表用于排序
-      List<Map<String, dynamic>> rowsWithDate = [];
-      for (int i = 0; i < rowCount; i++) {
-        // 获取日期
-        String rawDateStr = dentalCharts['date-$i'] ??
-            DateFormat('yyyy-MM-dd').format(DateTime.now());
-
-        // 确保日期字符串只包含年月日，去掉时分秒
-        DateTime date;
-        String dateStr;
-        try {
-          // 尝试解析日期字符串，然后重新格式化为年月日
-          if (rawDateStr.contains('-')) {
-            // 尝试解析包含"-"的日期格式
-            date = DateTime.parse(rawDateStr.split(' ')[0]); // 只取日期部分
-          } else if (rawDateStr.contains('/')) {
-            // 尝试解析包含"/"的日期格式
-            date = DateFormat('yyyy/MM/dd')
-                .parse(rawDateStr.split(' ')[0]); // 只取日期部分
-          } else {
-            // 其他格式
-            date = DateTime.parse(rawDateStr);
-          }
-          // 统一格式化为年-月-日
-          dateStr = DateFormat('yyyy-MM-dd').format(date);
-        } catch (e) {
-          // 解析失败时使用原始字符串和当前日期
-          LogManager.e('PatientDetailScreen', '日期解析错误，使用原始日期字符串', error: e);
-          dateStr = rawDateStr;
-          date = DateTime.now(); // 使用当前日期作为fallback
-        }
-
+      final rowsWithDate = <Map<String, dynamic>>[];
+      for (final i in indexes) {
+        final date =
+            DateTimeFormatter.calendarDateFromStored(dentalCharts['date-$i']);
         rowsWithDate.add({
           'index': i,
           'date': date,
-          'dateStr': dateStr,
+          'dateStr': DateFormat('yyyy-MM-dd').format(date)
         });
       }
 

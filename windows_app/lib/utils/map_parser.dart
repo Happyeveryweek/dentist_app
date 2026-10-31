@@ -1,4 +1,5 @@
 import 'log_manager.dart';
+import 'datetime_formatter.dart';
 
 /// 类型安全的 Map 解析工具。
 ///
@@ -58,7 +59,9 @@ class MapParser {
   double decimal(String key, {double? defaultValue}) =>
       optional(
         key,
-        (v) => v is double ? v : (v is num ? v.toDouble() : double.parse(v.toString())),
+        (v) => v is double
+            ? v
+            : (v is num ? v.toDouble() : double.parse(v.toString())),
       ) ??
       defaultValue ??
       0.0;
@@ -66,18 +69,13 @@ class MapParser {
   /// 解析可空的双精度浮点数。
   double? decimalOrNull(String key) => optional(
         key,
-        (v) => v is double ? v : (v is num ? v.toDouble() : double.parse(v.toString())),
+        (v) => v is double
+            ? v
+            : (v is num ? v.toDouble() : double.parse(v.toString())),
       );
 
   /// 解析日期时间，支持多种输入类型。
-  DateTime? dateTime(String key) => optional(
-        key,
-        (v) {
-          if (v is DateTime) return v;
-          if (v is int) return DateTime.fromMillisecondsSinceEpoch(v);
-          return DateTime.parse(v.toString());
-        },
-      );
+  DateTime dateTime(String key) => required(key, DateTimeFormatter.fromStored);
 
   /// 解析列表，元素类型由 [parser] 决定。
   List<T> list<T>(String key, T Function(dynamic value) parser) =>

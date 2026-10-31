@@ -394,34 +394,77 @@ class PurchaseProvider extends ChangeNotifier with ReplicaProviderMixin {
     List<PurchaseItem> items,
   ) async {
     final session = protocolSession;
-    if (session == null) throw StateError('主库会话未绑定');
-    final old =
-        record.id == null
-            ? <PurchaseItem>[]
-            : await getPurchaseItemsByRecordId(record.id as int);
-    final kept = items.map((i) => i.id).toSet();
+    if (session == null) throw StateError('聚合保存需要同步会话');
+    final recordId = record.id;
+    final parent =
+        recordId == null
+            ? null
+            : await session.resolveRowId('purchase_records', recordId);
+    final rows =
+        parent == null
+            ? <Map<String, Object?>>[]
+            : await session.cache.query(
+              'purchase_items',
+              where: 'purchase_record_id = ?',
+              whereArgs: [parent],
+            );
+    final old = [for (final row in rows) PurchaseItem.fromMap(row)];
+    final previous = {
+      for (final item in old)
+        if (item.id case final int id) id: item.toMap(),
+    };
+    final kept = <int>{};
+    final children = <AggregateChildInput>[];
+    for (final item in items) {
+      final itemId = item.id;
+      final actual =
+          itemId == null
+              ? null
+              : await session.resolveRowId('purchase_items', itemId);
+      final input = item.toMap()..remove('purchase_record_id');
+      final Map<String, Object?> fields;
+      if (actual == null) {
+        fields = replicaFields(session, 'purchase_items', input);
+      } else {
+        kept.add(actual);
+        final baseline = previous[actual];
+        if (baseline == null) {
+          throw SyncProtocolException('version_conflict', '原明细已变化，请重新打开表单');
+        }
+        fields = replicaChangedFields(
+          session,
+          'purchase_items',
+          input,
+          baseline,
+        );
+        if (fields.isEmpty) continue;
+      }
+      children.add(
+        AggregateChildInput(
+          table: 'purchase_items',
+          id: actual,
+          mutation: actual == null ? MutationKind.create : MutationKind.update,
+          fields: fields,
+        ),
+      );
+    }
+    for (final item in old) {
+      final oldId = item.id;
+      if (oldId != null && !kept.contains(oldId)) {
+        children.add(
+          AggregateChildInput(
+            table: 'purchase_items',
+            id: oldId,
+            mutation: MutationKind.delete,
+          ),
+        );
+      }
+    }
     final id = await session.saveAggregate(
       type: CommandType.purchaseSave,
       id: record.id,
       fields: replicaFields(session, 'purchase_records', record.toMap()),
-      children: [
-        for (final item in items)
-          AggregateChildInput(
-            table: 'purchase_items',
-            id: item.id,
-            mutation:
-                item.id == null ? MutationKind.create : MutationKind.update,
-            fields: replicaFields(session, 'purchase_items', item.toMap())
-              ..remove('purchase_record_id'),
-          ),
-        for (final item in old)
-          if (item.id != null && !kept.contains(item.id))
-            AggregateChildInput(
-              table: 'purchase_items',
-              id: item.id,
-              mutation: MutationKind.delete,
-            ),
-      ],
+      children: children,
     );
     clearCache();
     markPurchasesNeedRefresh();

@@ -53,6 +53,27 @@ Map<String, Object?> replicaFields(
           entry.key: entry.value,
     };
 
+/// 只发送模型中实际改动的字段；显示转换不能附带改写 NULL、旧日期或其他明细。
+Map<String, Object?> replicaChangedFields(
+    PatientSyncSession session,
+    String table,
+    Map<String, dynamic> proposed,
+    Map<String, dynamic> previous) {
+  final changes = <String, dynamic>{
+    for (final entry in proposed.entries)
+      if (entry.key != 'id' &&
+          entry.key != 'created_at' &&
+          entry.key != 'updated_at' &&
+          jsonEncode(entry.value) != jsonEncode(previous[entry.key]))
+        entry.key: entry.value,
+  };
+  if (changes.isEmpty) return {};
+  if (proposed.containsKey('updated_at')) {
+    changes['updated_at'] = proposed['updated_at'];
+  }
+  return replicaFields(session, table, changes);
+}
+
 int _existingId(int? id) {
   if (id == null || id == 0) {
     throw SyncProtocolException('validation', '更新必须提供已存在的记录 ID');

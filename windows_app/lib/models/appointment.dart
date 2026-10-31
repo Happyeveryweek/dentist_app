@@ -1,6 +1,5 @@
 import 'patient.dart';
 import '../utils/datetime_formatter.dart';
-import '../utils/log_manager.dart';
 import '../utils/map_parser.dart';
 import 'appointment_status.dart';
 
@@ -109,19 +108,7 @@ class Appointment {
 
   // 帮助函数：解析日期时间字符串或处理DateTime对象
   static DateTime _parseDateTime(dynamic dateTime) {
-    // 如果已经是DateTime类型，直接返回
-    if (dateTime is DateTime) {
-      return dateTime;
-    }
-
-    // 如果是字符串，使用统一的时间格式解析
-    if (dateTime is String) {
-      return DateTimeFormatter.fromDbString(dateTime);
-    }
-
-    // 如果无法解析，返回当前时间
-    LogManager.e('Appointment', '无法解析日期时间: $dateTime，使用当前时间');
-    return DateTime.now();
+    return DateTimeFormatter.fromStored(dateTime);
   }
 
   // 帮助函数：解析预约时间（处理Duration和String类型）

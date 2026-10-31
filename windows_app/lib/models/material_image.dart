@@ -50,19 +50,7 @@ class MaterialImage {
           'MaterialImage.fromMap - 开始解析: ID=$previewId, 名称=$previewName');
     } catch (_) {}
 
-    DateTime createdAt = DateTime.now();
-    if (map['created_at'] != null) {
-      try {
-        if (map['created_at'] is DateTime) {
-          createdAt = map['created_at'];
-        } else {
-          createdAt =
-              DateTimeFormatter.fromDbString(map['created_at'].toString());
-        }
-      } catch (e) {
-        LogManager.e('MaterialImage', '解析created_at错误: ${map['created_at']}');
-      }
-    }
+    final createdAt = DateTimeFormatter.fromStored(map['created_at']);
 
     // 处理图片数据
     Uint8List imageData = Uint8List(0);

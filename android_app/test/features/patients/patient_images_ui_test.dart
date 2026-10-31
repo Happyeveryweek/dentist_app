@@ -16,6 +16,7 @@ import 'patient_image_repository_test.dart' show openImagesDb, png, syncPrepare;
 Patient patient() => Patient.fromMap({
   'id': 1,
   'name': '张三',
+  'first_visit_date': '2026-01-01 00:00:00',
   'created_at': '2026-01-01 00:00:00',
   'updated_at': '2026-01-01 00:00:00',
 });

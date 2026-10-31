@@ -27,10 +27,15 @@ class _PatientDentalConditionDisplayState
 
   @override
   Widget build(BuildContext context) {
-    final visits = [
-      for (final v in parseDentalCondition(widget.dentalConditionJson))
-        if (v.nonEmptyCharts.isNotEmpty) v,
-    ];
+    final List<DentalVisit> visits;
+    try {
+      visits = [
+        for (final v in parseDentalCondition(widget.dentalConditionJson))
+          if (v.nonEmptyCharts.isNotEmpty) v,
+      ];
+    } on FormatException {
+      return const Text('牙位历史格式异常，已保留原记录，请核对历史日期与内容');
+    }
     if (visits.isEmpty) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: 16),

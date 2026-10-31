@@ -364,7 +364,10 @@ class PatientProvider extends ChangeNotifier with ReplicaProviderMixin {
   }
 
   // 更新患者
-  Future<bool> updatePatient(Patient patient) async {
+  Future<bool> updatePatient(
+    Patient patient, {
+    Map<String, Object?>? changedFields,
+  }) async {
     if (!_hasPatientAccess || !_canAccessPatient(patient)) return false;
     final wrapper = _dbWrapper;
     if (wrapper == null) return false;
@@ -377,7 +380,14 @@ class PatientProvider extends ChangeNotifier with ReplicaProviderMixin {
         patient.updatedAt = DateTime.now();
 
         // 使用数据源模式（统一接口）
-        final success = await _currentDataSource.updatePatient(patient);
+        final source = _currentDataSource;
+        final success =
+            source is ReplicaPatientDataSource
+                ? await source.updatePatient(
+                  patient,
+                  changedFields: changedFields,
+                )
+                : await source.updatePatient(patient);
 
         // 清除缓存
         if (success) {

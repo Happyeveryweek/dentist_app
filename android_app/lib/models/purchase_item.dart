@@ -1,5 +1,4 @@
 import '../utils/datetime_formatter.dart';
-import '../utils/app_logger.dart';
 import '../utils/map_parser.dart';
 
 // 采购项目明细模型
@@ -51,33 +50,8 @@ class PurchaseItem {
 
   // 使用统一的时间解析方法，确保本地时间
   static DateTime _parseDateTimeFlexible(dynamic value) {
-    if (value == null) return DateTimeFormatter.nowLocal();
-    try {
-      if (value is DateTime) {
-        final dt = value;
-        return dt.isUtc ? dt.toLocal() : dt;
-      }
-      final s = value.toString();
-      // 先尝试 ISO8601 解析（支持带 T、微秒）
-      final dt = DateTime.tryParse(s);
-      if (dt != null) {
-        return dt.isUtc ? dt.toLocal() : dt;
-      }
-
-      // 回退到统一的数据库格式解析
-      try {
-        return DateTimeFormatter.fromDbString(s);
-      } catch (_) {
-        // 最后回退到当前时间
-        AppLogger.info(
-          'PurchaseItem._parseDateTimeFlexible: 无法解析时间字符串: $s, 使用当前时间',
-        );
-        return DateTimeFormatter.nowLocal();
-      }
-    } catch (e) {
-      AppLogger.info('PurchaseItem._parseDateTimeFlexible 异常: $e');
-      return DateTimeFormatter.nowLocal();
-    }
+    final date = DateTimeFormatter.fromStored(value);
+    return date.isUtc ? date.toLocal() : date;
   }
 
   // 将PurchaseItem对象转换为Map

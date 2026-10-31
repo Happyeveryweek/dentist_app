@@ -103,13 +103,7 @@ class MaterialImage {
 
   // 时间解析辅助函数
   static DateTime _parseCreatedAt(dynamic value) {
-    if (value == null) return DateTime.now();
-    if (value is DateTime) return value;
-    if (value is String) {
-      if (value.isEmpty) return DateTime.now();
-      return DateTimeFormatter.fromDbString(value);
-    }
-    return DateTime.now();
+    return DateTimeFormatter.fromStored(value);
   }
 
   Map<String, dynamic> toMap() {

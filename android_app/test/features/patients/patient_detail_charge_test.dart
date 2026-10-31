@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:dentist_app/features/financial/widgets/financial_record_dialog.dart';
 import 'package:dentist_app/features/patients/widgets/dental_cross_view.dart';
 import 'package:dentist_app/features/patients/widgets/patient_detail_info_card.dart';
+import 'package:dentist_app/features/patients/widgets/patient_form_sheet.dart';
 import 'package:dentist_app/models/database_models.dart' show Patient;
 import 'package:dentist_app/models/financial_item.dart';
 import 'package:dentist_app/models/financial_record.dart';
@@ -20,6 +21,7 @@ import 'package:dentist_app/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 final patient = Patient(
   id: -7,
@@ -42,8 +44,9 @@ final patient = Patient(
 
 class _Patients extends PatientProvider {
   int allReads = 0;
+  Patient? detail = patient;
   @override
-  Future<Patient?> getPatientById(int id) async => patient;
+  Future<Patient?> getPatientById(int id) async => detail;
   @override
   Future<List<Patient>> getAllPatients() async {
     allReads++;
@@ -185,6 +188,26 @@ Future<_Patients> _show(
 final chargeEntry = find.byKey(const ValueKey('patient-charge-entry'));
 
 void main() {
+  testWidgets('详情编辑读取失败不能退回旧资料，重试后带入完整牙位', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final patients = await _show(tester, _Financial());
+    await tester.pumpAndSettle();
+    patients.detail = null;
+    await tester.tap(find.byTooltip('编辑患者'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PatientFormSheet), findsNothing);
+    patients.detail = patient;
+    await tester.tap(find.byTooltip('编辑患者'));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<PatientFormSheet>(find.byType(PatientFormSheet))
+          .patient
+          ?.dentalCondition,
+      patient.dentalCondition,
+    );
+    expect(tester.takeException(), isNull);
+  });
   testWidgets('收费操作贴右对齐，联系电话跟随标签并带拨号图标', (tester) async {
     tester.view.physicalSize = const Size(400, 950);
     tester.view.devicePixelRatio = 1;

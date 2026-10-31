@@ -640,6 +640,8 @@ class _MedicalRecordFormDialogState extends State<MedicalRecordFormDialog>
         patientId: patientId,
         recordNumber: _recordNumberController.text,
         recordDate: _recordDate,
+        createdAt: widget.medicalRecord?.createdAt,
+        createdByDoctor: widget.medicalRecord?.createdByDoctor,
         chiefComplaint: _chiefComplaintController.text,
         presentIllness: _presentIllnessController.text,
         pastMedicalHistory: _buildPastMedicalHistoryText(),

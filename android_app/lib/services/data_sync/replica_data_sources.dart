@@ -43,6 +43,29 @@ Map<String, Object?> replicaFields(
     if (entry.key != 'id' && session.registry.require(table)[entry.key] != null)
       entry.key: entry.value,
 };
+
+/// 只发送模型中实际改动的字段；显示转换不能附带改写 NULL、旧日期或其他明细。
+Map<String, Object?> replicaChangedFields(
+  PatientSyncSession session,
+  String table,
+  Map<String, dynamic> proposed,
+  Map<String, dynamic> previous,
+) {
+  final changes = <String, dynamic>{
+    for (final entry in proposed.entries)
+      if (entry.key != 'id' &&
+          entry.key != 'created_at' &&
+          entry.key != 'updated_at' &&
+          jsonEncode(entry.value) != jsonEncode(previous[entry.key]))
+        entry.key: entry.value,
+  };
+  if (changes.isEmpty) return {};
+  if (proposed.containsKey('updated_at')) {
+    changes['updated_at'] = proposed['updated_at'];
+  }
+  return replicaFields(session, table, changes);
+}
+
 int _id(int? value) {
   if (value == null || value == 0) {
     throw SyncProtocolException('validation', '更新缺少记录 ID');
@@ -112,18 +135,35 @@ class ReplicaPatientDataSource extends SqlitePatientDataSource {
     fields: _fields(patient),
   );
   @override
-  Future<bool> updatePatient(Patient patient) async {
-    final fields = replicaFields(session, 'patients', patient.toMap())
-      ..remove('created_at');
+  Future<bool> updatePatient(
+    Patient patient, {
+    Map<String, Object?>? changedFields,
+  }) async {
     final old = await session.readPatient(_id(patient.id));
-    if (old?['name'] != patient.name) {
+    if (old == null) {
+      throw SyncProtocolException('version_conflict', '患者已变化，请重新打开');
+    }
+    final fields =
+        (changedFields == null
+              ? replicaChangedFields(
+                session,
+                'patients',
+                patient.toMap(),
+                Patient.fromMap(Map<String, dynamic>.from(old)).toMap(),
+              )
+              : <String, Object?>{
+                ...changedFields,
+                'updated_at': DateTimeFormatter.toDbString(patient.updatedAt),
+              })
+          ..remove('created_at');
+    if (fields.containsKey('name') && old['name'] != patient.name) {
       fields['name_pinyin'] = PinyinUtil.toPinyin(patient.name);
       fields['name_initials'] = PinyinUtil.getInitials(patient.name);
     } else {
       fields.remove('name_pinyin');
       fields.remove('name_initials');
     }
-    if (old?['address'] != patient.address) {
+    if (fields.containsKey('address') && old['address'] != patient.address) {
       fields['address_pinyin'] =
           patient.address == null
               ? null
@@ -162,10 +202,26 @@ class ReplicaAppointmentDataSource extends SqliteAppointmentDataSource {
       );
   @override
   Future<bool> updateAppointment(Appointment appointment) async {
+    final id = await session.resolveRowId('appointments', _id(appointment.id));
+    final rows = await session.cache.query(
+      'appointments',
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    if (rows.isEmpty) {
+      throw SyncProtocolException('version_conflict', '预约已变化，请重新打开');
+    }
+    final fields = replicaChangedFields(
+      session,
+      'appointments',
+      _fields(appointment),
+      _fields(Appointment.fromMap(rows.single)),
+    );
+    if (fields.isEmpty) return true;
     await session.saveAggregate(
       type: CommandType.appointmentSave,
-      id: _id(appointment.id),
-      fields: _fields(appointment)..remove('created_at'),
+      id: id,
+      fields: fields,
     );
     return true;
   }

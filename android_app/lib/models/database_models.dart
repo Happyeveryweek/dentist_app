@@ -347,21 +347,7 @@ class Patient {
 
     // 处理日期字段 - 使用统一格式
     DateTime dateFromField(dynamic field) {
-      if (field == null) return DateTime.now();
-      if (field is DateTime) return field;
-
-      try {
-        if (field is String) {
-          // 只使用统一的标准格式 YYYY-MM-DD HH:MM:SS
-          return DateTimeFormatter.fromDbString(field);
-        }
-        return DateTime.now();
-      } catch (e) {
-        if (kDebugMode) {
-          AppLogger.info('日期解析错误: $e，使用当前日期');
-        }
-        return DateTime.now();
-      }
+      return DateTimeFormatter.fromStored(field);
     }
 
     // 确保从字段获取正确类型的值
@@ -822,7 +808,7 @@ class Appointment {
   String status;
   String? treatmentType;
   String? notes;
-  double cost; // 本次预约费用
+  double? cost; // 本次预约费用；NULL 表示尚未填写。
   DateTime createdAt;
   DateTime updatedAt;
 
@@ -836,7 +822,7 @@ class Appointment {
     this.status = 'scheduled',
     this.treatmentType,
     this.notes,
-    this.cost = 0.0,
+    this.cost,
     DateTime? createdAt,
     DateTime? updatedAt,
     this.patientName,
@@ -846,14 +832,7 @@ class Appointment {
   factory Appointment.fromMap(Map<String, dynamic> map) {
     // 通用的日期解析辅助函数 - 使用统一格式
     DateTime parseDateTime(dynamic value) {
-      if (value == null) return DateTime.now();
-      if (value is DateTime) return value;
-      if (value is String) {
-        // 只使用统一的标准格式 YYYY-MM-DD HH:MM:SS
-        return DateTimeFormatter.fromDbString(value);
-      }
-      AppLogger.info('不支持的日期类型: ${value.runtimeType}，值: $value');
-      return DateTime.now();
+      return DateTimeFormatter.fromStored(value);
     }
 
     return Appointment(
@@ -867,9 +846,15 @@ class Appointment {
       treatmentType: map['treatment_type'],
       notes: map['notes'],
       cost:
-          map['cost'] != null
-              ? (map['cost'] is int ? map['cost'].toDouble() : map['cost'])
-              : 0.0,
+          map['cost'] == null
+              ? null
+              : MapParser(map, context: 'Appointment').required(
+                'cost',
+                (value) =>
+                    value is num
+                        ? value.toDouble()
+                        : double.parse(value.toString()),
+              ),
       createdAt: parseDateTime(map['created_at']),
       updatedAt: parseDateTime(map['updated_at']),
       patientName: map['patient_name'],

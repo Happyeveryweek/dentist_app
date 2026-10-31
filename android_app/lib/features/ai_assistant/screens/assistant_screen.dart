@@ -5467,8 +5467,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
 
   Future<void> _resolveOverflow(DraftItem item) async {
     final overflow = item.fields['overflow'];
-    final occupied = item.fields['occupied'];
-    if (overflow is! List || occupied is! List) return;
+    if (overflow is! List) return;
     final choices = <String, Object?>{};
     for (var i = 0; i < overflow.length; i++) {
       final cross = overflow[i];
@@ -5491,19 +5490,13 @@ class _AssistantScreenState extends State<AssistantScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '新的一行放不下：$quadrants · $note\n请选择替换哪个已有十字，或不录入这一行。',
+                  '新的一行放不下：$quadrants · $note\n已有牙位必须保留，本次只能不录入这一行。修改旧记录请进入患者管理。',
                   style: const TextStyle(
                     fontSize: 11,
                     height: 1.8,
                     color: AssistantVisual.muted,
                   ),
                 ),
-                for (final slot in occupied)
-                  if (slot is Map)
-                    _linkButton(
-                      '替换${slot['label']}：${slot['text']}',
-                      () => Navigator.pop(sheetContext, '${slot['key']}'),
-                    ),
                 _linkButton(
                   '不录入这一行',
                   () => Navigator.pop(sheetContext, 'skip'),
@@ -5514,20 +5507,6 @@ class _AssistantScreenState extends State<AssistantScreen> {
       );
       if (picked == null) return;
       choices['$i'] = picked;
-    }
-    if (overflow.length > 1 || choices.values.any((v) => v != 'skip')) {
-      final replaced = choices.values.where((v) => v != 'skip').length;
-      if (replaced > 0 && mounted) {
-        final ok = await ModernDeleteDialogManager.show(
-          context,
-          title: '替换已有十字',
-          message: '将用新识别的内容覆盖 $replaced 个已有十字，原内容不保留。',
-          confirmText: '替换',
-          icon: Icons.swap_horiz_rounded,
-          accentColor: AssistantVisual.amber,
-        );
-        if (!ok) return;
-      }
     }
     await controller.resolveItem(item.id, {'overflow': choices});
     if (!mounted) return;

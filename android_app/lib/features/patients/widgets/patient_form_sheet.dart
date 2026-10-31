@@ -79,6 +79,9 @@ class PatientFormSheetState extends State<PatientFormSheet>
   String _doctor = '';
   String _currentDoctor = '';
   List<DentalVisit> _visits = [];
+  String? _dentalError;
+  String? _initialDentalState;
+  Map<String, Object?>? _initialPatientFields;
 
   int? _recordNumber;
   _NumberState _numberState = _NumberState.ready;
@@ -114,7 +117,12 @@ class PatientFormSheetState extends State<PatientFormSheet>
       for (final phone in patientPhoneValues(p.phone)) {
         _phones.add(TextEditingController(text: phone));
       }
-      _visits = parseDentalCondition(p.dentalCondition);
+      try {
+        _visits = parseDentalCondition(p.dentalCondition);
+        _initialDentalState = encodeDentalCondition(_visits);
+      } on FormatException catch (error) {
+        _dentalError = error.message;
+      }
       // 编辑：只显示已有病历号；没有就显示“未分配”，不自动补号。
       _recordNumber = p.medicalRecordNumber;
     } else {
@@ -129,6 +137,7 @@ class PatientFormSheetState extends State<PatientFormSheet>
     }
     if (_phones.isEmpty) _phones.add(TextEditingController());
     _initialSnapshot = _snapshot();
+    _initialPatientFields = _editablePatientFields();
   }
 
   String _loggedInDoctorName() {
@@ -187,7 +196,30 @@ class PatientFormSheetState extends State<PatientFormSheet>
     super.dispose();
   }
 
-  String _dentalJson() => encodeDentalCondition(_visits);
+  String _dentalJson() {
+    final original = widget.patient?.dentalCondition;
+    if (_dentalError != null) return original ?? '';
+    final encoded = encodeDentalCondition(_visits);
+    return _isEdit && encoded == _initialDentalState ? original ?? '' : encoded;
+  }
+
+  Map<String, Object?> _editablePatientFields() => {
+    'name': _name.text.trim(),
+    'age': int.tryParse(_age.text.trim()),
+    'gender': _gender,
+    'address': _address.text.trim().isEmpty ? null : _address.text.trim(),
+    'identification_number':
+        _idNumber.text.trim().isEmpty ? null : _idNumber.text.trim(),
+    'treatment_items':
+        _treatmentItems.text.trim().isEmpty
+            ? null
+            : _treatmentItems.text.trim(),
+    'phone': encodePatientPhones(_phones.map((c) => c.text)),
+    'first_visit_date': DateFormat(
+      'yyyy-MM-dd HH:mm:ss',
+    ).format(_firstVisitDate),
+    'dental_condition': _dentalJson(),
+  };
 
   String _snapshot() => jsonEncode([
     _name.text.trim(),
@@ -303,6 +335,7 @@ class PatientFormSheetState extends State<PatientFormSheet>
         identificationNumber: idNumber.isEmpty ? null : idNumber,
         doctor: _doctor.isEmpty ? null : _doctor,
         firstVisitDate: _firstVisitDate,
+        createdAt: widget.patient?.createdAt,
         totalCost: widget.patient?.totalCost ?? 0.0,
         dentalCondition: _dentalJson(),
         treatmentItems: treatment.isEmpty ? null : treatment,
@@ -312,7 +345,14 @@ class PatientFormSheetState extends State<PatientFormSheet>
       bool success;
       String message;
       if (_isEdit && widget.patient?.id != null) {
-        success = await provider.updatePatient(patient);
+        success = await provider.updatePatient(
+          patient,
+          changedFields: {
+            for (final entry in _editablePatientFields().entries)
+              if (entry.value != _initialPatientFields?[entry.key])
+                entry.key: entry.value,
+          },
+        );
         message = success ? '患者信息更新成功！' : '患者信息更新失败';
       } else {
         final id = await provider.addPatient(patient);
@@ -421,11 +461,17 @@ class PatientFormSheetState extends State<PatientFormSheet>
                       index: _tabs.index,
                       children: [
                         _buildBasic(),
-                        PatientDentalEditor(
-                          initialVisits: _visits,
-                          currentDoctor: _currentDoctor,
-                          onChanged: (v) => setState(() => _visits = v),
-                        ),
+                        if (_dentalError != null)
+                          Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Text('牙位历史格式异常，已保留原记录。$_dentalError'),
+                          )
+                        else
+                          PatientDentalEditor(
+                            initialVisits: _visits,
+                            currentDoctor: _currentDoctor,
+                            onChanged: (v) => setState(() => _visits = v),
+                          ),
                       ],
                     ),
               ),

@@ -14,6 +14,7 @@ class AppointmentInfoCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cost = appointment.cost;
     final notes = appointment.notes;
     final treatmentType = appointment.treatmentType;
     return AppCard(
@@ -49,12 +50,12 @@ class AppointmentInfoCard extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           TreatmentInfoDisplay(treatmentTypeJson: treatmentType ?? ''),
-          if (appointment.cost > 0) ...[
+          if (cost != null && cost > 0) ...[
             const SizedBox(height: 12),
             _buildInfoRow(
               CupertinoIcons.money_dollar,
               '费用',
-              '¥${appointment.cost.toStringAsFixed(2)}',
+              '¥${cost.toStringAsFixed(2)}',
               valueColor: AppTheme.accentColor,
             ),
           ],

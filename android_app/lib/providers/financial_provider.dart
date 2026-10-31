@@ -581,22 +581,63 @@ class FinancialProvider extends ChangeNotifier with ReplicaProviderMixin {
     List<FinancialItem> items,
   ) async {
     final session = protocolSession;
-    if (session == null) throw StateError('主库会话未绑定');
+    if (session == null) throw StateError('聚合保存需要同步会话');
+    final recordId = record.id;
+    final parent =
+        recordId == null
+            ? null
+            : await session.resolveRowId('financial_records', recordId);
+    final rows =
+        parent == null
+            ? <Map<String, Object?>>[]
+            : await session.cache.query(
+              'financial_items',
+              where: 'financial_record_id = ?',
+              whereArgs: [parent],
+            );
+    final old = [for (final row in rows) FinancialItem.fromMap(row)];
+    final previous = {
+      for (final item in old)
+        if (item.id case final int id) id: item.toMap(),
+    };
+    final children = <AggregateChildInput>[];
+    for (final item in items) {
+      final itemId = item.id;
+      final actual =
+          itemId == null
+              ? null
+              : await session.resolveRowId('financial_items', itemId);
+      final input = item.toMap()..remove('financial_record_id');
+      final Map<String, Object?> fields;
+      if (actual == null) {
+        fields = replicaFields(session, 'financial_items', input);
+      } else {
+        final baseline = previous[actual];
+        if (baseline == null) {
+          throw SyncProtocolException('version_conflict', '原明细已变化，请重新打开表单');
+        }
+        fields = replicaChangedFields(
+          session,
+          'financial_items',
+          input,
+          baseline,
+        );
+        if (fields.isEmpty) continue;
+      }
+      children.add(
+        AggregateChildInput(
+          table: 'financial_items',
+          id: actual,
+          mutation: actual == null ? MutationKind.create : MutationKind.update,
+          fields: fields,
+        ),
+      );
+    }
     final id = await session.saveAggregate(
       type: CommandType.financialSave,
       id: record.id,
       fields: replicaFields(session, 'financial_records', record.toMap()),
-      children: [
-        for (final item in items)
-          AggregateChildInput(
-            table: 'financial_items',
-            id: item.id,
-            mutation:
-                item.id == null ? MutationKind.create : MutationKind.update,
-            fields: replicaFields(session, 'financial_items', item.toMap())
-              ..remove('financial_record_id'),
-          ),
-      ],
+      children: children,
     );
     _cacheHelper.clearCache();
     markFinancialsNeedRefresh();

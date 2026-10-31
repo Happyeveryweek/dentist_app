@@ -954,8 +954,6 @@ DateTime? parseDateOnly(String? value, {int? defaultYear}) {
     );
   }
   final head = text.split(RegExp(r'[ T]')).first;
-  final iso = DateTime.tryParse(head.replaceAll('/', '-'));
-  if (iso != null) return DateTime(iso.year, iso.month, iso.day);
   for (final candidate in {text, head}) {
     final full = RegExp(
       r'^(\d{4})\s*[年./\-,]\s*(\d{1,2})\s*[月./\-,]\s*(\d{1,2})\s*[日号]?$',
@@ -1821,7 +1819,7 @@ DentalMerge mergeDentalCrosses({
   required String date,
   required List<ToothCross> incoming,
 }) {
-  final data = _decodeDental(existingJson);
+  final data = _decodeDental(existingJson, requireValid: true);
   final indexes = _dateIndexes(data, date);
   final placed = <String>[];
   final positions = <String>[];
@@ -1886,25 +1884,14 @@ String _slotText(Map<String, dynamic> data, int index, int chart) {
       '${note.isEmpty ? '' : ' · $note'}';
 }
 
-/// 把用户为“放不下的新行”选的替换位置写进牙位 JSON。
-/// choices: 第 i 个溢出行 → 'group:chart'（替换）或 'skip'（不录入）。
+/// AI 录入不能替换历史十字；溢出行只能不录入。
 String applyDentalOverflow({
   required String baseJson,
   required List<ToothCross> overflow,
   required Map<String, Object?> choices,
 }) {
-  final data = _decodeDental(baseJson);
-  for (var i = 0; i < overflow.length; i++) {
-    final choice = choices['$i']?.toString();
-    if (choice == null || choice == 'skip') continue;
-    final parts = choice.split(':');
-    if (parts.length != 2) continue;
-    final index = int.tryParse(parts[0]);
-    final chart = int.tryParse(parts[1]);
-    if (index == null || chart == null || chart < 1 || chart > 3) continue;
-    _writeSlot(data, index, chart, overflow[i]);
-  }
-  return jsonEncode(data);
+  _decodeDental(baseJson, requireValid: true);
+  return baseJson;
 }
 
 Map<String, Object?> toothCrossJson(ToothCross tooth) => {
@@ -2070,15 +2057,40 @@ String toothSafetyNotice({
   return buffer.toString();
 }
 
-Map<String, dynamic> _decodeDental(String? raw) {
+Map<String, dynamic> _decodeDental(String? raw, {bool requireValid = false}) {
   if (raw == null || raw.trim().isEmpty) return {};
   try {
     final decoded = jsonDecode(raw);
     if (decoded is Map) return Map<String, dynamic>.from(decoded);
   } on FormatException {
+    if (requireValid) rethrow;
     return {};
   }
+  if (requireValid) {
+    throw const FormatException('牙位历史不是有效的记录对象');
+  }
   return {};
+}
+
+/// 整段 JSON 写入前检查：只允许在全空十字追加，所有已有内容必须原样保留。
+bool preservesDentalHistory(String? existingJson, String proposedJson) {
+  final before = _decodeDental(existingJson, requireValid: true);
+  final after = _decodeDental(proposedJson, requireValid: true);
+  for (final entry in before.entries) {
+    if (after.containsKey(entry.key) &&
+        jsonEncode(entry.value) == jsonEncode(after[entry.key])) {
+      continue;
+    }
+    final slot = RegExp(
+      r'^chart([1-3])-(?:top-left|top-right|bottom-left|bottom-right|note)-(\d+)$',
+    ).firstMatch(entry.key);
+    if (slot == null ||
+        _slotHasMark(before, int.parse(slot[2]!), int.parse(slot[1]!))) {
+      return false;
+    }
+    if (!after.containsKey(entry.key)) return false;
+  }
+  return true;
 }
 
 List<int> _dateIndexes(Map<String, dynamic> data, String date) {
@@ -2100,8 +2112,7 @@ List<int> _dateIndexes(Map<String, dynamic> data, String date) {
 int _nextIndex(Map<String, dynamic> data) {
   var maxIndex = -1;
   for (final key in data.keys) {
-    if (!key.startsWith('date-')) continue;
-    final index = int.tryParse(key.substring('date-'.length));
+    final index = int.tryParse(key.split('-').last);
     if (index != null && index > maxIndex) maxIndex = index;
   }
   return maxIndex + 1;
@@ -2837,11 +2848,28 @@ void _addTeeth({
           note: blankToNull(row.visitItem) ?? row.tooth?.note.trim() ?? '',
         ),
     ];
-    final merged = mergeDentalCrosses(
-      existingJson: patientId == null ? null : dentalJsonOf(patientId),
-      date: entry.key,
-      incoming: incoming,
-    );
+    final DentalMerge merged;
+    try {
+      merged = mergeDentalCrosses(
+        existingJson: patientId == null ? null : dentalJsonOf(patientId),
+        date: entry.key,
+        incoming: incoming,
+      );
+    } on FormatException {
+      items.add(
+        DraftItem(
+          id: '$groupKey-tooth-${entry.key}',
+          label: '${patientItem.label} 牙位',
+          kind: 'tooth',
+          action: DraftAction.incomplete,
+          source: patientItem.source,
+          fields: {'date': entry.key},
+          groupKey: groupKey,
+          blockReason: '已有牙位历史格式异常，请在患者管理核对；本次不会覆盖原记录',
+        ),
+      );
+      continue;
+    }
     final item = DraftItem(
       id: '$groupKey-tooth-${entry.key}',
       label: '${patientItem.label} 牙位',
@@ -3226,7 +3254,7 @@ List<String> pendingChecks(DraftItem item) {
             choices is Map &&
             [
               for (var i = 0; i < overflow.length; i++) choices['$i'],
-            ].every((value) => value != null);
+            ].every((value) => value == 'skip');
         if (!done) checks.add('toothOverflow');
       }
   }
@@ -3289,7 +3317,7 @@ String checkMessage(DraftItem item, String check) {
       }
       return '有预约项目但没有预约日期：请补充日期';
     case 'toothOverflow':
-      return '当天已有 3 个十字，新的一行放不下：请选择替换哪个十字，或不录入这一行';
+      return '当天已有 3 个十字，原记录不能替换：请将放不下的新行设为不录入';
     case 'patientConflict':
       final labels = _conflictList(item).map((c) => c['label']).join('、');
       return '$labels与库里不一致：请逐项选择保留库里的还是纸上的';

@@ -466,17 +466,77 @@ Future<SubmitItemResult> _tooth(
   Map<String, int> patientRevisions,
 ) async {
   final patientId = patientIds[item.groupKey] ?? _int(item.fields['patientId']);
-  final dental = item.fields['dentalJson'];
+  var dental = item.fields['dentalJson'];
   if (patientId == null || dental is! String) {
     return SubmitItemResult(item.label, '因依赖而未执行', '还没有可写入的患者');
   }
-  final expected = patientRevisions[item.groupKey ?? ''];
+  final patientKey = 'patient:$patientId';
+  final expected =
+      patientRevisions[patientKey] ?? patientRevisions[item.groupKey ?? ''];
   final current = await session.readPatient(patientId);
   final revision = current?['_sync_revision'];
   final toothRetried = await _priorWrite(session, item) != null;
+  if (current == null) return SubmitItemResult(item.label, '写入失败', '患者已不存在');
+  if (toothRetried) {
+    if (revision is int) patientRevisions[patientKey] = revision;
+    return SubmitItemResult(
+      item.label,
+      await _label(session, item),
+      '已回查原牙位操作回执，未重复写入',
+    );
+  }
   if (!toothRetried && expected != null && revision != expected) {
     return SubmitItemResult(item.label, '版本已变化，请重新核对', '牙位预览后患者记录变了');
   }
+  try {
+    final crosses = item.fields['crosses'];
+    if (crosses is List) {
+      final date = item.fields['date'];
+      if (date is! String ||
+          parseDateOnly(date) == null ||
+          crosses.isEmpty ||
+          crosses.any(
+            (c) => c is! Map || c.values.any((v) => v != null && v is! String),
+          )) {
+        return SubmitItemResult(item.label, '写入失败', '新增牙位内容或日期无效');
+      }
+      final overflow = item.fields['overflow'];
+      var count = crosses.length;
+      if (overflow is List && overflow.isNotEmpty) {
+        final resolution = item.fields['resolution'];
+        final choices = resolution is Map ? resolution['overflow'] : null;
+        if (choices is! Map ||
+            List.generate(
+              overflow.length,
+              (i) => choices['$i'],
+            ).any((v) => v != 'skip')) {
+          return SubmitItemResult(item.label, '写入失败', 'AI 录入不能替换历史牙位，请重新核对溢出行');
+        }
+        count -= overflow.length;
+      }
+      if (count <= 0) return SubmitItemResult(item.label, '未提交', '本次没有可追加的牙位');
+      final merged = mergeDentalCrosses(
+        existingJson: current['dental_condition']?.toString(),
+        date: date,
+        incoming: [
+          for (final raw in crosses.take(count)) toothCrossFromJson(raw),
+        ],
+      );
+      if (merged.overflow.isNotEmpty) {
+        return SubmitItemResult(item.label, '版本已变化，请重新核对', '当天牙位已满，原记录保持不变');
+      }
+      dental = merged.json;
+    }
+    if (!preservesDentalHistory(
+      current['dental_condition']?.toString(),
+      dental,
+    )) {
+      return SubmitItemResult(item.label, '写入失败', '本次牙位会改变历史记录，已阻止写入');
+    }
+  } on FormatException {
+    return SubmitItemResult(item.label, '写入失败', '牙位历史格式异常，已阻止写入并保留原数据');
+  }
+  item.fields['dentalJson'] = dental;
   final saved = await _save(
     session: session,
     item: item,
@@ -496,6 +556,7 @@ Future<SubmitItemResult> _tooth(
   final next = checked['_sync_revision'];
   if (next is int && item.groupKey != null) {
     patientRevisions[item.groupKey!] = next;
+    patientRevisions[patientKey] = next;
   }
   return SubmitItemResult(item.label, await _label(session, item), '已回查牙位');
 }

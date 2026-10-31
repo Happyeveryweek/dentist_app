@@ -1,4 +1,5 @@
 import 'app_logger.dart';
+import 'datetime_formatter.dart';
 
 /// 类型安全的 Map 解析工具。
 ///
@@ -63,8 +64,7 @@ class MapParser {
       optional(key, _parseBool) ?? defaultValue;
 
   /// 解析日期时间字段。
-  DateTime dateTime(String key, {DateTime? defaultValue}) =>
-      optional(key, _parseDateTime) ?? defaultValue ?? DateTime.now();
+  DateTime dateTime(String key) => required(key, DateTimeFormatter.fromStored);
 
   /// 解析列表字段。
   ///
@@ -109,10 +109,5 @@ class MapParser {
   static bool _parseBool(dynamic value) {
     if (value is bool) return value;
     return value.toString().toLowerCase() == 'true' || value == 1;
-  }
-
-  static DateTime _parseDateTime(dynamic value) {
-    if (value is DateTime) return value;
-    return DateTime.parse(value.toString());
   }
 }

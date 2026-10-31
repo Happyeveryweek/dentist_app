@@ -1,0 +1,14 @@
+{
+  "status": "committed",
+  "patient_id": 1343,
+  "operation_id": "4fa5d05b05ed451ca5b538b44a673bae",
+  "revision_before": 215,
+  "revision_after": 216,
+  "source_backup": "sqlite_backup_2026-10-22 17-49-35.db",
+  "only_dental_condition_changed": true,
+  "added_date": "2024/3/5 19:29:06.434",
+  "independent_reconnection_verified": true,
+  "all_other_patient_rows_unchanged": true,
+  "protected_patients_1031_2142_unchanged": true,
+  "verified_at_utc": "2026-10-31T03:55:51.626503+00:00"
+}

@@ -74,14 +74,7 @@ class PurchaseItem {
 
   // 统一使用DateTimeFormatter处理时间格式
   static DateTime _parseDateTimeFlexible(dynamic value) {
-    if (value == null) return DateTime.now();
-    if (value is DateTime) return value;
-    try {
-      return DateTimeFormatter.fromDbString(value.toString());
-    } catch (e) {
-      // 解析失败时使用当前时间
-      return DateTime.now();
-    }
+    return DateTimeFormatter.fromStored(value);
   }
 
   // 将PurchaseItem对象转换为Map

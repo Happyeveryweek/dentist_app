@@ -168,6 +168,12 @@ extension AggregateSyncSession on PatientSyncSession {
           final original = key == null ? null : edit?.rows[key];
           for (final entry in input.entries) {
             if (entry.key == 'id' || entry.key.startsWith('_sync_')) continue;
+            // 创建信息不是编辑字段，不能随表单重建或追加明细被覆盖。
+            if (existingId != null &&
+                (entry.key == 'created_at' ||
+                    entry.key == 'created_by_doctor')) {
+              continue;
+            }
             final column = registry.require(table)[entry.key];
             if (column == null) {
               throw SyncProtocolException(
@@ -175,16 +181,21 @@ extension AggregateSyncSession on PatientSyncSession {
             }
             var value = entry.value;
             Object? comparable(Object? raw) {
+              if (raw != null &&
+                  (column.logicalType == 'datetime' ||
+                      column.logicalType == 'date' ||
+                      entry.key == 'created_at' ||
+                      entry.key == 'updated_at')) {
+                final date = DateTimeFormatter.fromStored(raw);
+                return column.logicalType == 'date'
+                    ? DateTime(date.year, date.month, date.day)
+                    : date;
+              }
               if (column.logicalType == 'float' && raw is num) {
                 return raw.toDouble().toString();
               }
               if (column.isDecimal && raw is num) {
                 return raw.toStringAsFixed(column.scale ?? 2);
-              }
-              if (column.logicalType == 'date' &&
-                  raw is String &&
-                  raw.length == 19) {
-                return raw.substring(0, 10);
               }
               if (raw is List<int>) return sha256Hex(raw);
               return raw;

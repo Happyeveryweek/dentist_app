@@ -49,6 +49,8 @@ class _PatientFormDialogState extends State<PatientFormDialog> {
   bool _isDefaultDoctorLoading = false;
   PatientProvider? _patientProvider;
   Map<String, Object?>? _initialEditableFields;
+  String? _originalDentalJson;
+  String? _dentalError;
 
   // Overlay 相关（保留在 State 中，与 Flutter Overlay 交互紧密）
   OverlayEntry? _overlayEntry;
@@ -275,109 +277,16 @@ class _PatientFormDialogState extends State<PatientFormDialog> {
     }
   }
 
-  void _loadDentalCondition() {
-    final patient = widget.patient;
-    final dentalCondition = patient?.dentalCondition;
-    if (dentalCondition == null || dentalCondition.isEmpty) {
-      _addNewDentalChartRow();
-      return;
-    }
-
+  void _loadDentalCondition([Patient? existing]) {
+    _originalDentalJson = (existing ?? widget.patient)?.dentalCondition;
+    _dentalError = null;
+    _formState.clearDentalChartRows();
     try {
-      _formState.clearDentalChartRows();
-
-      Map<String, dynamic> dentalCharts = patient?.dentalCharts ?? {};
-
-      if (dentalCharts.isEmpty) {
-        _addNewDentalChartRow();
-        return;
-      }
-
-      int rowCount = 0;
-      for (String key in dentalCharts.keys) {
-        if (key.startsWith('date-')) {
-          int index = int.tryParse(key.split('-').last) ?? 0;
-          rowCount = rowCount > index ? rowCount : index + 1;
-        }
-      }
-
-      if (rowCount == 0) {
-        _addNewDentalChartRow();
-        return;
-      }
-
-      List<DentalChartRow> tempRows = [];
-
-      for (int i = 0; i < rowCount; i++) {
-        String dateStr = dentalCharts['date-$i'] ??
-            DateFormat('yyyy-MM-dd').format(DateTime.now());
-
-        DateTime chartDate;
-        try {
-          if (dateStr.contains('-')) {
-            chartDate = DateFormat('yyyy-MM-dd').parse(dateStr);
-          } else if (dateStr.contains('/')) {
-            chartDate = DateFormat('yyyy/MM/dd').parse(dateStr);
-          } else {
-            chartDate = DateTime.parse(dateStr);
-          }
-        } catch (e) {
-          chartDate = DateTime.now();
-        }
-
-        String createdByDoctor = dentalCharts['created_by_doctor-$i'] ?? '';
-
-        DentalChartRow row = DentalChartRow(
-          index: i,
-          date: chartDate,
-          createdByDoctor: createdByDoctor,
-        );
-
-        row.chart1.topLeftController.text =
-            dentalCharts['chart1-top-left-$i'] ?? '';
-        row.chart1.topRightController.text =
-            dentalCharts['chart1-top-right-$i'] ?? '';
-        row.chart1.bottomLeftController.text =
-            dentalCharts['chart1-bottom-left-$i'] ?? '';
-        row.chart1.bottomRightController.text =
-            dentalCharts['chart1-bottom-right-$i'] ?? '';
-        row.chart1.noteController.text = dentalCharts['chart1-note-$i'] ?? '';
-
-        row.chart2.topLeftController.text =
-            dentalCharts['chart2-top-left-$i'] ?? '';
-        row.chart2.topRightController.text =
-            dentalCharts['chart2-top-right-$i'] ?? '';
-        row.chart2.bottomLeftController.text =
-            dentalCharts['chart2-bottom-left-$i'] ?? '';
-        row.chart2.bottomRightController.text =
-            dentalCharts['chart2-bottom-right-$i'] ?? '';
-        row.chart2.noteController.text = dentalCharts['chart2-note-$i'] ?? '';
-
-        row.chart3.topLeftController.text =
-            dentalCharts['chart3-top-left-$i'] ?? '';
-        row.chart3.topRightController.text =
-            dentalCharts['chart3-top-right-$i'] ?? '';
-        row.chart3.bottomLeftController.text =
-            dentalCharts['chart3-bottom-left-$i'] ?? '';
-        row.chart3.bottomRightController.text =
-            dentalCharts['chart3-bottom-right-$i'] ?? '';
-        row.chart3.noteController.text = dentalCharts['chart3-note-$i'] ?? '';
-
-        tempRows.add(row);
-      }
-
-      tempRows.sort((a, b) => b.date.compareTo(a.date));
-
-      setState(() {
-        _formState.dentalChartRows.addAll(tempRows);
-      });
-
-      if (_formState.dentalChartRows.isEmpty) {
-        _addNewDentalChartRow();
-      }
-    } catch (e) {
-      LogManager.e('PatientFormDialog', '加载牙齿状况时出错', error: e);
-      _addNewDentalChartRow();
+      _formState.dentalChartRows
+          .addAll(DentalChartRow.readRows(_originalDentalJson));
+      if (_formState.dentalChartRows.isEmpty) _addNewDentalChartRow();
+    } on FormatException catch (error) {
+      _dentalError = error.message;
     }
   }
 
@@ -532,35 +441,9 @@ class _PatientFormDialogState extends State<PatientFormDialog> {
   }
 
   String _generateDentalConditionJson() {
-    Map<String, String> result = {};
-
-    for (int i = 0; i < _formState.dentalChartRows.length; i++) {
-      DentalChartRow row = _formState.dentalChartRows[i];
-
-      result['date-$i'] = DateFormat('yyyy-MM-dd').format(row.date);
-      result['created_by_doctor-$i'] =
-          row.createdByDoctor ?? _getCurrentDoctorName();
-
-      result['chart1-top-left-$i'] = row.chart1.topLeftController.text;
-      result['chart1-top-right-$i'] = row.chart1.topRightController.text;
-      result['chart1-bottom-left-$i'] = row.chart1.bottomLeftController.text;
-      result['chart1-bottom-right-$i'] = row.chart1.bottomRightController.text;
-      result['chart1-note-$i'] = row.chart1.noteController.text;
-
-      result['chart2-top-left-$i'] = row.chart2.topLeftController.text;
-      result['chart2-top-right-$i'] = row.chart2.topRightController.text;
-      result['chart2-bottom-left-$i'] = row.chart2.bottomLeftController.text;
-      result['chart2-bottom-right-$i'] = row.chart2.bottomRightController.text;
-      result['chart2-note-$i'] = row.chart2.noteController.text;
-
-      result['chart3-top-left-$i'] = row.chart3.topLeftController.text;
-      result['chart3-top-right-$i'] = row.chart3.topRightController.text;
-      result['chart3-bottom-left-$i'] = row.chart3.bottomLeftController.text;
-      result['chart3-bottom-right-$i'] = row.chart3.bottomRightController.text;
-      result['chart3-note-$i'] = row.chart3.noteController.text;
-    }
-
-    return jsonEncode(result);
+    if (_dentalError != null) return _originalDentalJson ?? '';
+    return DentalChartRow.encodeRows(_formState.dentalChartRows,
+        originalJson: _originalDentalJson);
   }
 
   String _getCurrentDoctorName() {
@@ -650,114 +533,7 @@ class _PatientFormDialogState extends State<PatientFormDialog> {
         }
       }
 
-      // 加载牙齿状况数据
-      final dentalCondition = patient.dentalCondition;
-      if (dentalCondition != null && dentalCondition.isNotEmpty) {
-        try {
-          _formState.clearDentalChartRows();
-          Map<String, dynamic> dentalCharts = patient.dentalCharts;
-
-          if (dentalCharts.isEmpty) {
-            _addNewDentalChartRow();
-            return;
-          }
-
-          int rowCount = 0;
-          for (String key in dentalCharts.keys) {
-            if (key.startsWith('date-')) {
-              int index = int.tryParse(key.split('-').last) ?? 0;
-              rowCount = rowCount > index ? rowCount : index + 1;
-            }
-          }
-
-          if (rowCount == 0) {
-            _addNewDentalChartRow();
-            return;
-          }
-
-          List<DentalChartRow> tempRows = [];
-
-          for (int i = 0; i < rowCount; i++) {
-            String dateStr = dentalCharts['date-$i'] ??
-                DateFormat('yyyy-MM-dd').format(DateTime.now());
-
-            DateTime chartDate;
-            try {
-              if (dateStr.contains('-')) {
-                chartDate = DateFormat('yyyy-MM-dd').parse(dateStr);
-              } else if (dateStr.contains('/')) {
-                chartDate = DateFormat('yyyy/MM/dd').parse(dateStr);
-              } else {
-                chartDate = DateTime.parse(dateStr);
-              }
-            } catch (e) {
-              chartDate = DateTime.now();
-            }
-
-            String createdByDoctor = dentalCharts['created_by_doctor-$i'] ?? '';
-
-            DentalChartRow row = DentalChartRow(
-              index: i,
-              date: chartDate,
-              createdByDoctor: createdByDoctor,
-            );
-
-            row.chart1.topLeftController.text =
-                dentalCharts['chart1-top-left-$i'] ?? '';
-            row.chart1.topRightController.text =
-                dentalCharts['chart1-top-right-$i'] ?? '';
-            row.chart1.bottomLeftController.text =
-                dentalCharts['chart1-bottom-left-$i'] ?? '';
-            row.chart1.bottomRightController.text =
-                dentalCharts['chart1-bottom-right-$i'] ?? '';
-            row.chart1.noteController.text =
-                dentalCharts['chart1-note-$i'] ?? '';
-
-            row.chart2.topLeftController.text =
-                dentalCharts['chart2-top-left-$i'] ?? '';
-            row.chart2.topRightController.text =
-                dentalCharts['chart2-top-right-$i'] ?? '';
-            row.chart2.bottomLeftController.text =
-                dentalCharts['chart2-bottom-left-$i'] ?? '';
-            row.chart2.bottomRightController.text =
-                dentalCharts['chart2-bottom-right-$i'] ?? '';
-            row.chart2.noteController.text =
-                dentalCharts['chart2-note-$i'] ?? '';
-
-            row.chart3.topLeftController.text =
-                dentalCharts['chart3-top-left-$i'] ?? '';
-            row.chart3.topRightController.text =
-                dentalCharts['chart3-top-right-$i'] ?? '';
-            row.chart3.bottomLeftController.text =
-                dentalCharts['chart3-bottom-left-$i'] ?? '';
-            row.chart3.bottomRightController.text =
-                dentalCharts['chart3-bottom-right-$i'] ?? '';
-            row.chart3.noteController.text =
-                dentalCharts['chart3-note-$i'] ?? '';
-
-            tempRows.add(row);
-          }
-
-          tempRows.sort((a, b) => b.date.compareTo(a.date));
-
-          for (int i = 0; i < tempRows.length; i++) {
-            tempRows[i].index = i;
-          }
-
-          _formState.dentalChartRows.addAll(tempRows);
-
-          if (_formState.dentalChartRows.isEmpty) {
-            _addNewDentalChartRow();
-          }
-        } catch (e) {
-          LogManager.e('PatientFormDialog', '解析牙齿状况数据失败', error: e);
-          _formState.dentalChartRows = [];
-          _addNewDentalChartRow();
-        }
-      } else {
-        _formState.dentalChartRows = [];
-        _addNewDentalChartRow();
-      }
+      _loadDentalCondition(patient);
     });
     _initialEditableFields = _editableFields();
   }
@@ -1066,7 +842,7 @@ class _PatientFormDialogState extends State<PatientFormDialog> {
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        onTap: _addNewDentalChartRow,
+        onTap: _dentalError == null ? _addNewDentalChartRow : null,
         borderRadius: BorderRadius.circular(9),
         mouseCursor: SystemMouseCursors.click,
         child: Ink(
@@ -1303,6 +1079,7 @@ class _PatientFormDialogState extends State<PatientFormDialog> {
   }
 
   Widget _buildDentalConditionSection() {
+    if (_dentalError != null) return Text('牙位历史已保留，暂不能编辑：$_dentalError');
     return PatientFormDentalSection(
       rows: _formState.dentalChartRows,
       onSelectDate: (row) => _selectChartDate(context, row),
