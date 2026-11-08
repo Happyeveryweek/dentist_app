@@ -32,6 +32,7 @@ import 'providers/appointment_provider.dart';
 import 'providers/patient_provider.dart'; // Added import for PatientProvider
 import 'providers/medical_record_provider.dart'; // Added import for MedicalRecordProvider
 import 'screens/modern_dashboard_screen.dart';
+import 'features/settings/services/config_storage_service.dart';
 import 'screens/patients_screen.dart';
 import 'screens/appointments_screen.dart';
 import 'screens/settings_screen.dart';
@@ -106,10 +107,14 @@ void main() async {
     }
   }
 
-  runApp(const AppStartup(initialize: _initializeApplication));
+  final startupTheme = await ConfigStorageService.readStartupTheme();
+  runApp(AppStartup(
+      initialize: (onStatus) => _initializeApplication(onStatus, startupTheme),
+      themeVariant: startupTheme));
 }
 
-Future<Widget> _initializeApplication(ValueChanged<String> onStatus) async {
+Future<Widget> _initializeApplication(
+    ValueChanged<String> onStatus, WindowsThemeVariant startupTheme) async {
   try {
     onStatus('正在准备本地文件…');
     // 初始化应用路径管理（日志落盘前必须先初始化）
@@ -238,13 +243,13 @@ Future<Widget> _initializeApplication(ValueChanged<String> onStatus) async {
     );
 
     LogManager.i('Main', 'main(): 准备启动应用...');
-    return const DentistApp();
+    return DentistApp(initialTheme: startupTheme);
   } catch (e, stackTrace) {
     // 日志系统可能尚未初始化，使用 debugPrint 作为最后兜底
     debugPrint('应用启动失败: $e');
     debugPrint('堆栈: $stackTrace');
-    // 显示错误应用
-    return ErrorApp(error: '应用启动失败:\n\n$e\n\n堆栈:\n$stackTrace');
+    // 交由启动登录页展示失败状态并允许重试。
+    rethrow;
   }
 }
 
@@ -609,14 +614,18 @@ class _AlreadyRunningScreenState extends State<AlreadyRunningScreen> {
 }
 
 class DentistApp extends StatelessWidget {
-  const DentistApp({Key? key}) : super(key: key);
+  const DentistApp(
+      {Key? key, this.initialTheme = WindowsThemeVariant.medicalBlue})
+      : super(key: key);
+  final WindowsThemeVariant initialTheme;
 
   @override
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
         ChangeNotifierProvider(create: (_) => AppState()),
-        ChangeNotifierProvider(create: (_) => SettingsProvider()),
+        ChangeNotifierProvider(
+            create: (_) => SettingsProvider(initialTheme: initialTheme)),
         ChangeNotifierProvider(create: (_) => DatabaseProvider()),
         ChangeNotifierProxyProvider<DatabaseProvider, UserProvider>(
           create: (_) => UserProvider(),

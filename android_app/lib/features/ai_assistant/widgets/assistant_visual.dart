@@ -1,9 +1,27 @@
 import 'package:flutter/material.dart';
 
 import '../../../theme/app_theme.dart';
+import '../ai_rules.dart';
 
 /// 原型 `styles.css` 的颜色 token。与全局主题相同的值直接复用。
 class AssistantVisual {
+  static const patientEntry = AppTheme.pagePatient;
+  static const financeEntry = green;
+  static const combinedEntry = Color(0xFF876C7F);
+  static const appointmentEntry = AppTheme.pageAppointment;
+  static const purchaseEntry = Color(0xFFD9822B);
+  static const queryEntry = muted;
+
+  static Color entryColor(AiSessionMode mode, Set<AiScope> scopes) {
+    if (mode == AiSessionMode.query) return queryEntry;
+    if (mode == AiSessionMode.purchase) return purchaseEntry;
+    if (isAppointmentBook(scopes)) return appointmentEntry;
+    if (scopes.contains(AiScope.patient) && scopes.contains(AiScope.finance)) {
+      return combinedEntry;
+    }
+    return scopes.contains(AiScope.finance) ? financeEntry : patientEntry;
+  }
+
   static const primary = AppTheme.primaryColor;
   static const primaryDark = Color(0xFF155BB8);
   static const blueLight = Color(0xFFEDF4FF);
@@ -30,6 +48,8 @@ class AssistantVisual {
 
   static const radius = 12.0;
   static const headerHeight = 60.0;
+  static const recordActionHeight = 36.0;
+  static const recordActionText = TextStyle(fontSize: 11);
   static const detailTitle = TextStyle(
     fontSize: 18,
     fontWeight: FontWeight.w600,

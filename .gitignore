@@ -60,6 +60,7 @@ android_app/android/local.properties
 android_app/android/*.iml
 
 # Database files - should not be committed to version control
+/backups/
 *.db
 *.sqlite
 *.sqlite3

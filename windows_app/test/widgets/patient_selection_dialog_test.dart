@@ -3,6 +3,7 @@ import 'package:dentist_app_windows/theme/app_theme.dart';
 import 'package:dentist_app_windows/theme/medical_semantic_colors.dart';
 import 'package:dentist_app_windows/widgets/patient_selection_dialog.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -83,13 +84,32 @@ void viewport(WidgetTester tester, Size size) {
 }
 
 void main() {
+  for (final subtitle in ['为本次预约选择患者', '为本次财务记录选择患者']) {
+    testWidgets('$subtitle 的整行及姓名提示上均显示小手', (tester) async {
+      viewport(tester, const Size(1200, 900));
+      await mountPicker(tester, <Patient?>[], subtitle: subtitle);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      await mouse.moveTo(tester.getCenter(row(2)));
+      await tester.pump();
+      expect(tester.binding.mouseTracker.debugDeviceActiveCursor(1),
+          SystemMouseCursors.click);
+      final name = find.descendant(of: row(2), matching: find.text('陈嘉禾'));
+      await mouse.moveTo(tester.getCenter(name));
+      await tester.pump(const Duration(seconds: 1));
+      expect(tester.binding.mouseTracker.debugDeviceActiveCursor(1),
+          SystemMouseCursors.click);
+      await mouse.removePointer();
+    });
+  }
+
   testWidgets('桌面按设计展示资料列，点击同名患者返回正确 ID 与原对象', (tester) async {
     viewport(tester, const Size(1440, 1000));
     final patients = examplePatients();
     final results = <Patient?>[];
     await mountPicker(tester, results, patients: patients);
     expect(tester.getSize(find.byKey(const ValueKey('patient-picker-panel'))),
-        const Size(780, 670));
+        const Size(640, 520));
     for (final label in [
       '患者',
       '病历号',
@@ -183,7 +203,7 @@ void main() {
         case 'cancel':
           await tester.tap(find.widgetWithText(OutlinedButton, '取消'));
         case 'close':
-          await tester.tap(find.byTooltip('关闭选择患者'));
+          await tester.tap(find.byTooltip('关闭'));
         case 'barrier':
           await tester.tapAt(const Offset(5, 5));
         case 'escape':
@@ -258,7 +278,7 @@ void main() {
       await mountPicker(tester, <Patient?>[], variant: variant);
       expect(
           tester.widget<Icon>(find.byIcon(Icons.person_search_outlined)).color,
-          variant.tokens.primaryAccent);
+          AppTheme.resolve(variant).colorScheme.onPrimary);
       expect(tester.widget<Dialog>(find.byType(Dialog)).backgroundColor,
           variant.tokens.elevatedCardBackground);
     });
@@ -277,7 +297,11 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(find.widgetWithText(OutlinedButton, '取消').hitTestable(),
             findsOneWidget);
-        if (size.width < 800 || scale > 1.5) {
+        if (tester
+                    .getSize(find.byKey(const ValueKey('patient-picker-panel')))
+                    .width <
+                600 ||
+            scale > 1.5) {
           expect(find.text('联系电话'), findsNothing);
         }
         await tester.tap(row(2));

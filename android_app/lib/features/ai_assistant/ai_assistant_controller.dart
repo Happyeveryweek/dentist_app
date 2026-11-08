@@ -16,6 +16,9 @@ import 'services/ai_settings_repository.dart';
 import 'services/ai_submitter.dart';
 import '../patients/services/medical_record_number.dart';
 import 'services/ai_duplicate_checker.dart';
+import 'services/appointment_book.dart';
+import 'services/entry_start_review.dart';
+import 'services/patient_row_duplicates.dart';
 import 'services/patient_draft_edit.dart';
 import 'services/recognition_document.dart';
 import 'services/paper_table_cell.dart';
@@ -52,6 +55,7 @@ class AiAssistantController extends ChangeNotifier {
   AiProviderConfig? config;
   List<AiSessionDocument> history = const [];
   bool busy = false;
+  bool checkingOnline = false;
   bool showSetup = true;
   String? banner;
   String? activity;
@@ -220,6 +224,38 @@ class AiAssistantController extends ChangeNotifier {
     return skipped;
   }
 
+  Future<bool> checkEntryConnection() async {
+    final current = document;
+    final session = boundSession;
+    if (current == null || session == null) return false;
+    return _allowOnlineEntry(current.mode, session);
+  }
+
+  Future<bool> _allowOnlineEntry(
+    AiSessionMode mode,
+    PatientSyncSession session,
+  ) async {
+    if (mode == AiSessionMode.query) return true;
+    if (checkingOnline) return false;
+    checkingOnline = true;
+    notifyListeners();
+    try {
+      await session.requireOnlineEntry();
+      return identical(boundSession, session) &&
+          actor?.userId == session.actorUserId;
+    } catch (error) {
+      banner =
+          error is SyncProtocolException
+              ? error.message
+              : '主库检查失败，暂不能拍照录入；请检查连接后重试。';
+      notifyListeners();
+      return false;
+    } finally {
+      checkingOnline = false;
+      notifyListeners();
+    }
+  }
+
   Future<void> createSession(AiSessionMode mode, Set<AiScope> scopes) async {
     if (busy) return;
     final user = actor;
@@ -234,13 +270,21 @@ class AiAssistantController extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    if (mode == AiSessionMode.patient && !validEntryScopes(scopes)) {
+      banner = '患者和财务可一起选择，预约必须单独选择。';
+      notifyListeners();
+      return;
+    }
+    if (!await _allowOnlineEntry(mode, session)) return;
+    banner = null;
     final today = clock();
     document = AiSessionDocument(
       sessionId: newSyncHexId(),
       accountUserId: user.userId,
       databaseUuid: session.databaseUuid,
       mode: mode,
-      scopes: scopes,
+      scopes: Set.of(scopes),
+      allDates: isAppointmentBook(scopes),
       anchorDate: DateTime(today.year, today.month, today.day),
       messages: [
         AiChatLine(
@@ -249,7 +293,9 @@ class AiAssistantController extends ChangeNotifier {
               ? '这是只读查询。可以问患者、收费、预约或采购，不能新增、更新或删除。'
               : mode == AiSessionMode.purchase
               ? '把采购单拍给我。我会按单头的日期和供应商整理采购，并另列出要关联或新增的材料。照片只会发给已配置的视觉模型。'
-              : '把纸质就诊表拍给我。默认只处理 ${_day(today)} 的就诊记录。可以说“从某人往下录入”，或指定日期。照片只会发给已配置的视觉模型。',
+              : isAppointmentBook(scopes)
+              ? '把独立预约本拍给我。识别预约日期、病历号、姓名、牙位和预约项目；只关联已有患者并新增预约。默认识别整页的所有预约日期，不按当天筛选。疑似重复会单独列出，其余预约由你核对后确认录入。照片只会发给已配置的视觉模型。'
+              : '把纸质就诊表拍给我。只识别患者、牙位和财务，忽略预约两列；财务栏未填写不会新增收费。默认只处理 ${_day(today)} 的就诊记录。可以说“从某人往下录入”，或指定日期。照片只会发给已配置的视觉模型。',
         ),
       ],
     );
@@ -274,6 +320,12 @@ class AiAssistantController extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    if (loaded.mode == AiSessionMode.patient &&
+        !validEntryScopes(loaded.scopes)) {
+      banner = '此会话使用旧版混合录入，请新建就诊本或预约本会话。';
+      notifyListeners();
+      return;
+    }
     document = loaded;
     await _recoverSubmission();
     await _refreshReceiptStates(loaded);
@@ -291,6 +343,16 @@ class AiAssistantController extends ChangeNotifier {
             ) ==
             true) {
       await _rebuild(loaded, session, user);
+    }
+    if (loaded.mode == AiSessionMode.patient &&
+        loaded.rows.isNotEmpty &&
+        loaded.draft != null &&
+        !loaded.entryCompleted) {
+      try {
+        await _checkDuplicates(loaded);
+      } catch (error) {
+        banner = '整行重复核对未完成，请重试后再提交。';
+      }
     }
     showSetup = false;
     await store.save(loaded);
@@ -335,6 +397,10 @@ class AiAssistantController extends ChangeNotifier {
   Future<List<String>> addImages(List<ImageUploadSource> sources) async {
     final current = _writable();
     if (current == null || sources.isEmpty) return const [];
+    final session = boundSession;
+    if (session == null || !await _allowOnlineEntry(current.mode, session)) {
+      return const [];
+    }
     Set<String>? submitted;
     final errors = await uploadQueue.run(
       sources,
@@ -444,6 +510,7 @@ class AiAssistantController extends ChangeNotifier {
       trimmed = '请识别这些图片';
     }
     if (trimmed.isEmpty || busy || current.submitting) return;
+    if (!await _allowOnlineEntry(current.mode, session)) return;
     if (recordGroupKey != null) {
       final locked = _lockedHead(current, recordGroupKey);
       if (locked != null) {
@@ -717,6 +784,15 @@ class AiAssistantController extends ChangeNotifier {
     return recordLocked(draft, current.submittedRecords, item);
   }
 
+  bool appointmentRowEditLocked(DraftItem head) {
+    final draft = document?.draft;
+    return isRecordLocked(head) ||
+        (draft != null &&
+            recordItems(draft, head.groupKey ?? head.id).any(
+              (item) => item.kind == 'appointment' && item.operationId != null,
+            ));
+  }
+
   String _lockedMessage(DraftItem head) =>
       '${head.kind == 'patient' ? head.fields['name'] ?? head.label : head.label} 已录入，这条记录已锁定为只读，不能再修改或重复提交。';
 
@@ -748,6 +824,34 @@ class AiAssistantController extends ChangeNotifier {
       }
     }
     return null;
+  }
+
+  /// 卡片快捷跳过／撤销，复用患者草稿移除及锁定校验。
+  Future<String?> setPatientSkipped(
+    String groupKey, {
+    required bool skipped,
+  }) async {
+    final current = document;
+    final draft = current?.draft;
+    if (current == null ||
+        draft == null ||
+        current.mode != AiSessionMode.patient ||
+        isAppointmentBook(current.scopes)) {
+      return '当前会话不能跳过患者记录';
+    }
+    final head =
+        draft.items
+            .where(
+              (item) =>
+                  item.kind == 'patient' &&
+                  (item.groupKey ?? item.id) == groupKey,
+            )
+            .firstOrNull;
+    if (head == null) return '这条患者记录已变化，请重新核对';
+    return savePatientEdits(groupKey, draft.version, {
+      for (final ref in sourceRowRefs(head.source))
+        ref: {'removePatient': skipped},
+    });
   }
 
   /// 人工修改只写会话草稿，保持来源行和已发起操作的输入不变。
@@ -875,6 +979,11 @@ class AiAssistantController extends ChangeNotifier {
       return;
     }
     if (busy || current.submitting) return;
+    if (entryStartReview(current) != null) {
+      banner = '请先对照原图确认录入起点，本次未提交。';
+      notifyListeners();
+      return;
+    }
     lastSubmitOutcome = null;
     final locked = _lockedHead(current, groupKey);
     if (locked != null) {
@@ -942,6 +1051,11 @@ class AiAssistantController extends ChangeNotifier {
     if (current.mode == AiSessionMode.query || busy || current.submitting) {
       return;
     }
+    if (entryStartReview(current) != null) {
+      banner = '请先对照原图确认录入起点，本次未提交。';
+      notifyListeners();
+      return;
+    }
     lastSubmitOutcome = null;
     busy = true;
     notifyListeners();
@@ -967,6 +1081,40 @@ class AiAssistantController extends ChangeNotifier {
             .firstOrNull;
     if (item != null && isRecordLocked(item)) {
       banner = _lockedMessage(item);
+      notifyListeners();
+      return;
+    }
+    if (isAppointmentBook(current.scopes)) {
+      final session = boundSession;
+      final user = actor;
+      if (busy || session == null || user == null || item == null) return;
+      if (appointmentRowEditLocked(item)) {
+        banner = '预约已发起保存，不能更换关联患者，请先核对原操作结果';
+        notifyListeners();
+        return;
+      }
+      final oldSelected = current.selectedPatients;
+      final oldDraft = current.draft;
+      try {
+        if (await _patientById(session, user, patientId) == null) {
+          banner = '所选患者不可用，请重新选择';
+          notifyListeners();
+          return;
+        }
+        current.selectedPatients = {
+          ...current.selectedPatients,
+          '${item.fields['selectionKey']}': patientId,
+        };
+        await _rebuild(current, session, user);
+        final next = current.draft;
+        if (next != null) next.version += 1;
+        await store.save(current);
+        banner = null;
+      } catch (_) {
+        current.selectedPatients = oldSelected;
+        current.draft = oldDraft;
+        banner = '关联患者失败，请重试';
+      }
       notifyListeners();
       return;
     }
@@ -1054,7 +1202,10 @@ LIMIT 40
             .firstOrNull;
     if (head == null || head.fields['patientId'] != patientId) return null;
     final db = head.fields['db'];
-    final history = await patientHistoryCounts(patientId);
+    final history =
+        isAppointmentBook(document?.scopes ?? {})
+            ? const <String, int>{}
+            : await patientHistoryCounts(patientId);
     return {
       'patientId': patientId,
       'action': head.action.name,
@@ -1071,6 +1222,130 @@ LIMIT 40
       'dbAge': db is Map ? db['age'] : null,
       'history': history,
     };
+  }
+
+  /// 独立预约本的编辑只保存当前草稿，不写患者资料或历史牙位。
+  Future<String?> saveAppointmentRow(
+    String ref,
+    PaperRow edited, {
+    int? patientId,
+  }) async {
+    final current = _writable();
+    final session = boundSession;
+    final user = actor;
+    if (current == null ||
+        session == null ||
+        user == null ||
+        busy ||
+        !isAppointmentBook(current.scopes)) {
+      return '当前不能编辑预约';
+    }
+    final head =
+        current.draft?.items
+            .where(
+              (item) =>
+                  item.kind == 'patient' && item.fields['selectionKey'] == ref,
+            )
+            .firstOrNull;
+    if (head == null || appointmentRowEditLocked(head)) {
+      return '已发起保存的预约不能修改，请先核对原操作结果';
+    }
+    if (_rowRef(edited) != ref ||
+        parseDateOnly(edited.appointmentDate) == null ||
+        blankToNull(edited.appointmentItem) == null) {
+      return '请填写有效的预约日期和预约项目';
+    }
+    if (patientId != null &&
+        await _patientById(session, user, patientId) == null) {
+      return '所选患者不可用';
+    }
+    final oldRows = current.rows;
+    final oldSelected = current.selectedPatients;
+    final oldAppointmentEdits = current.appointmentEdits;
+    final oldDraft = current.draft;
+    try {
+      current.appointmentEdits = {...current.appointmentEdits, ref: edited};
+      current.rows = [
+        for (final row in current.rows)
+          if (_rowRef(row) == ref) edited else row,
+      ];
+      current.selectedPatients = {...current.selectedPatients}..remove(ref);
+      if (patientId != null) current.selectedPatients[ref] = patientId;
+      await _rebuild(current, session, user);
+      final next = current.draft;
+      if (next != null) {
+        final before = oldRows.where((row) => _rowRef(row) == ref).firstOrNull;
+        if (before != null &&
+            appointmentToothReviewSignature(before) !=
+                appointmentToothReviewSignature(edited)) {
+          markAppointmentTeethReviewed(next, [edited]);
+        }
+        next.version += 1;
+      }
+      await store.save(current);
+      notifyListeners();
+      return null;
+    } catch (_) {
+      current.rows = oldRows;
+      current.selectedPatients = oldSelected;
+      current.appointmentEdits = oldAppointmentEdits;
+      current.draft = oldDraft;
+      notifyListeners();
+      return '保存预约草稿失败，请重试';
+    }
+  }
+
+  Future<Map<String, Object?>> appointmentPatientDetails(int patientId) async {
+    final session = boundSession;
+    final user = actor;
+    if (session == null || user == null) throw StateError('患者会话未就绪');
+    final patient = await _patientById(session, user, patientId);
+    if (patient == null) throw StateError('患者不存在或没有查看权限');
+    return {
+      ...patientCandidateFields(patient),
+      'dentalCondition': await _dental(session, patientId),
+    };
+  }
+
+  Future<void> toggleAppointmentSkip(String groupKey) async {
+    final current = _writable();
+    final session = boundSession;
+    final user = actor;
+    if (current == null ||
+        session == null ||
+        user == null ||
+        busy ||
+        !isAppointmentBook(current.scopes)) {
+      return;
+    }
+    final items =
+        current.draft?.items
+            .where((item) => item.groupKey == groupKey)
+            .toList() ??
+        [];
+    if (items.isEmpty || items.any(appointmentRowEditLocked)) return;
+    final oldDraft = current.draft;
+    final old = {for (final item in items) item: (item.skipped, item.action)};
+    final skip = !items.first.skipped;
+    try {
+      for (final item in items) {
+        item.skipped = skip;
+        if (skip) {
+          item.action = DraftAction.skip;
+        }
+      }
+      if (!skip) await _rebuild(current, session, user);
+      await store.save(current);
+      banner = null;
+    } catch (_) {
+      current.draft = oldDraft;
+      for (final entry in old.entries) {
+        entry.key.skipped = entry.value.$1;
+        entry.key.action = entry.value.$2;
+      }
+      banner = '保存跳过选择失败，请重试';
+    }
+    notifyListeners();
   }
 
   /// 库中该患者已有牙位行／收费笔数／预约条数（绑定编辑页缩略提示用）。
@@ -1178,16 +1453,114 @@ WHERE fr.patient_id = ?
   List<ExistingAppointment> _lastAppointments = const [];
 
   Future<void> chooseStart(PaperRow row) async {
+    if (busy) return;
     final current = _writable();
     final session = boundSession;
     final user = actor;
     if (current == null || session == null || user == null) return;
-    current.startImageId = row.imageId;
-    current.startRowIndex = row.rowIndex;
-    current.startName = null;
-    await _rebuild(current, session, user);
-    await store.save(current);
+    final review = entryStartReview(current);
+    if (review == null ||
+        !review.rows.any(
+          (candidate) =>
+              entryStartSignature(candidate) == entryStartSignature(row),
+        )) {
+      banner = '识别内容已变化，请重新查看起点后确认。';
+      notifyListeners();
+      return;
+    }
+    final previous = (
+      current.startImageId,
+      current.startRowIndex,
+      current.startName,
+      current.startConfirmedSignature,
+    );
+    final previousMessages = current.messages;
+    banner = null;
+    busy = true;
     notifyListeners();
+    try {
+      current.startImageId = row.imageId;
+      current.startRowIndex = row.rowIndex;
+      current.startName = null;
+      current.startConfirmedSignature = entryStartSignature(row);
+      await _rebuild(current, session, user);
+      _say(
+        current,
+        '已确认从第 ${row.rowIndex} 行“${row.name ?? '未识别姓名'}”往下，包含本行。只确认录入起点，关联患者及清单仍需核对，尚未提交。',
+      );
+      await store.save(current);
+    } catch (_) {
+      current.startImageId = previous.$1;
+      current.startRowIndex = previous.$2;
+      current.startName = previous.$3;
+      current.startConfirmedSignature = previous.$4;
+      current.messages = previousMessages;
+      current.draft = null;
+      banner = '起点确认未完成，请重试；本次没有提交业务数据。';
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
+  }
+
+  /// 已有任一采购操作后，整单载荷和材料依赖保持不变。
+  bool purchaseLineSkipLocked(DraftItem line) {
+    final current = document;
+    final draft = current?.draft;
+    if (current?.mode != AiSessionMode.purchase ||
+        draft == null ||
+        line.kind != 'purchase') {
+      return true;
+    }
+    return recordItems(draft, line.groupKey ?? line.id).any(
+      (item) =>
+          item.operationId != null ||
+          isSubmittedItem(item) ||
+          isRecordLocked(item),
+    );
+  }
+
+  Future<String?> togglePurchaseLineSkip(String itemId) async {
+    final current = _writable();
+    final session = boundSession;
+    final user = actor;
+    final draft = current?.draft;
+    if (current == null ||
+        session == null ||
+        user == null ||
+        draft == null ||
+        current.mode != AiSessionMode.purchase) {
+      return '当前会话不能跳过采购明细';
+    }
+    if (busy || current.submitting) return '正在处理，请稍后操作';
+    final line =
+        draft.items
+            .where((item) => item.id == itemId && item.kind == 'purchase')
+            .firstOrNull;
+    if (line == null) return '这条采购明细已变化，请重新核对';
+    if (purchaseLineSkipLocked(line)) return '这张采购单已发起保存，明细仅可查看，请先核对原操作';
+    final ref = line.fields['rowRef'];
+    if (ref is! String || ref.isEmpty) return '采购明细缺少来源行，无法跳过';
+    final oldChoices = current.purchaseChoices;
+    busy = true;
+    notifyListeners();
+    try {
+      current.purchaseChoices = {
+        ...oldChoices,
+        purchaseChoiceKey('skip', ref): line.skipped ? 'false' : 'true',
+      };
+      await _rebuild(current, session, user);
+      current.draft?.version = draft.version + 1;
+      await store.save(current);
+      return null;
+    } catch (_) {
+      current.purchaseChoices = oldChoices;
+      current.draft = draft;
+      return '保存跳过选择失败，未更改草稿，请重试';
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
   }
 
   /// 采购单：补充单头／明细字段、选择材料（关联或新增）、改材料分类。
@@ -1238,6 +1611,7 @@ WHERE fr.patient_id = ?
     required String apiKey,
     String? baseUrl,
     String? modelId,
+    String? reasoningEffort,
   }) async {
     final session = boundSession;
     if (session == null) return '主库会话未就绪，没有保存 Key。';
@@ -1246,6 +1620,7 @@ WHERE fr.patient_id = ?
       apiKey: apiKey,
       baseUrl: baseUrl,
       modelId: modelId,
+      reasoningEffort: reasoningEffort,
     );
     config = await settings.load(session);
     notifyListeners();
@@ -1266,6 +1641,7 @@ WHERE fr.patient_id = ?
     required String apiKey,
     String? baseUrl,
     String? modelId,
+    String? reasoningEffort,
   }) async {
     final typed = apiKey.trim();
     final saved = config?.apiKey?.trim();
@@ -1274,6 +1650,7 @@ WHERE fr.patient_id = ?
     try {
       final response = await client.respond(
         apiKey: key,
+        reasoningEffort: reasoningEffort,
         baseUrl: _configuredText(baseUrl, config?.baseUrl, aiDefaultBaseUrl),
         body: buildResponsesBody(
           model: _configuredText(modelId, config?.modelId, aiDefaultModel),
@@ -1336,6 +1713,7 @@ WHERE fr.patient_id = ?
 
     final response = await client.respondStreaming(
       apiKey: key,
+      reasoningEffort: config?.reasoningEffort,
       baseUrl: baseUrl,
       body: body,
       thinking: true,
@@ -1515,6 +1893,7 @@ WHERE fr.patient_id = ?
     Future<void> Function() refresh, {
     DraftItem? record,
   }) async {
+    await session.requireOnlineEntry();
     if (current.images.isEmpty && current.rows.isEmpty) {
       _say(current, '先选择纸表图片，再发送说明。');
       return;
@@ -1561,6 +1940,10 @@ WHERE fr.patient_id = ?
     }
     final locked = {
       ...submittedRowRefs(current.submittedRecords),
+      if (isAppointmentBook(current.scopes))
+        for (final item in current.draft?.items ?? <DraftItem>[])
+          if (item.kind == 'appointment' && item.operationId != null)
+            ...sourceRowRefs(item.source),
       for (final entry in current.patientEdits.entries)
         if (entry.value['removePatient'] == true) entry.key,
     };
@@ -1588,9 +1971,9 @@ WHERE fr.patient_id = ?
       instructions:
           current.mode == AiSessionMode.purchase
               ? purchaseInstructions
-              : useTableFirst
-              ? paperTableInstructions
-              : paperInstructions,
+              : isAppointmentBook(current.scopes)
+              ? appointmentBookInstructions
+              : patientFinanceBookInstructions,
       userText: jsonEncode({
         ..._modelContext(current, text),
         'instruction': instruction,
@@ -1611,13 +1994,15 @@ WHERE fr.patient_id = ?
       schema:
           current.mode == AiSessionMode.purchase
               ? paperSchema()
-              : useTableFirst
-              ? paperTableSchema()
-              : paperSchema(),
+              : entryBookSchema(
+                appointment: isAppointmentBook(current.scopes),
+                table: useTableFirst,
+              ),
     );
     final response = await client.respond(
       apiKey: key,
       baseUrl: config?.baseUrl ?? aiDefaultBaseUrl,
+      reasoningEffort: config?.reasoningEffort,
       body: body,
     );
     _step(current, '正在解析');
@@ -1649,6 +2034,12 @@ WHERE fr.patient_id = ?
     }
     final document = parseRecognition(
       decoded.map((key, value) => MapEntry(key.toString(), value)),
+      appointmentBook:
+          current.mode == AiSessionMode.patient &&
+          isAppointmentBook(current.scopes),
+      patientFinanceBook:
+          current.mode == AiSessionMode.patient &&
+          !isAppointmentBook(current.scopes),
     );
     final year = current.anchorDate.year;
     var recognized = [
@@ -1716,17 +2107,33 @@ WHERE fr.patient_id = ?
         revising: revising,
       );
     }
-    // 范围只在用户明确说了日期／全部／从某人往下时才改变；
-    // 首次识别没说就默认今天，修订时沿用原范围。
+    // 明确起点时包含起点及后续所有日期；同时给出的日期再取交集。
+    // 普通修订保持范围，首次预约默认整页、就诊本默认今天。
     final startName = visitStartName(text);
+    final startRow = visitStartRow(text);
     if (startName != null || !revising) current.startName = startName;
     final scope = explicitVisitScope(text, today: current.anchorDate);
-    if (scope != null || !revising) {
-      current.allDates = scope?.allDates ?? false;
+    if (scope != null || startName != null || startRow != null || !revising) {
+      current.allDates =
+          scope?.allDates ??
+          (startName != null ||
+              startRow != null ||
+              isAppointmentBook(current.scopes));
       current.explicitStart = scope?.explicitStart;
       current.explicitEnd = scope?.explicitEnd;
     }
     if (startName != null) {
+      current.startConfirmedSignature = null;
+      current.startImageId = null;
+      current.startRowIndex = startRow;
+    } else if (startRow != null) {
+      current.startConfirmedSignature = null;
+      current.startName = null;
+      current.startImageId = null;
+      current.startRowIndex = startRow;
+    } else if (!revising || scope?.allDates == true) {
+      current.startConfirmedSignature = null;
+      current.startName = null;
       current.startImageId = null;
       current.startRowIndex = null;
     }
@@ -1816,7 +2223,12 @@ WHERE fr.patient_id = ?
       var cells = extractToothCells(decoded);
       final fromGrid = <PaperRowToothCell>[];
       for (final entry in imageBytesById.entries) {
-        final grid = detectPaperTableGrid(entry.value);
+        final appointment = isAppointmentBook(current.scopes);
+        final grid = detectPaperTableGrid(
+          entry.value,
+          columnCount: appointment ? 5 : null,
+          toothColumnIndex: appointment ? 3 : 5,
+        );
         if (grid == null) continue;
         final indexes = [
           for (final row in recognized)
@@ -1847,6 +2259,7 @@ WHERE fr.patient_id = ?
       final toothResponse = await client.respond(
         apiKey: apiKey,
         baseUrl: config?.baseUrl ?? aiDefaultBaseUrl,
+        reasoningEffort: config?.reasoningEffort,
         body: toothBody,
       );
       final toothOutput = extractOutputText(toothResponse);
@@ -1872,7 +2285,11 @@ WHERE fr.patient_id = ?
         ),
         crops: crops,
       );
-      final merged = applyToothCellPass(rows: provisional, teeth: teeth);
+      final merged = applyToothCellPass(
+        rows: provisional,
+        teeth: teeth,
+        appointmentBook: isAppointmentBook(current.scopes),
+      );
       return guardEmptyVisitTeeth(
         preferProvisionalTeethIfCellPassEmpty(
           provisional: provisional,
@@ -1893,6 +2310,10 @@ WHERE fr.patient_id = ?
     PatientSyncSession session,
     ClinicActor user,
   ) async {
+    if (entryStartReview(current) != null) {
+      current.draft = null;
+      return;
+    }
     if (current.mode == AiSessionMode.purchase) {
       _lastOutOfScope = 0;
       _lastVoided = const [];
@@ -1936,14 +2357,102 @@ WHERE fr.patient_id = ?
       startRowIndex: current.startRowIndex,
       strikeChoices: current.strikeChoices,
     );
-    final scoped = applyVisitScope(
-      rows: applyPatientEdits(current.rows, current.patientEdits),
-      scope: scope,
-      startName: current.startName,
+    if (isAppointmentBook(current.scopes)) {
+      current.rows = [
+        for (final row in current.rows)
+          current.appointmentEdits[_rowRef(row)] ?? row,
+      ];
+      final imageIds = [for (final image in current.images) image.id];
+      final ordered = [...current.rows]..sort((a, b) {
+        final page = imageIds
+            .indexOf(a.imageId)
+            .compareTo(imageIds.indexOf(b.imageId));
+        return page == 0 ? a.rowIndex.compareTo(b.rowIndex) : page;
+      });
+      final scoped = applyVisitScope(
+        rows: ordered,
+        scope: scope,
+        startName: current.startName,
+        appointmentBook: true,
+      );
+      _lastOutOfScope = scoped.outOfScope;
+      _lastVoided = [for (final row in scoped.voided) row.rowIndex];
+      if (scoped.startError != null || scoped.startChoices.isNotEmpty) {
+        current.draft = null;
+        return;
+      }
+      final kept = [...scoped.included, ...scoped.missingDate]..sort((a, b) {
+        final page = imageIds
+            .indexOf(a.imageId)
+            .compareTo(imageIds.indexOf(b.imageId));
+        return page == 0 ? a.rowIndex.compareTo(b.rowIndex) : page;
+      });
+      final matches = <String, PatientMatch>{};
+      for (final row in kept) {
+        final ref = _rowRef(row);
+        final selected = current.selectedPatients[ref];
+        if (selected != null) {
+          final candidate = await _patientById(session, user, selected);
+          matches[ref] =
+              candidate == null
+                  ? const PatientMatch(MatchKind.none, [], '所选患者不可用，请重新选择')
+                  : PatientMatch(MatchKind.unique, [candidate], '手动关联患者');
+          continue;
+        }
+        final number = int.tryParse(row.recordNumber?.trim() ?? '');
+        final byNumber =
+            number == null
+                ? <PatientCandidate>[]
+                : await _patientRows(
+                  session,
+                  user,
+                  'p.medical_record_number = ?',
+                  [number],
+                );
+        final name = blankToNull(row.name);
+        final byName =
+            name == null
+                ? <PatientCandidate>[]
+                : await _patients(session, user, name);
+        matches[ref] = matchAppointmentPatient(
+          row,
+          byNumber: byNumber,
+          byName: byName,
+        );
+      }
+      final draft = buildAppointmentBookDraft(
+        rows: kept,
+        toothReviews: {
+          for (final item in current.draft?.items ?? <DraftItem>[])
+            if (item.kind == 'appointment' &&
+                item.fields['appointmentToothReviewSignature'] is String)
+              for (final ref in sourceRowRefs(item.source))
+                ref: item.fields['appointmentToothReviewSignature'] as String,
+        },
+        matchOf:
+            (row) =>
+                matches[_rowRef(row)] ??
+                const PatientMatch(MatchKind.none, [], '请选择关联患者'),
+      );
+      draft.rangeLabel = scope.label;
+      _carry(current, draft);
+      lockSubmittedRecords(draft, current.submittedRecords);
+      current.draft = draft;
+      await _checkDuplicates(current);
+      draft.displayed = true;
+      return;
+    }
+    final scoped = excludeDuplicateRows(
+      applyVisitScope(
+        rows: applyPatientEdits(current.rows, current.patientEdits),
+        scope: scope,
+        startName: current.startName,
+      ),
+      current.rowDuplicateSkips,
     );
     _lastOutOfScope = scoped.outOfScope;
     _lastVoided = [for (final row in scoped.voided) row.rowIndex];
-    if (scoped.startChoices.isNotEmpty) {
+    if (scoped.startError != null || scoped.startChoices.isNotEmpty) {
       current.draft = null;
       return;
     }
@@ -2090,6 +2599,9 @@ WHERE fr.patient_id = ?
             updated['payment'] = manual['paymentMethod'] ?? '';
           }
           if (manual.containsKey('appointmentDate')) updated.remove('date');
+          if (item.kind == 'charge' && manual.containsKey('chargeDate')) {
+            updated.remove('date');
+          }
           item.fields['resolution'] = updated;
           refreshDraftItem(item);
         }
@@ -2197,7 +2709,97 @@ WHERE fr.patient_id = ?
       draft,
       savedLabels: saved,
       patientIds: patientIds,
+      paperRows:
+          current.mode == AiSessionMode.patient &&
+                  !isAppointmentBook(current.scopes) &&
+                  current.rows.isNotEmpty
+              ? excludeDuplicateRows(
+                applyVisitScope(
+                  rows: applyPatientEdits(current.rows, current.patientEdits),
+                  scope: VisitScope(
+                    anchorDate: current.anchorDate,
+                    allDates: current.allDates,
+                    explicitStart: current.explicitStart,
+                    explicitEnd: current.explicitEnd,
+                    startImageId: current.startImageId,
+                    startRowIndex: current.startRowIndex,
+                    strikeChoices: current.strikeChoices,
+                  ),
+                  startName: current.startName,
+                ),
+                current.rowDuplicateSkips,
+              ).included
+              : null,
+      rowApprovals: current.rowDuplicateApprovals,
     );
+  }
+
+  Future<void> chooseRowDuplicate(String ref, {required bool keep}) async {
+    final current = _writable();
+    final session = boundSession;
+    final user = actor;
+    if (current == null ||
+        session == null ||
+        user == null ||
+        busy ||
+        current.submitting) {
+      return;
+    }
+    busy = true;
+    notifyListeners();
+    final oldApprovals = current.rowDuplicateApprovals;
+    final oldSkips = current.rowDuplicateSkips;
+    final oldDraft = current.draft;
+    final oldItems = {
+      for (final item in oldDraft?.items ?? <DraftItem>[])
+        item: (
+          Map<String, Object?>.from(item.fields),
+          item.action,
+          item.blockReason,
+        ),
+    };
+    try {
+      await _checkDuplicates(current);
+      final draft = current.draft;
+      if (draft == null) return;
+      final row =
+          pendingPatientRowDuplicates(
+            draft,
+          ).where((r) => r['ref'] == ref).firstOrNull;
+      if (row == null) return;
+      if (keep) {
+        current.rowDuplicateApprovals = {
+          ...current.rowDuplicateApprovals,
+          ref: row['signature'] as String,
+        };
+        await _checkDuplicates(current);
+        draft.version++;
+        draft.displayed = true;
+      } else {
+        current.rowDuplicateSkips = {
+          ...current.rowDuplicateSkips,
+          ref: row['sourceSignature'] as String,
+        };
+        await _rebuild(current, session, user);
+      }
+      await store.save(current);
+      banner = null;
+    } catch (error) {
+      current.rowDuplicateApprovals = oldApprovals;
+      current.rowDuplicateSkips = oldSkips;
+      current.draft = oldDraft;
+      for (final entry in oldItems.entries) {
+        entry.key.fields
+          ..clear()
+          ..addAll(entry.value.$1);
+        entry.key.action = entry.value.$2;
+        entry.key.blockReason = entry.value.$3;
+      }
+      banner = '整行核对或保存失败，未执行本次选择，请重试。';
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
   }
 
   Future<void> chooseDuplicate(String label, {required bool keep}) async {
@@ -2210,7 +2812,7 @@ WHERE fr.patient_id = ?
       approveDuplicate(item);
     } else {
       final items =
-          item.kind == 'purchaseSheet'
+          (item.kind == 'purchaseSheet' || isAppointmentBook(current.scopes))
               ? recordItems(draft, item.groupKey ?? item.id)
               : [item];
       for (final skipped in items) {
@@ -2283,8 +2885,17 @@ WHERE fr.patient_id = ?
     final whole = current.draft;
     if (whole == null) return;
     if (current.submitting) return;
+    if (!await _allowOnlineEntry(current.mode, session)) return;
     final draft = groupKey == null ? whole : recordDraft(whole, groupKey);
-    await _checkDuplicates(current);
+    try {
+      await _checkDuplicates(current);
+    } catch (error) {
+      const message = '重复录入核对失败，本次尚未提交，请重试。';
+      banner = message;
+      _say(current, message);
+      notifyListeners();
+      return;
+    }
     final duplicates =
         draft.items
             .where((item) => !item.skipped && hasUnconfirmedDuplicate(item))
@@ -2344,8 +2955,16 @@ WHERE fr.patient_id = ?
             ],
         onProgress: _setActivity,
         beforeWrite: (item) async {
+          await session.requireOnlineEntry();
           await _checkDuplicates(current);
-          return !hasUnconfirmedDuplicate(item);
+          final rowBlocked =
+              whole.mode == AiSessionMode.patient &&
+              recordItems(whole, item.groupKey ?? item.id).any(
+                (candidate) =>
+                    candidate.kind == 'patient' &&
+                    hasUnconfirmedDuplicate(candidate),
+              );
+          return !hasUnconfirmedDuplicate(item) && !rowBlocked;
         },
         onResult: (result) async {
           finished.addAll(result.label.split('、'));
@@ -2498,6 +3117,28 @@ WHERE fr.patient_id = ?
     final previous = current.draft;
     if (previous == null) return;
     next.version = previous.version;
+    if (isAppointmentBook(next.scopes)) {
+      // 已发起的预约保留完整关联、载荷和操作号，待核实期间也不能随重新识别换绑或重建。
+      for (final head in previous.items.where(
+        (item) => item.kind == 'patient',
+      )) {
+        final items = recordItems(previous, head.groupKey ?? head.id);
+        if (!items.any(
+          (item) => item.kind == 'appointment' && item.operationId != null,
+        )) {
+          continue;
+        }
+        final index = next.items.indexWhere(
+          (item) =>
+              item.kind == 'patient' &&
+              item.fields['selectionKey'] == head.fields['selectionKey'],
+        );
+        if (index < 0) continue;
+        final group = next.items[index].groupKey;
+        next.items.removeWhere((item) => item.groupKey == group);
+        next.items.insertAll(index, items);
+      }
+    }
     final previousOf = matchPreviousItems(previous, next);
     for (final item in next.items) {
       final old = previousOf[item];
@@ -2505,7 +3146,11 @@ WHERE fr.patient_id = ?
       item.operationId = old.operationId;
       carryResolution(old, item);
       if (old.skipped) {
-        if (old.blockReason == '已从本次草稿移除') continue;
+        if (old.blockReason == '已从本次草稿移除' ||
+            old.blockReason == purchaseLineSkippedReason ||
+            old.blockReason == purchaseAllLinesSkippedReason) {
+          continue;
+        }
         item.skipped = true;
         item.action = DraftAction.skip;
       }
@@ -2782,6 +3427,14 @@ WHERE fr.patient_id = ?
   }
 
   AiSessionDocument? _writable() {
+    if (document case final AiSessionDocument current) {
+      if (current.mode == AiSessionMode.patient &&
+          !validEntryScopes(current.scopes)) {
+        banner = '请新建就诊本或预约本会话。';
+        notifyListeners();
+        return null;
+      }
+    }
     if (document?.entryCompleted == true) {
       banner = '本次录入已结束，此会话仅供查看。如需录入新内容，请新建会话。';
       notifyListeners();
@@ -2802,8 +3455,25 @@ WHERE fr.patient_id = ?
   String _draftSummary(AiSessionDocument current) {
     final draft = current.draft;
     if (draft == null) {
+      final scoped = applyVisitScope(
+        rows: current.rows,
+        scope: VisitScope(
+          anchorDate: current.anchorDate,
+          startImageId: current.startImageId,
+          startRowIndex: current.startRowIndex,
+          strikeChoices: current.strikeChoices,
+        ),
+        startName: current.startName,
+        appointmentBook: isAppointmentBook(current.scopes),
+      );
+      final review = entryStartReview(current);
+      if (review != null) {
+        return '${scoped.startError ?? review.reason}\n请在下方“确认录入起点”中对照原图选择，确认后才会生成清单，不会直接录入。';
+      }
+      if (scoped.startError != null) return scoped.startError!;
       if (current.startName != null && current.startImageId == null) {
-        return '同一页有多个“${current.startName}”，请先点选起始行。范围之外的患者不会查询。';
+        final rows = scoped.startChoices.map((row) => row.rowIndex).join('、');
+        return '有多个“${current.startName}”（第 $rows 行），请用“从第几行往下录入”明确起点；多张图片有相同行号时请只上传目标页面。未生成录入清单。';
       }
       return '还没有生成草稿。';
     }
@@ -2831,8 +3501,16 @@ WHERE fr.patient_id = ?
         defaultScope && clock().timeZoneOffset == Duration.zero
             ? '注意：设备时区是 UTC，“今天”按设备日期 ${_day(current.anchorDate)} 计算，如不对请检查系统时区。'
             : '';
-    final voided = voidedRowsNote(_lastVoided);
-    return '范围内整理出 $patients 位患者。收费 $charges 条，预约 $appointments 条。草稿 v${draft.version}，范围 ${draft.rangeLabel}。$ignored$voided$zone';
+    final start = [
+      if (current.startRowIndex != null) '第 ${current.startRowIndex} 行',
+      if (current.startName != null) current.startName!,
+    ].join('的');
+    final startNote = start.isEmpty ? '' : '从 $start 往下（包含起点）。';
+    final voided = '$startNote${voidedRowsNote(_lastVoided)}';
+    if (isAppointmentBook(current.scopes)) {
+      return '已整理 $appointments 条预约，范围 ${draft.rangeLabel}。只关联已有患者并新增预约，可逐条编辑、核对、录入。$ignored$voided$zone';
+    }
+    return '范围内整理出 $patients 位患者。收费 $charges 条。草稿 v${draft.version}，范围 ${draft.rangeLabel}。$ignored$voided$zone';
   }
 
   /// 最近一次生成草稿时被日期范围忽略的行数（只用于提示）。
@@ -2851,7 +3529,17 @@ WHERE fr.patient_id = ?
     final draft = current.draft;
     if (draft != null) {
       for (final item in draft.items) {
-        if (!strikeRowsOf(item).any((e) => e['ref'] == rowRef)) continue;
+        if (!strikeRowsOf(item).any((e) => e['ref'] == rowRef) &&
+            !(isAppointmentBook(current.scopes) &&
+                sourceRowRefs(item.source).contains(rowRef))) {
+          continue;
+        }
+        if (isAppointmentBook(current.scopes) &&
+            appointmentRowEditLocked(item)) {
+          banner = '预约已发起保存，不能改变划线选择，请先核对原操作结果';
+          notifyListeners();
+          return;
+        }
         if (isRecordLocked(item)) {
           banner = _lockedMessage(item);
           notifyListeners();
@@ -2870,11 +3558,17 @@ WHERE fr.patient_id = ?
 
   /// 牙位草稿项对应的识别行（按 fields.rowRefs 的顺序）。
   List<PaperRow> toothRowsOf(DraftItem item) {
-    final refs = item.fields['rowRefs'];
+    final refs =
+        item.fields['rowRefs'] ??
+        (item.fields['appointmentBook'] == true
+            ? sourceRowRefs(item.source)
+            : null);
     final current = document;
     final rows =
         current == null
             ? const <PaperRow>[]
+            : isAppointmentBook(current.scopes)
+            ? current.rows
             : applyPatientEdits(
               current.rows,
               current.patientEdits,
@@ -2895,7 +3589,7 @@ WHERE fr.patient_id = ?
     return _updateToothRows(item, (rows) => confirmToothRows(rows, refs));
   }
 
-  /// 调整页保存：写入各行的象限、清掉确认提示并重建草稿。返回是否已处理。
+  /// 调整页保存：写入各行的象限和横线内容、清掉确认提示并重建草稿。返回是否已处理。
   Future<bool> saveToothEdits(
     DraftItem item,
     Map<String, Map<String, String>> edits,
@@ -2914,6 +3608,59 @@ WHERE fr.patient_id = ?
       banner = _lockedMessage(item);
       notifyListeners();
       return false;
+    }
+    if (isAppointmentBook(current.scopes)) {
+      final draft = current.draft;
+      final head =
+          draft?.items
+              .where(
+                (candidate) =>
+                    candidate.kind == 'patient' &&
+                    candidate.groupKey == item.groupKey,
+              )
+              .firstOrNull;
+      if (head == null || appointmentRowEditLocked(head)) {
+        banner = '预约已发起保存，牙位仅可查看，请先核对原操作';
+        notifyListeners();
+        return false;
+      }
+      final refs = sourceRowRefs(item.source).toSet();
+      final changed = update([
+        for (final row in current.rows)
+          if (refs.contains(_rowRef(row))) row,
+      ]);
+      final oldRows = current.rows;
+      final oldEdits = current.appointmentEdits;
+      try {
+        final edits = <String, PaperRow>{
+          for (final row in changed)
+            _rowRef(row): row.copyWith(
+              uncertainFields:
+                  row.uncertainFields
+                      .where((field) => field != 'tooth')
+                      .toList(),
+            ),
+        };
+        current.rows = [
+          for (final row in current.rows) edits[_rowRef(row)] ?? row,
+        ];
+        current.appointmentEdits = {...oldEdits, ...edits};
+        await _rebuild(current, session, user);
+        if (current.draft case final next?) {
+          markAppointmentTeethReviewed(next, edits.values);
+          next.version += 1;
+        }
+        await store.save(current);
+        notifyListeners();
+        return true;
+      } catch (_) {
+        current.rows = oldRows;
+        current.appointmentEdits = oldEdits;
+        current.draft = draft;
+        banner = '保存预约牙位失败，请重试';
+        notifyListeners();
+        return false;
+      }
     }
     final draft = current.draft;
     final head =
@@ -2949,6 +3696,7 @@ WHERE fr.patient_id = ?
         if (refs.contains(patientRowRef(row)))
           patientRowRef(row): {
             ...?current.patientEdits[patientRowRef(row)],
+            'visitItem': blankToNull(row.visitItem) ?? row.tooth?.note,
             'tooth':
                 row.tooth == null
                     ? null
@@ -2990,32 +3738,7 @@ PaperRow _withImage(PaperRow row, AiSessionDocument document) {
       row.rowIndex > 0 && row.rowIndex <= document.images.length
           ? row.rowIndex - 1
           : 0;
-  return PaperRow(
-    imageId: document.images[index].id,
-    rowIndex: row.rowIndex,
-    rawText: row.rawText,
-    name: row.name,
-    gender: row.gender,
-    ageText: row.ageText,
-    address: row.address,
-    phone: row.phone,
-    visitDate: row.visitDate,
-    tooth: row.tooth,
-    visitItem: row.visitItem,
-    receivableText: row.receivableText,
-    receivedText: row.receivedText,
-    chargeItem: row.chargeItem,
-    paymentMethod: row.paymentMethod,
-    appointmentDate: row.appointmentDate,
-    appointmentItem: row.appointmentItem,
-    materialName: row.materialName,
-    specification: row.specification,
-    quantityText: row.quantityText,
-    unit: row.unit,
-    unitPriceText: row.unitPriceText,
-    continuesPrevious: row.continuesPrevious,
-    uncertainFields: row.uncertainFields,
-  );
+  return rebuildRow(row, imageId: document.images[index].id);
 }
 
 /// 最近就诊：优先最近一次收费日期，没有收费时回退初诊日期。

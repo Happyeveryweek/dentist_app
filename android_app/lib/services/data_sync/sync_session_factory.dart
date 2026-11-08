@@ -6,6 +6,8 @@ import 'package:path/path.dart' as path;
 import 'package:sqflite/sqflite.dart';
 
 import 'mysql_primary_store.dart';
+import 'mysql_replica_path.dart';
+import 'replica_initialization_files.dart';
 import 'patient_sync_session.dart';
 import 'primary_store.dart';
 import 'reconnecting_primary_store.dart';
@@ -165,6 +167,7 @@ class SyncSessionFactory {
 
   /// 仅检查是否缺少 v2 配置，不连接 MySQL。供冷启动首帧前分流使用。
   static Future<void> probeConfigPresence(String directory) async {
+    SyncRuntime.instance.beginSessionInitialization();
     configDirectory = directory;
     diagnosticRequired = false;
     firstRunRequired = false;
@@ -180,6 +183,19 @@ class SyncSessionFactory {
   }
 
   static Future<PatientSyncSession?> attachFromConfigDirectory(
+    String directory, {
+    MysqlConnectionOpener? openMysql,
+  }) async {
+    SyncRuntime.instance.beginSessionInitialization();
+    try {
+      return await _attachFromConfigDirectory(directory, openMysql: openMysql);
+    } catch (_) {
+      SyncRuntime.instance.failSessionInitialization();
+      rethrow;
+    }
+  }
+
+  static Future<PatientSyncSession?> _attachFromConfigDirectory(
     String directory, {
     MysqlConnectionOpener? openMysql,
   }) async {
@@ -251,11 +267,17 @@ class SyncSessionFactory {
     MysqlConnectionOpener? openMysql,
   }) async {
     final registry = SyncTableRegistry.instance;
-    final cachePath = path.join(
-      profile.dataDirectory,
-      'mysql_cache',
-      profile.databaseUuid,
-      'cache_v1.sqlite',
+    if (profile.primaryKind == 'mysql') {
+      await recoverReplicaInitialization(
+        profile.dataDirectory,
+        profile.databaseUuid,
+        deviceId: profile.deviceId,
+      );
+    }
+    final cachePath = await resolveMysqlReplicaPath(
+      dataDirectory: profile.dataDirectory,
+      databaseUuid: profile.databaseUuid,
+      databaseName: profile.mysql?.database,
     );
     final PrimaryStore store;
     if (profile.primaryKind == 'mysql') {

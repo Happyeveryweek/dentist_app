@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../widgets/brand/brand_color_icon.dart';
+import '../widgets/brand/brand_module_icon.dart';
 import 'package:provider/provider.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
 
@@ -289,22 +291,11 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Row(
+        title: const Row(
           children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                gradient: context.tokens.primaryHeaderGradient,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(
-                Icons.calendar_month_rounded,
-                color: context.tokens.cardBackground,
-                size: 24,
-              ),
-            ),
-            const SizedBox(width: 12),
-            const Text(
+            BrandModuleIcon.header(kind: BrandColorIconKind.calendar),
+            SizedBox(width: 12),
+            Text(
               '预约管理',
               style: TextStyle(
                 fontWeight: FontWeight.bold,

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dentist_app/services/data_sync/sync_session_factory.dart';
@@ -14,12 +15,14 @@ void main() {
     SyncRuntime.instance.session = null;
     SyncRuntime.instance.requiresConfiguredSession = false;
     SyncRuntime.instance.configurationRequiresRestart = false;
+    SyncRuntime.instance.beginSessionInitialization();
     SyncSessionFactory.standaloneSqlitePath = null;
     SyncSessionFactory.firstRunRequired = false;
     SyncSessionFactory.diagnosticRequired = false;
   });
   tearDown(() async {
     SyncRuntime.instance.requiresConfiguredSession = false;
+    SyncRuntime.instance.sessionInitializationError = null;
     SyncSessionFactory.firstRunRequired = false;
     SyncSessionFactory.diagnosticRequired = false;
     SyncSessionFactory.configurationWarning = null;
@@ -42,6 +45,7 @@ void main() {
     expect(connections, 0);
     expect(SyncSessionFactory.firstRunRequired, isTrue);
     expect(SyncSessionFactory.diagnosticRequired, isFalse);
+    expect(SyncRuntime.instance.sessionInitializationError, isNull);
     expect(SyncSessionFactory.configurationWarning, contains('数据源'));
     expect(() => boundReplicaSession, throwsA(isA<SyncProtocolException>()));
     expect(await legacy.readAsBytes(), before);
@@ -64,7 +68,44 @@ void main() {
       throwsA(isA<SyncProtocolException>()),
     );
     expect(await target.exists(), isFalse);
+    expect(SyncRuntime.instance.sessionInitializationError, isNotNull);
     expect(() => boundReplicaSession, throwsA(isA<SyncProtocolException>()));
+  });
+  test('主库连接尚未结束不报错，确认失败才记录故障', () async {
+    await File('${root.path}/${SyncProfileV2.fileName}').writeAsString(
+      jsonEncode({
+        'profile_version': 2,
+        'selected_source': 'mysql_primary',
+        'mysql_database_uuid': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        'device_id': 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+        'mysql_reconnect_interval_seconds': 30,
+        'primary_kind': 'mysql',
+        'data_directory': root.path,
+        'mysql': {
+          'host': 'isolated.invalid',
+          'port': 3306,
+          'database': 'isolated',
+          'user': 'test',
+          'password': '',
+        },
+      }),
+    );
+    final entered = Completer<void>();
+    final connection = Completer<Never>();
+    final attempt = SyncSessionFactory.attachFromConfigDirectory(
+      root.path,
+      openMysql: (_) {
+        entered.complete();
+        return connection.future;
+      },
+    );
+    final failed = expectLater(attempt, throwsA(isA<StateError>()));
+    await entered.future;
+    expect(SyncRuntime.instance.sessionInitializationError, isNull);
+    expect(() => boundReplicaSession, throwsA(isA<SyncProtocolException>()));
+    connection.completeError(StateError('隔离模拟连接失败'));
+    await failed;
+    expect(SyncRuntime.instance.sessionInitializationError, isNotNull);
   });
   test('明确选择独立 SQLite 后才允许独立库入口，旧 MySQL 配置不参与决策', () async {
     await File('${root.path}/selected.sqlite').writeAsBytes([]);
@@ -85,6 +126,7 @@ void main() {
     expect(SyncSessionFactory.firstRunRequired, isFalse);
     expect(SyncSessionFactory.diagnosticRequired, isFalse);
     expect(SyncSessionFactory.configurationWarning, isNull);
+    expect(SyncRuntime.instance.sessionInitializationError, isNull);
     expect(boundReplicaSession, isNull);
     expect(
       SyncSessionFactory.standaloneSqlitePath,

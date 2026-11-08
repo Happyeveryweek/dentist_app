@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../../theme/app_theme.dart';
 import 'default_avatar_icon.dart';
+import '../../../widgets/app_color_icon.dart';
 
 /// 欢迎区域：蓝渐变问候卡 + 今日预约 inset
 class WelcomeSection extends StatelessWidget {
@@ -181,10 +182,9 @@ class WelcomeSection extends StatelessWidget {
                               color: const Color(0xFFE8F1FF),
                               borderRadius: BorderRadius.circular(11),
                             ),
-                            child: const Icon(
-                              Icons.calendar_month_rounded,
-                              color: AppTheme.pageDashboard,
-                              size: 18,
+                            child: const AppColorIcon(
+                              kind: AppColorIconKind.calendar,
+                              size: 36,
                             ),
                           ),
                           const SizedBox(width: 10),

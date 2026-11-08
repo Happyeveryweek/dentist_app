@@ -28,29 +28,104 @@ class MaterialTypeFilterMenu extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        const SizedBox(height: 10),
+        Center(
+          child: Container(
+            width: 36,
+            height: 4,
+            decoration: BoxDecoration(
+              color: MaterialUiStyle.border,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+        ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-          child: Text(
-            title,
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+          padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: MaterialUiStyle.accentSoft,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.category_outlined,
+                  size: 20,
+                  color: MaterialUiStyle.accent,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: MaterialUiStyle.text,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '当前：$value',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: MaterialUiStyle.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: '关闭',
+                onPressed: () => Navigator.of(context).maybePop(),
+                icon: const Icon(
+                  Icons.close_rounded,
+                  size: 20,
+                  color: MaterialUiStyle.secondary,
+                ),
+              ),
+            ],
           ),
         ),
         if (hasAll)
-          _TypeTile(
-            label: '全部',
-            selected: value == '全部',
-            onTap: () => onSelected('全部'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: _TypeTile(
+              label: '全部',
+              selected: value == '全部',
+              onTap: () => onSelected('全部'),
+            ),
           ),
-        if (hasAll) const Divider(height: 1),
+        if (hasAll) const SizedBox(height: 12),
         Expanded(
-          child: ListView.builder(
-            itemCount: scrollableItems.length,
-            itemBuilder: (context, index) {
-              final label = scrollableItems[index];
-              return _TypeTile(
-                label: label,
-                selected: value == label,
-                onTap: () => onSelected(label),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final textScale = MediaQuery.textScalerOf(context).scale(13) / 13;
+              return GridView.builder(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount:
+                      constraints.maxWidth < 340 || textScale > 1.3 ? 1 : 2,
+                  mainAxisExtent:
+                      48 + (textScale > 1 ? (textScale - 1) * 32 : 0),
+                  crossAxisSpacing: 10,
+                  mainAxisSpacing: 10,
+                ),
+                itemCount: scrollableItems.length,
+                itemBuilder: (context, index) {
+                  final label = scrollableItems[index];
+                  return _TypeTile(
+                    label: label,
+                    selected: value == label,
+                    onTap: () => onSelected(label),
+                  );
+                },
               );
             },
           ),
@@ -74,20 +149,56 @@ class _TypeTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = selected ? MaterialUiStyle.accent : MaterialUiStyle.text;
-    return ListTile(
-      dense: true,
-      title: Text(
-        label,
-        style: TextStyle(
-          color: color,
-          fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+    final radius = BorderRadius.circular(10);
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: Material(
+        color: selected ? MaterialUiStyle.accentSoft : MaterialUiStyle.fieldBg,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: BorderSide(
+            color:
+                selected
+                    ? MaterialUiStyle.accentBorder
+                    : MaterialUiStyle.border,
+          ),
+        ),
+        child: InkWell(
+          borderRadius: radius,
+          onTap: onTap,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.25,
+                      color: color,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(
+                  selected
+                      ? Icons.check_circle_rounded
+                      : Icons.radio_button_unchecked_rounded,
+                  size: 18,
+                  color:
+                      selected ? MaterialUiStyle.accent : MaterialUiStyle.muted,
+                ),
+              ],
+            ),
+          ),
         ),
       ),
-      trailing:
-          selected
-              ? const Icon(Icons.check_rounded, color: MaterialUiStyle.accent)
-              : null,
-      onTap: onTap,
     );
   }
 }

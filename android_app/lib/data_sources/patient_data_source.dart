@@ -2,6 +2,7 @@ import 'package:mysql1/mysql1.dart';
 import 'package:sqflite/sqflite.dart';
 import '../models/database_models.dart';
 import '../utils/pinyin_util.dart';
+import '../utils/patient_search.dart';
 import '../utils/datetime_formatter.dart';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -139,18 +140,22 @@ class SqlitePatientDataSource implements PatientDataSource {
       '%$lowercaseQuery%', // medical_record_number
     ];
 
+    // SQL 索引无法匹配未保存拼音的旧姓名；字母查询读取轻量列补算。
+    final fallback = PatientSearch.needsNameFallback(trimmed);
     final result = await _database.query(
       'patients',
       columns: kPatientListColumns.split(', '),
-      where: where,
-      whereArgs: whereArgs,
+      where: fallback ? null : where,
+      whereArgs: fallback ? null : whereArgs,
     );
 
     List<Patient> patients = [];
     for (var map in result) {
       try {
         Patient patient = Patient.fromMap(map);
-        patients.add(patient);
+        if (!fallback || PatientSearch.matchesPatient(patient, trimmed)) {
+          patients.add(patient);
+        }
       } catch (e) {
         AppLogger.info('转换患者对象错误: $e, 数据: $map');
       }
@@ -434,6 +439,19 @@ class MySqlPatientDataSource implements PatientDataSource {
     final trimmed = keyword.trim();
     if (trimmed.isEmpty) {
       return await getAllPatients();
+    }
+
+    if (PatientSearch.needsNameFallback(trimmed)) {
+      final rows = await connection.query(
+        'SELECT $kPatientListColumns FROM patients ORDER BY CASE '
+        'WHEN LOWER(name) = ? THEN 0 WHEN phone = ? THEN 1 '
+        'WHEN medical_record_number = ? THEN 2 ELSE 10 END',
+        [trimmed.toLowerCase(), trimmed, trimmed],
+      );
+      return rows
+          .map((row) => Patient.fromMap(_convertMySqlRow(row)))
+          .where((patient) => PatientSearch.matchesPatient(patient, trimmed))
+          .toList();
     }
 
     // 构建模糊搜索参数（统一小写，MySQL LOWER() 对应）

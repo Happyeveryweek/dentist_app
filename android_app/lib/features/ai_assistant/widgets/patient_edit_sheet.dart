@@ -142,6 +142,8 @@ class _PatientEditSheetState extends State<PatientEditSheet> {
   final _changes = <String, Map<String, Object?>>{};
   final _extras = <String, List<_Extra>>{};
   final _initialExtras = <String, String>{};
+  final _visitGroups = <List<PaperRow>>[];
+  final _selectedTeeth = <String, String>{};
   var _extraSeq = 0;
   bool _saving = false;
   bool _addressOpen = false;
@@ -215,15 +217,44 @@ class _PatientEditSheetState extends State<PatientEditSheet> {
         final value =
             key == 'appointmentTime'
                 ? row.appointmentTime ?? ''
+                : key == 'chargeDate'
+                ? row.chargeDate ?? row.visitDate ?? ''
+                : key == 'visitItem'
+                ? blankToNull(row.visitItem) ?? row.tooth?.note ?? ''
                 : json[key]?.toString() ?? '';
         _initial[ref]![key] = value;
         _inputs[ref]![key] = TextEditingController(text: value);
       }
       _extras[ref] = [
         for (final extra in patientExtrasOf(widget.edits[ref]))
-          _Extra(extra['id'] as String, extra['kind'] as String, extra),
+          _Extra(extra['id'] as String, extra['kind'] as String, {
+            ...extra,
+            if (extra['kind'] == 'charge')
+              'chargeDate': extra['chargeDate'] ?? row.visitDate,
+          }),
       ];
       _initialExtras[ref] = _extrasJson(ref);
+    }
+    final dates = <String, List<PaperRow>>{};
+    for (final row in widget.rows) {
+      final date = parseDateOnly(row.visitDate);
+      final key = date == null ? patientRowRef(row) : _dateText(date);
+      dates.putIfAbsent(key, () => []).add(row);
+    }
+    _visitGroups.addAll(dates.values);
+    for (final rows in _visitGroups) {
+      final input = _inputs[patientRowRef(rows.first)]!['visitDate']!;
+      var previous = input.text;
+      input.addListener(() {
+        if (input.text == previous) return;
+        previous = input.text;
+        for (final row in rows.skip(1)) {
+          final ref = patientRowRef(row);
+          if (!_locked(ref, 'visitDate')) {
+            _inputs[ref]!['visitDate']!.text = input.text;
+          }
+        }
+      });
     }
     final firstRef = patientRowRef(widget.rows.first);
     _addressOpen =
@@ -550,7 +581,7 @@ class _PatientEditSheetState extends State<PatientEditSheet> {
         showNote: false,
         size: 102,
         digitStyle: const TextStyle(
-          fontSize: 18,
+          fontSize: 16,
           fontWeight: FontWeight.w700,
           height: 1.1,
         ),
@@ -701,6 +732,7 @@ class _PatientEditSheetState extends State<PatientEditSheet> {
           ),
         ),
         'charge' => _chargeBody(
+          date: extra.inputs['chargeDate']!,
           item: extra.inputs['chargeItem']!,
           receivable: extra.inputs['receivableText']!,
           received: extra.inputs['receivedText']!,
@@ -759,6 +791,7 @@ class _PatientEditSheetState extends State<PatientEditSheet> {
   ];
 
   List<Widget> _chargeBody({
+    required TextEditingController date,
     required TextEditingController item,
     required TextEditingController receivable,
     required TextEditingController received,
@@ -769,6 +802,14 @@ class _PatientEditSheetState extends State<PatientEditSheet> {
     String? itemHint,
   }) => [
     const SizedBox(height: 4),
+    _dateInput(
+      date,
+      key: ValueKey('$keyPrefix-chargeDate'),
+      label: '收费日期',
+      locked: locked('chargeDate'),
+      accent: AppTheme.financeAccent,
+    ),
+    const SizedBox(height: 8),
     Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -877,13 +918,18 @@ class _PatientEditSheetState extends State<PatientEditSheet> {
     final ref = patientRowRef(row);
     setState(() {
       _extraSeq += 1;
-      _extras[ref]!.add(
-        _Extra(
-          'x${DateTime.now().microsecondsSinceEpoch}-$_extraSeq',
-          kind,
-          const {},
-        ),
+      final extra = _Extra(
+        'x${DateTime.now().microsecondsSinceEpoch}-$_extraSeq',
+        kind,
+        kind == 'charge'
+            ? {'chargeDate': _inputs[ref]!['visitDate']!.text}
+            : const {},
       );
+      _extras[ref]!.add(extra);
+      if (kind == 'tooth') {
+        final group = _visitGroups.firstWhere((rows) => rows.contains(row));
+        _selectedTeeth[patientRowRef(group.first)] = 'extra:${extra.id}';
+      }
     });
   }
 
@@ -1068,8 +1114,9 @@ class _PatientEditSheetState extends State<PatientEditSheet> {
   Future<Map<String, String>?> _adjust(
     PaperRow row,
     String ref,
-    Map<String, Object?> values,
-  ) async {
+    Map<String, Object?> values, {
+    String? note,
+  }) async {
     final label = _rowLabel(row);
     final result = await ToothAdjustSheet.show(
       context,
@@ -1082,6 +1129,7 @@ class _PatientEditSheetState extends State<PatientEditSheet> {
         ToothAdjustCross(
           ref: ref,
           rowLabel: label,
+          note: note,
           teeth: {
             for (final q in DentalQuadrant.values)
               q: values[q.name]?.toString() ?? '',
@@ -1095,16 +1143,41 @@ class _PatientEditSheetState extends State<PatientEditSheet> {
 
   Future<void> _tooth(PaperRow row) async {
     final ref = patientRowRef(row);
-    final result = await _adjust(row, ref, _toothMap(row));
+    final result = await _adjust(
+      row,
+      ref,
+      _toothMap(row),
+      note: _locked(ref, 'visitItem') ? null : _inputs[ref]!['visitItem']!.text,
+    );
     if (result != null && mounted) {
-      setState(() => _change(ref, 'tooth', Map<String, Object?>.of(result)));
+      setState(() {
+        _change(ref, 'tooth', {
+          for (final q in DentalQuadrant.values) q.name: result[q.name] ?? '',
+        });
+        if (result['note'] case final note?) {
+          _inputs[ref]!['visitItem']!.text = note;
+          _change(ref, 'visitItem', blankToNull(note));
+        }
+      });
     }
   }
 
   Future<void> _adjustExtraTooth(PaperRow row, _Extra extra) async {
-    final result = await _adjust(row, 'extra:${extra.id}', extra.tooth);
+    final result = await _adjust(
+      row,
+      'extra:${extra.id}',
+      extra.tooth,
+      note: extra.inputs['visitItem']!.text,
+    );
     if (result != null && mounted) {
-      setState(() => extra.tooth.addAll(result));
+      setState(() {
+        extra.tooth.addAll({
+          for (final q in DentalQuadrant.values) q.name: result[q.name] ?? '',
+        });
+        if (result['note'] case final note?) {
+          extra.inputs['visitItem']!.text = note;
+        }
+      });
     }
   }
 
@@ -1152,7 +1225,16 @@ class _PatientEditSheetState extends State<PatientEditSheet> {
           patch[field.key] = blankToNull(field.value.text);
         }
       }
-      if (_extrasJson(ref) != _initialExtras[ref]) {
+      final dateChanged =
+          _inputs[ref]!['visitDate']!.text != _initial[ref]?['visitDate'];
+      if (dateChanged &&
+          widget.scopes.contains(AiScope.finance) &&
+          (_inputs[ref]!['receivableText']!.text.trim().isNotEmpty ||
+              _inputs[ref]!['receivedText']!.text.trim().isNotEmpty)) {
+        patch['chargeDate'] = blankToNull(_inputs[ref]!['chargeDate']!.text);
+      }
+      if (_extrasJson(ref) != _initialExtras[ref] ||
+          dateChanged && _extras[ref]!.any((extra) => extra.kind == 'charge')) {
         patch['extras'] = [for (final extra in _extras[ref]!) extra.toJson()];
       }
     }
@@ -2031,35 +2113,90 @@ class _PatientEditSheetState extends State<PatientEditSheet> {
     );
   }
 
-  Widget _rowBlock(PaperRow row) {
+  Widget _visitDate(List<PaperRow> rows) {
+    final ref = patientRowRef(rows.first);
+    return _dateInput(
+      _inputs[ref]!['visitDate']!,
+      key: ValueKey('edit-$ref-visitDate'),
+      label: '就诊日期',
+      locked: rows.any((row) => _locked(patientRowRef(row), 'visitDate')),
+    );
+  }
+
+  Widget _teethBlock(List<PaperRow> rows) {
+    final groupKey = patientRowRef(rows.first);
+    final entries = <(PaperRow, _Extra?)>[
+      for (final row in rows) ...[
+        if (row.tooth?.hasMark == true ||
+            row.tooth?.needsCheck == true ||
+            blankToNull(row.visitItem) != null ||
+            _changes[patientRowRef(row)]?.containsKey('tooth') == true)
+          (row, null),
+        for (final extra in _extras[patientRowRef(row)]!)
+          if (extra.kind == 'tooth') (row, extra),
+      ],
+    ];
+    if (entries.isEmpty) entries.add((rows.first, null));
+    String entryKey((PaperRow, _Extra?) entry) => switch (entry.$2) {
+      final extra? => 'extra:${extra.id}',
+      null => patientRowRef(entry.$1),
+    };
+    final index = entries.indexWhere(
+      (entry) => entryKey(entry) == _selectedTeeth[groupKey],
+    );
+    final selected = entries[index < 0 ? 0 : index];
+    final row = selected.$1;
+    final extra = selected.$2;
     final ref = patientRowRef(row);
-    final inputs = _inputs[ref]!;
-    final extras = _extras[ref]!;
-    final many = widget.rows.length > 1;
-    bool locked(String field) => _locked(ref, field);
-    final label = _rowLabel(row);
-    final title = label.startsWith('图') ? '就诊 · $label' : '就诊 · 原图$label';
-    return _block(
-      title,
-      trailing:
-          many && widget.onOpenImage != null
-              ? TextButton(
-                style: TextButton.styleFrom(
-                  foregroundColor: AssistantVisual.primary,
-                  visualDensity: VisualDensity.compact,
+    return KeyedSubtree(
+      key: ValueKey('edit-teeth-group-$groupKey'),
+      child: _block('牙位／治疗', [
+        _visitDate(rows),
+        if (rows.length > 1)
+          const Padding(
+            padding: EdgeInsets.only(top: 6),
+            child: Text(
+              '此日期用于本组牙位；每笔收费日期可在收费区单独调整。',
+              style: TextStyle(fontSize: 11, color: AssistantVisual.muted),
+            ),
+          ),
+        if (entries.length > 1) ...[
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              for (final (i, entry) in entries.indexed)
+                ChoiceChip(
+                  key: ValueKey('edit-tooth-tab-${entryKey(entry)}'),
+                  label: Text('十字 ${i + 1}'),
+                  selected: entry == selected,
+                  onSelected:
+                      _saving
+                          ? null
+                          : (_) => setState(
+                            () => _selectedTeeth[groupKey] = entryKey(entry),
+                          ),
                 ),
+            ],
+          ),
+        ],
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                '当前十字 · ${_rowLabel(row)}',
+                style: AssistantVisual.detailLabel,
+              ),
+            ),
+            if (widget.onOpenImage != null)
+              TextButton(
                 onPressed: () => widget.onOpenImage?.call(row.imageId),
                 child: const Text('查看原图 ›'),
-              )
-              : null,
-      [
-        _dateInput(
-          inputs['visitDate']!,
-          key: ValueKey('edit-$ref-visitDate'),
-          label: '就诊／收费日期',
-          locked: locked('visitDate'),
+              ),
+          ],
         ),
-        if (widget.scopes.contains(AiScope.patient)) ...[
+        if (extra == null)
           _section(
             row,
             '牙位／治疗',
@@ -2067,7 +2204,7 @@ class _PatientEditSheetState extends State<PatientEditSheet> {
             _toothBody(
               crossKey: ValueKey('edit-$ref-cross'),
               teeth: _toothMap(row),
-              locked: locked('tooth'),
+              locked: _locked(ref, 'tooth'),
               onAdjust: () => _tooth(row),
               item: _field(
                 row,
@@ -2076,66 +2213,81 @@ class _PatientEditSheetState extends State<PatientEditSheet> {
                 keyboard: TextInputType.multiline,
               ),
             ),
-          ),
-          for (final extra in extras.where((e) => e.kind == 'tooth'))
-            _extraCard(row, extra, '牙位／治疗'),
-          _addButton(
-            '添加牙位',
-            ValueKey('addTooth-$ref'),
-            locked('tooth') ? null : () => _addExtra(row, 'tooth'),
-          ),
-        ],
-        if (widget.scopes.contains(AiScope.finance)) ...[
-          _section(
-            row,
-            '收费',
-            'removeCharge',
-            _chargeBody(
-              item: inputs['chargeItem']!,
-              receivable: inputs['receivableText']!,
-              received: inputs['receivedText']!,
-              payment: inputs['paymentMethod']!.text,
-              onPayment: (value) {
-                inputs['paymentMethod']!.text = value;
-                _change(ref, 'paymentMethod', blankToNull(value));
-              },
-              keyPrefix: 'edit-$ref',
-              locked: locked,
-              itemHint: '空白时沿用就诊项目',
-            ),
-          ),
-          for (final extra in extras.where((e) => e.kind == 'charge'))
-            _extraCard(row, extra, '收费'),
-          _addButton(
-            '添加收费',
-            ValueKey('addCharge-$ref'),
-            () => _addExtra(row, 'charge'),
-          ),
-        ],
-        if (widget.scopes.contains(AiScope.appointment)) ...[
-          _section(
-            row,
-            '预约',
-            'removeAppointment',
-            _appointmentBody(
-              date: inputs['appointmentDate']!,
-              time: inputs['appointmentTime']!,
-              item: inputs['appointmentItem']!,
-              keyPrefix: 'edit-$ref',
-              locked: locked,
-            ),
-          ),
-          for (final extra in extras.where((e) => e.kind == 'appointment'))
-            _extraCard(row, extra, '预约'),
-          _addButton(
-            '添加预约',
-            ValueKey('addAppointment-$ref'),
-            () => _addExtra(row, 'appointment'),
-          ),
-        ],
-      ],
+          )
+        else
+          _extraCard(row, extra, '牙位／治疗'),
+        _addButton(
+          '添加牙位',
+          ValueKey('addTooth-$ref'),
+          _locked(ref, 'tooth') ? null : () => _addExtra(row, 'tooth'),
+        ),
+      ]),
     );
   }
+
+  Widget _chargesBlock() => KeyedSubtree(
+    key: const ValueKey('edit-charge-group'),
+    child: _block('收费', [
+      for (final row in widget.rows) ...[
+        Text('收费 · ${_rowLabel(row)}', style: AssistantVisual.detailLabel),
+        _section(
+          row,
+          '收费',
+          'removeCharge',
+          _chargeBody(
+            date: _inputs[patientRowRef(row)]!['chargeDate']!,
+            item: _inputs[patientRowRef(row)]!['chargeItem']!,
+            receivable: _inputs[patientRowRef(row)]!['receivableText']!,
+            received: _inputs[patientRowRef(row)]!['receivedText']!,
+            payment: _inputs[patientRowRef(row)]!['paymentMethod']!.text,
+            onPayment: (value) {
+              _inputs[patientRowRef(row)]!['paymentMethod']!.text = value;
+              _change(patientRowRef(row), 'paymentMethod', blankToNull(value));
+            },
+            keyPrefix: 'edit-${patientRowRef(row)}',
+            locked: (field) => _locked(patientRowRef(row), field),
+            itemHint: '空白时沿用就诊项目',
+          ),
+        ),
+        for (final extra in _extras[patientRowRef(row)]!.where(
+          (e) => e.kind == 'charge',
+        ))
+          _extraCard(row, extra, '收费'),
+        _addButton(
+          '添加收费',
+          ValueKey('addCharge-${patientRowRef(row)}'),
+          () => _addExtra(row, 'charge'),
+        ),
+      ],
+    ]),
+  );
+
+  Widget _appointmentsBlock() => _block('预约', [
+    for (final row in widget.rows) ...[
+      Text(_rowLabel(row), style: AssistantVisual.detailLabel),
+      _section(
+        row,
+        '预约',
+        'removeAppointment',
+        _appointmentBody(
+          date: _inputs[patientRowRef(row)]!['appointmentDate']!,
+          time: _inputs[patientRowRef(row)]!['appointmentTime']!,
+          item: _inputs[patientRowRef(row)]!['appointmentItem']!,
+          keyPrefix: 'edit-${patientRowRef(row)}',
+          locked: (field) => _locked(patientRowRef(row), field),
+        ),
+      ),
+      for (final extra in _extras[patientRowRef(row)]!.where(
+        (e) => e.kind == 'appointment',
+      ))
+        _extraCard(row, extra, '预约'),
+      _addButton(
+        '添加预约',
+        ValueKey('addAppointment-${patientRowRef(row)}'),
+        () => _addExtra(row, 'appointment'),
+      ),
+    ],
+  ]);
 
   @override
   Widget build(BuildContext context) {
@@ -2169,7 +2321,13 @@ class _PatientEditSheetState extends State<PatientEditSheet> {
                           children: [
                             if (widget.scopes.contains(AiScope.patient))
                               ..._patientBlock(first),
-                            for (final row in widget.rows) _rowBlock(row),
+                            if (widget.scopes.contains(AiScope.patient))
+                              for (final rows in _visitGroups)
+                                _teethBlock(rows),
+                            if (widget.scopes.contains(AiScope.finance))
+                              _chargesBlock(),
+                            if (widget.scopes.contains(AiScope.appointment))
+                              _appointmentsBlock(),
                             Padding(
                               padding: const EdgeInsets.only(top: 8),
                               child: Center(

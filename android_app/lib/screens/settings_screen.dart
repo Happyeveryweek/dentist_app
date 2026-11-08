@@ -16,7 +16,7 @@ import 'package:dentist_app/providers/purchase_provider.dart';
 import 'package:dentist_app/providers/user_provider.dart';
 import 'package:path/path.dart' as path;
 import 'package:permission_handler/permission_handler.dart';
-import 'package:dentist_app/widgets/confirm_dialogs.dart';
+import '../features/settings/widgets/settings_ui.dart';
 import '../utils/snackbar_util.dart';
 import '../services/data_sync/sync_runtime.dart';
 import '../features/settings/widgets/database_source_section.dart';
@@ -468,10 +468,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   Widget _buildSettingsHeader() {
-    return SettingsHeader(
-      tabController: _tabController,
-      onLogout: _showLogoutDialog,
-    );
+    return SettingsHeader(tabController: _tabController);
   }
 
   void _toggleMysqlEdit() {
@@ -586,20 +583,21 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   // 显示退出登录对话框
-  void _showLogoutDialog() {
+  void _showLogoutDialog() async {
     // 获取当前用户信息
     final currentUser =
         Provider.of<UserProvider>(context, listen: false).currentUser;
 
-    // 使用公共组件显示退出登录对话框
-    LogoutConfirmDialogManager.show(
+    final confirmed = await showSyncMaintenanceSheet(
       context,
-      username: currentUser?.username,
-    ).then((confirmed) {
-      if (confirmed == true) {
-        _performLogout();
-      }
-    });
+      title: '退出当前账户？',
+      subtitle: currentUser?.username,
+      description: '请先保存正在编辑的内容。退出后需要重新登录，才能继续使用诊所管理功能。',
+      confirmLabel: '退出登录',
+      icon: Icons.logout_rounded,
+      dangerous: true,
+    );
+    if (confirmed && mounted) _performLogout();
   }
 
   // 执行退出登录

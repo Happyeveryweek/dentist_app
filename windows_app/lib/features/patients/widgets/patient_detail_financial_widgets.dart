@@ -5,7 +5,7 @@ import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
 import '../../../models/financial_item.dart';
 import '../../../models/financial_record.dart';
 import '../../../models/patient.dart';
-import '../../../features/financial/helpers/financial_payment_method_helper.dart';
+import '../../../features/financial/widgets/financial_payment_method_icon.dart';
 
 class PatientFinancialPermissionDeniedState extends StatelessWidget {
   const PatientFinancialPermissionDeniedState({Key? key}) : super(key: key);
@@ -786,7 +786,7 @@ class _FinancialItemPreviewHeader extends StatelessWidget {
           Expanded(flex: 16, child: Text('应收费', style: headerStyle)),
           Expanded(flex: 16, child: Text('已收费', style: headerStyle)),
           Expanded(flex: 12, child: Text('日期', style: headerStyle)),
-          Expanded(flex: 20, child: Text('方式', style: headerStyle)),
+          Expanded(flex: 20, child: Text('收费方式', style: headerStyle)),
         ],
       ),
     );
@@ -868,56 +868,8 @@ class _FinancialItemPreviewRow extends StatelessWidget {
             flex: 20,
             child: Align(
               alignment: Alignment.centerLeft,
-              child: _PaymentChip(paymentMethod: item.paymentMethod),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _PaymentChip extends StatelessWidget {
-  final String? paymentMethod;
-
-  const _PaymentChip({required this.paymentMethod});
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    final label =
-        FinancialPaymentMethodHelper.displayNameOrDefault(paymentMethod);
-    final iconPath =
-        FinancialPaymentMethodHelper.iconAssetPathOrNull(paymentMethod);
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: tokens.success.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: tokens.success.withValues(alpha: 0.20)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (iconPath != null) ...[
-            SizedBox(
-              width: 14,
-              height: 14,
-              child: Image.asset(iconPath, fit: BoxFit.contain),
-            ),
-            const SizedBox(width: 5),
-          ],
-          Flexible(
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: tokens.success,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              child:
+                  FinancialPaymentMethodIcon(paymentMethod: item.paymentMethod),
             ),
           ),
         ],

@@ -109,34 +109,51 @@ class BackupDirectoryChannel(private val activity: Activity, messenger: BinaryMe
             throw IOException()
         }
         if (call.method == "list") {
-            val documents = children(folder).associateBy { it.name }
-            return documents.values.filter { it.name.endsWith(".sqlite.meta.json") }.mapNotNull { meta ->
-                val name = meta.name.removeSuffix(".meta.json")
-                if (!validName(name, target)) return@mapNotNull null
-                val file = documents[name]
-                val metadata = readMetadata(meta.uri)
-                mapOf("name" to name, "uri" to file?.uri?.toString(), "size" to file?.size,
-                    "metadata" to metadata, "manifest" to documents.containsKey("$name.manifest.json"))
+            val entries = children(folder)
+            val locations = listOf(folder to false) + entries.filter {
+                it.directory && validName("${it.name}.sqlite", target)
+            }.map { it.uri to true }
+            return locations.flatMap { (location, grouped) ->
+                val documents = children(location).associateBy { it.name }
+                documents.values.filter { !it.directory && it.name.endsWith(".sqlite.meta.json") }.mapNotNull { meta ->
+                    val name = meta.name.removeSuffix(".meta.json")
+                    if (!validName(name, target)) return@mapNotNull null
+                    if (grouped && displayName(location) != name.removeSuffix(".sqlite")) return@mapNotNull null
+                    val file = documents[name]
+                    // 单条损坏不阻断其他备份的读取。
+                    val metadata = runCatching { readMetadata(meta.uri) }.getOrNull() ?: return@mapNotNull null
+                    mapOf("name" to name, "uri" to file?.uri?.toString(), "size" to file?.size,
+                        "metadata" to metadata, "manifest" to documents.containsKey("$name.manifest.json"),
+                        "grouped" to grouped)
+                }
             }
         }
         val name = argument(call, "name")
         require(validName(name, target))
+        val grouped = call.argument<Boolean>("grouped") == true
+        val groupName = name.removeSuffix(".sqlite")
         val names = listOf(name, "$name.manifest.json", "$name.meta.json")
-        val documents = children(folder).associateBy { it.name }
+        val entries = children(folder)
         return when (call.method) {
             "upload" -> {
-                // 只接收应用缓存中的快照，拒绝覆盖已有文件。
                 val local = privateCacheDirectory(argument(call, "directory"))
                 val required = if (target == "replica") names else listOf(name, "$name.meta.json")
-                if (names.any { documents.containsKey(it) }) throw IOException()
                 if (required.any { !File(local, it).isFile }) throw IOException()
+                if (entries.any { it.name in names || it.name == groupName }) throw IOException()
+                var createdFolder: Uri? = null
                 val created = mutableListOf<Uri>()
                 try {
+                    val destination = if (grouped) {
+                        DocumentsContract.createDocument(resolver, folder, DocumentsContract.Document.MIME_TYPE_DIR, groupName)
+                            ?.also { createdFolder = it } ?: throw IOException()
+                    } else folder
+                    if (grouped && displayName(destination) != groupName) throw IOException()
                     var fileUri: Uri? = null
                     for (filename in required) {
-                        val uri = DocumentsContract.createDocument(resolver, folder, "application/octet-stream", filename)
+                        val uri = DocumentsContract.createDocument(resolver, destination, "application/octet-stream", filename)
                             ?: throw IOException()
                         created.add(uri)
+                        if (displayName(uri, directoryRequired = false) != filename) throw IOException()
                         val source = File(local, filename)
                         source.inputStream().use { input ->
                             resolver.openOutputStream(uri, "w")?.use { output -> input.copyTo(output) } ?: throw IOException()
@@ -148,28 +165,37 @@ class BackupDirectoryChannel(private val activity: Activity, messenger: BinaryMe
                     }
                     fileUri?.toString() ?: throw IOException()
                 } catch (error: Exception) {
-                    // 仅清理本次未完成写入创建的文件，不碰原有备份。
                     created.asReversed().forEach { uri -> runCatching { DocumentsContract.deleteDocument(resolver, uri) } }
+                    createdFolder?.let { uri -> runCatching {
+                        if (children(uri).isEmpty()) DocumentsContract.deleteDocument(resolver, uri)
+                    } }
                     throw error
                 }
             }
-            "download" -> {
-                val local = privateCacheDirectory(argument(call, "directory"))
-                val required = if (target == "replica") names else listOf(name, "$name.meta.json")
-                for (filename in required) {
-                    val document = documents[filename] ?: throw IOException()
-                    val output = File(local, filename)
-                    if (output.exists()) throw IOException()
-                    resolver.openInputStream(document.uri)?.use { input -> output.outputStream().use { input.copyTo(it) } }
-                        ?: throw IOException()
-                }
-                null
-            }
-            "delete" -> {
-                // 元数据最后删除；中途失败仍可在列表中发现残缺备份。
-                for (filename in names) {
-                    documents[filename]?.let {
-                        if (!DocumentsContract.deleteDocument(resolver, it.uri)) throw IOException()
+            "download", "delete" -> {
+                val location = if (grouped) {
+                    entries.singleOrNull { it.name == groupName && it.directory }?.uri ?: throw IOException()
+                } else folder
+                val documents = children(location).associateBy { it.name }
+                if (call.method == "download") {
+                    val local = privateCacheDirectory(argument(call, "directory"))
+                    val required = if (target == "replica") names else listOf(name, "$name.meta.json")
+                    for (filename in required) {
+                        val document = documents[filename]?.takeIf { !it.directory } ?: throw IOException()
+                        val output = File(local, filename)
+                        if (output.exists()) throw IOException()
+                        resolver.openInputStream(document.uri)?.use { input -> output.outputStream().use { input.copyTo(it) } }
+                            ?: throw IOException()
+                    }
+                } else {
+                    // 元数据最后删除；仅清理这一份备份的文件及空目录。
+                    for (filename in names) {
+                        documents[filename]?.let {
+                            if (it.directory || !DocumentsContract.deleteDocument(resolver, it.uri)) throw IOException()
+                        }
+                    }
+                    if (grouped && children(location).isEmpty()) {
+                        if (!DocumentsContract.deleteDocument(resolver, location)) throw IOException()
                     }
                 }
                 null
@@ -177,7 +203,6 @@ class BackupDirectoryChannel(private val activity: Activity, messenger: BinaryMe
             else -> throw IllegalArgumentException()
         }
     }
-
     private fun argument(call: MethodCall, name: String): String =
         call.argument<String>(name)?.takeIf { it.isNotBlank() } ?: throw IllegalArgumentException()
 
@@ -233,11 +258,11 @@ class BackupDirectoryChannel(private val activity: Activity, messenger: BinaryMe
         return current
     }
 
-    private fun displayName(uri: Uri): String {
+    private fun displayName(uri: Uri, directoryRequired: Boolean = true): String {
         val columns = arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE)
         return resolver.query(uri, columns, null, null, null)?.use {
-            if (!it.moveToFirst() || it.getString(1) != DocumentsContract.Document.MIME_TYPE_DIR) throw IOException()
-            it.getString(0)
+            if (!it.moveToFirst()) throw IOException()
+            checkedBackupDocumentName(it.getString(0), it.getString(1), directoryRequired)
         } ?: throw IOException()
     }
 
@@ -262,4 +287,16 @@ class BackupDirectoryChannel(private val activity: Activity, messenger: BinaryMe
         }
         return hash.digest().joinToString("") { "%02x".format(it) }
     }
+}
+
+internal fun checkedBackupDocumentName(
+    name: String?,
+    mimeType: String?,
+    directoryRequired: Boolean
+): String {
+    if (name.isNullOrEmpty() ||
+        (directoryRequired && mimeType != DocumentsContract.Document.MIME_TYPE_DIR)) {
+        throw IOException()
+    }
+    return name
 }

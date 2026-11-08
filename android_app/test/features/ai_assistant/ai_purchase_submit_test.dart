@@ -24,8 +24,10 @@ const _actor = ClinicActor(userId: 1, role: 'admin', doctor: '王医生');
 
 class _MemoryStore extends AiSessionStore {
   String snapshot = '';
+  bool fail = false;
   @override
   Future<void> save(AiSessionDocument document) async {
+    if (fail) throw StateError('测试保存失败');
     snapshot = jsonEncode(document.toJson());
   }
 
@@ -139,6 +141,71 @@ Future<(List<String>, List<SubmittedRecord>)> _run(
 Future<int> _count(PatientSyncSession s, String table) async =>
     (await s.cache.query(table)).length;
 
+Future<(AiAssistantController, _MemoryStore, PatientSyncSession)>
+_skipController() async {
+  final (session, root) = await _open();
+  final store = _MemoryStore();
+  const rows = [
+    PaperRow(
+      imageId: 'skip',
+      rowIndex: 1,
+      materialName: '跳过专用材料',
+      quantityText: '2',
+      unit: '盒',
+      unitPriceText: '10',
+    ),
+    PaperRow(
+      imageId: 'skip',
+      rowIndex: 2,
+      materialName: '保留材料',
+      quantityText: '3',
+      unit: '盒',
+      unitPriceText: '5',
+    ),
+    PaperRow(
+      imageId: 'skip',
+      rowIndex: 3,
+      materialName: '保留材料',
+      quantityText: '4',
+      unit: '盒',
+      unitPriceText: '5',
+    ),
+  ];
+  const sheets = [
+    PurchaseSheet(
+      imageId: 'skip',
+      purchaseDate: '2026-10-20',
+      supplier: '测试供应商',
+    ),
+  ];
+  final controller =
+      AiAssistantController(store: store)
+        ..actor = _actor
+        ..boundSession = session
+        ..document = AiSessionDocument(
+          sessionId: 'skip-test',
+          accountUserId: 1,
+          databaseUuid: session.databaseUuid,
+          mode: AiSessionMode.purchase,
+          scopes: {},
+          anchorDate: DateTime(2026, 10, 20),
+          rows: rows,
+          purchaseSheets: sheets,
+          draft: buildPurchaseDraft(
+            rows: rows,
+            imageIds: ['skip'],
+            sheets: sheets,
+            materials: [],
+          ),
+        );
+  addTearDown(() async {
+    controller.dispose();
+    await SyncRuntime.instance.releaseSession();
+    await root.delete(recursive: true);
+  });
+  return (controller, store, session);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() {
@@ -146,6 +213,93 @@ void main() {
     databaseFactory = databaseFactoryFfi;
   });
   tearDown(() async => SyncRuntime.instance.releaseSession());
+
+  test('逐行跳过保存、重开、撤销及失败回滚；实际仅录入剩余明细与材料', () async {
+    final (controller, store, session) = await _skipController();
+    expect(await controller.togglePurchaseLineSkip('purchase-1'), isNull);
+    await controller.resume('skip-test');
+    expect(
+      controller.document!.draft!.items
+          .singleWhere((item) => item.id == 'purchase-1')
+          .skipped,
+      isTrue,
+    );
+    expect(await controller.togglePurchaseLineSkip('purchase-3'), isNull);
+    final before = controller.document!.draft;
+    final choices = Map.of(controller.document!.purchaseChoices);
+    store.fail = true;
+    expect(
+      await controller.togglePurchaseLineSkip('purchase-1'),
+      contains('失败'),
+    );
+    expect(controller.document!.draft, same(before));
+    expect(controller.document!.purchaseChoices, choices);
+    store.fail = false;
+    expect(await controller.togglePurchaseLineSkip('purchase-3'), isNull);
+    expect(
+      controller.document!.draft!.items
+          .singleWhere((item) => item.id == 'purchase-3')
+          .skipped,
+      isFalse,
+    );
+    await controller.confirm(refresh: () async {});
+    expect(controller.lastSubmitOutcome?.failed, isEmpty);
+    expect(await _count(session, 'purchase_records'), 1);
+    final items = await session.cache.query('purchase_items');
+    expect(items, hasLength(2));
+    expect(items.every((item) => item['material_name'] == '保留材料'), isTrue);
+    expect(items.map((item) => item['quantity']), unorderedEquals([3, 4]));
+    expect(
+      (await session.cache.query(
+        'materials',
+      )).map((item) => item['material_name']),
+      ['保留材料'],
+    );
+    final skipped = controller.document!.draft!.items.singleWhere(
+      (item) => item.id == 'purchase-1',
+    );
+    expect(skipped.blockReason, purchaseLineSkippedReason);
+    expect(isSubmittedItem(skipped), isFalse);
+    expect(await controller.togglePurchaseLineSkip('purchase-1'), isNotNull);
+    await controller.confirm(refresh: () async {});
+    expect(await _count(session, 'purchase_records'), 1);
+  });
+  test('全部明细跳过不写空单，撤销可恢复，任一材料已发起后禁止更改跳过选择', () async {
+    final (controller, _, session) = await _skipController();
+    for (var i = 1; i <= 3; i++) {
+      expect(await controller.togglePurchaseLineSkip('purchase-$i'), isNull);
+    }
+    expect(
+      controller.document!.draft!.items
+          .singleWhere((item) => item.kind == 'purchaseSheet')
+          .skipped,
+      isTrue,
+    );
+    await controller.confirm(refresh: () async {});
+    expect(await _count(session, 'materials'), 0);
+    expect(await _count(session, 'purchase_records'), 0);
+    expect(await controller.togglePurchaseLineSkip('purchase-1'), isNull);
+    final draft = controller.document!.draft!;
+    expect(
+      draft.items.singleWhere((item) => item.kind == 'purchaseSheet').skipped,
+      isFalse,
+    );
+    expect(
+      draft.items.singleWhere((item) => item.id == 'purchase-1').skipped,
+      isFalse,
+    );
+    final material = draft.items.firstWhere(
+      (item) => item.kind == 'material' && !item.skipped,
+    );
+    material.operationId = 'pending-original';
+    final choices = Map.of(controller.document!.purchaseChoices);
+    expect(
+      await controller.togglePurchaseLineSkip('purchase-2'),
+      contains('已发起'),
+    );
+    expect(controller.document!.purchaseChoices, choices);
+    expect(await _count(session, 'purchase_items'), 0);
+  });
 
   test('控制器跨会话采购查重：先拦截，确认后只新增一次，恢复后回执反映已同步', () async {
     final (session, root) = await _open();
@@ -178,7 +332,8 @@ void main() {
         materials: await _catalog(session),
       );
       final (first, _) = await _run(session, _doc(await build()));
-      expect(first.join(), contains('本地已保存／待同步'));
+      expect(first.join(), contains('主库已确认'));
+      expect(await session.pendingTasks(), isEmpty);
       final doc = AiSessionDocument(
         sessionId: '1' * 32,
         accountUserId: 1,

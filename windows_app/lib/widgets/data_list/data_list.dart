@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/theme_context_extensions.dart';
+import '../desktop_tooltip.dart';
 
 /// 统一列表（表格式）组件集合：
 /// [DataListCard] 白色容器卡片 + 表头 + 行列表 + 底部分页；
@@ -394,7 +395,7 @@ class _GhostIconButtonState extends State<GhostIconButton> {
     } else {
       color = rowHovered ? tokens.primaryAccent : tokens.iconMuted;
     }
-    return Tooltip(
+    return DesktopTooltip(
       message: widget.locked ? '权限不足' : widget.tooltip,
       child: MouseRegion(
         cursor: widget.onPressed != null

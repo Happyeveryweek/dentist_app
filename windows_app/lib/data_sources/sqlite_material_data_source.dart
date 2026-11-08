@@ -209,7 +209,8 @@ class SqliteMaterialDataSource implements MaterialDataSource {
   Future<String> getNextMaterialCode() async {
     try {
       final result = await _database.rawQuery(
-          'SELECT material_code FROM materials WHERE material_code LIKE "M%" ORDER BY CAST(SUBSTR(material_code, 2) AS INTEGER) DESC LIMIT 1');
+          'SELECT material_code FROM materials WHERE material_code LIKE ? ORDER BY CAST(SUBSTR(material_code, 2) AS INTEGER) DESC LIMIT 1',
+          ['M%']);
       if (result.isNotEmpty) {
         final lastCode = result.first['material_code'] as String;
         final numberStr = lastCode.substring(1);

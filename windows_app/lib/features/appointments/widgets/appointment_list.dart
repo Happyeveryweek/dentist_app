@@ -8,6 +8,7 @@ import '../../../theme/medical_semantic_colors.dart';
 import '../../../theme/theme_context_extensions.dart';
 import '../../../widgets/compact_dropdown_form_field.dart';
 import '../../../widgets/data_list/data_list.dart';
+import '../../../widgets/desktop_tooltip.dart';
 import 'package:dentist_app_windows/utils/refresh_with_sync.dart';
 
 /// 预约列表列定义。
@@ -210,11 +211,12 @@ class AppointmentListRow extends StatelessWidget {
               ? MedicalSemanticColors.femaleGender
               : MedicalSemanticColors.maleGender,
         ),
-        Tooltip(
+        DesktopTooltip(
           message: info.teeth,
           child: CellText(info.teeth.isEmpty ? '—' : info.teeth, muted: true),
         ),
-        Tooltip(message: info.treatments, child: CellText(info.treatments)),
+        DesktopTooltip(
+            message: info.treatments, child: CellText(info.treatments)),
         CellText(
           cost == null ? '—' : '¥${cost.toStringAsFixed(0)}',
           tabular: true,

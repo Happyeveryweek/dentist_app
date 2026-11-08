@@ -257,10 +257,13 @@ Map<String, ToothCross> realignTeethByCropGeometry({
 List<PaperRow> applyToothCellPass({
   required List<PaperRow> rows,
   required Map<String, ToothCross> teeth,
+  bool appointmentBook = false,
 }) {
   final merged = [
     for (final row in rows)
-      teeth.isEmpty ? row : _withToothFromPass(row, teeth),
+      teeth.isEmpty
+          ? row
+          : _withToothFromPass(row, teeth, appointmentBook: appointmentBook),
   ];
   return guardEmptyVisitTeeth(merged);
 }
@@ -298,20 +301,26 @@ bool looksLikeVerticalNeighborBleed(ToothCross? previous, ToothCross next) {
   return nextFilled.every((q) => q == digit);
 }
 
-PaperRow _withToothFromPass(PaperRow row, Map<String, ToothCross> teeth) {
+PaperRow _withToothFromPass(
+  PaperRow row,
+  Map<String, ToothCross> teeth, {
+  bool appointmentBook = false,
+}) {
   final next = teeth['${row.imageId}#${row.rowIndex}'];
   if (next == null) return row;
   // 小图没认出象限：保留第一趟整页牙位，绝不能清空成空十字。
   if (!toothHasQuadrant(next)) return row;
   // 第一趟已是空牙位且无就诊项目：禁止二次识别凭空填字（邻行渗入/噪点常见）。
-  if (!toothHasQuadrant(row.tooth) && blankToNull(row.visitItem) == null) {
+  if (!toothHasQuadrant(row.tooth) &&
+      blankToNull(appointmentBook ? row.appointmentItem : row.visitItem) ==
+          null) {
     return row;
   }
   // 第一趟单象限单字，二次多象限同一字：视为垂直邻行渗入，保留第一趟。
   if (looksLikeVerticalNeighborBleed(row.tooth, next)) {
     return row;
   }
-  final note = blankToNull(row.visitItem) ?? next.note;
+  final note = appointmentBook ? '' : blankToNull(row.visitItem) ?? next.note;
   return row.copyWith(tooth: next.copyWith(note: note));
 }
 

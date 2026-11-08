@@ -1,4 +1,3 @@
-import '../../../widgets/desktop_picker.dart';
 import '../../../services/data_sync/replica_form_mixin.dart';
 import '../../../services/data_sync/replica_data_sources.dart';
 import 'package:flutter/material.dart';
@@ -12,13 +11,12 @@ import '../../../models/financial_item.dart';
 import '../../../models/patient.dart';
 import '../../../providers/financial_provider.dart';
 import '../../../providers/patient_provider.dart';
-import '../../../widgets/modern_date_picker.dart';
-import '../../../widgets/compact_dropdown_form_field.dart';
 import '../../../widgets/success_toast.dart'
     show AppToastManager, ErrorDialogManager;
 import '../../../theme/theme_context_extensions.dart';
-import '../helpers/amount_input_formatter.dart';
 import '../helpers/financial_payment_method_helper.dart';
+import '../helpers/financial_item_input.dart';
+import 'financial_item_editor.dart';
 import '../../../widgets/patient_selection_dialog.dart';
 import '../../../utils/log_manager.dart';
 
@@ -81,11 +79,6 @@ class _FinancialFormDialogState extends State<FinancialFormDialog>
       TextEditingController();
   String? _paymentMethod;
 
-  // 焦点节点
-  final FocusNode _receivableAmountFocusNode = FocusNode();
-  final FocusNode _processingFeeFocusNode = FocusNode();
-  final FocusNode _collectedAmountFocusNode = FocusNode();
-
   // 选中的患者
   Patient? _currentSelectedPatient;
   bool _isLoading = false;
@@ -99,22 +92,10 @@ class _FinancialFormDialogState extends State<FinancialFormDialog>
         'financial_records:${initialReplicaRow.id}': initialReplicaRow.toMap(),
     });
     _initializeForm();
-
-    // 添加焦点监听器
-    _receivableAmountFocusNode.addListener(_handleReceivableAmountFocus);
-    _processingFeeFocusNode.addListener(_handleProcessingFeeFocus);
-    _collectedAmountFocusNode.addListener(_handleCollectedAmountFocus);
   }
 
   @override
   void dispose() {
-    _receivableAmountFocusNode.removeListener(_handleReceivableAmountFocus);
-    _processingFeeFocusNode.removeListener(_handleProcessingFeeFocus);
-    _collectedAmountFocusNode.removeListener(_handleCollectedAmountFocus);
-    _receivableAmountFocusNode.dispose();
-    _processingFeeFocusNode.dispose();
-    _collectedAmountFocusNode.dispose();
-
     _patientController.dispose();
     _chargeDateController.dispose();
     _treatmentItemsController.dispose();
@@ -159,8 +140,9 @@ class _FinancialFormDialogState extends State<FinancialFormDialog>
         _notesController.text = record.notes ?? '';
       } else {
         final notes = record.notes;
-        _treatmentItemsController.text =
-            notes != null && notes.isNotEmpty ? notes : '综合收费';
+        _treatmentItemsController.text = notes != null && notes.isNotEmpty
+            ? notes
+            : FinancialItemInput.defaultName;
         _notesController.text = notes ?? '';
         _receivableAmountController.text = '0';
         _processingFeeController.text = '0';
@@ -173,7 +155,7 @@ class _FinancialFormDialogState extends State<FinancialFormDialog>
       }
       _chargeDateController.text =
           DateFormat('yyyy-MM-dd').format(DateTime.now());
-      _treatmentItemsController.text = '综合收费';
+      _treatmentItemsController.text = FinancialItemInput.defaultName;
       _paymentMethod = FinancialPaymentMethodHelper.defaultPaymentMethod;
       _receivableAmountController.text = '0';
       _processingFeeController.text = '0';
@@ -181,28 +163,6 @@ class _FinancialFormDialogState extends State<FinancialFormDialog>
     }
 
     _currentSelectedPatient = selectedPatient;
-  }
-
-  // 焦点处理函数
-  void _handleReceivableAmountFocus() {
-    if (!_receivableAmountFocusNode.hasFocus &&
-        _receivableAmountController.text.isEmpty) {
-      _receivableAmountController.text = '0';
-    }
-  }
-
-  void _handleProcessingFeeFocus() {
-    if (!_processingFeeFocusNode.hasFocus &&
-        _processingFeeController.text.isEmpty) {
-      _processingFeeController.text = '0';
-    }
-  }
-
-  void _handleCollectedAmountFocus() {
-    if (!_collectedAmountFocusNode.hasFocus &&
-        _collectedAmountController.text.isEmpty) {
-      _collectedAmountController.text = '0';
-    }
   }
 
   @override
@@ -233,9 +193,21 @@ class _FinancialFormDialogState extends State<FinancialFormDialog>
               _buildSelectedPatientInfo(tokens, colors),
             ],
             const SizedBox(height: 12),
-            _buildChargeInfoSection(tokens, colors),
-            const SizedBox(height: 12),
-            _buildAmountInfoSection(tokens, colors),
+            FinancialItemEditor(
+              layout: FinancialItemEditorLayout.form,
+              chargeDateController: _chargeDateController,
+              itemNameController: _treatmentItemsController,
+              itemPriceController: _receivableAmountController,
+              totalPriceController: _collectedAmountController,
+              processingFeeController: _processingFeeController,
+              chargeDate: DateFormat('yyyy-MM-dd')
+                  .parseStrict(_chargeDateController.text),
+              onDateChanged: (_) => setState(() {}),
+              paymentMethod: _paymentMethod,
+              onPaymentMethodChanged: (value) =>
+                  setState(() => _paymentMethod = value),
+              onAmountChanged: () => setState(() {}),
+            ),
             if (widget.showNotesField) ...[
               const SizedBox(height: 12),
               _buildNotesSection(tokens, colors),
@@ -460,381 +432,6 @@ class _FinancialFormDialogState extends State<FinancialFormDialog>
     );
   }
 
-  // 构建收费信息区域
-  Widget _buildChargeInfoSection(AppThemeTokens tokens, ColorScheme colors) {
-    return ThemedDialogSection(
-      icon: Icons.receipt_long_rounded,
-      iconColor: tokens.warning,
-      title: '收费信息',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-// 收费日期（鼠标悬停小手）
-          MouseRegion(
-            cursor: SystemMouseCursors.click,
-            child: Container(
-              decoration: BoxDecoration(
-                color: tokens.cardBackground,
-                borderRadius: BorderRadius.circular(tokens.borderRadius),
-                border: Border.all(color: tokens.border),
-              ),
-              child: Builder(
-                  builder: (anchorContext) => TextField(
-                        controller: _chargeDateController,
-                        decoration: InputDecoration(
-                          labelText: '收费日期',
-                          prefixIcon: Icon(Icons.calendar_today_outlined,
-                              size: 18, color: tokens.textMuted),
-                          border: OutlineInputBorder(
-                            borderRadius:
-                                BorderRadius.circular(tokens.borderRadius),
-                            borderSide: BorderSide(
-                                color: tokens.primaryAccent, width: 1),
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius:
-                                BorderRadius.circular(tokens.borderRadius),
-                            borderSide: BorderSide(
-                                color: tokens.primaryAccent, width: 1),
-                          ),
-                          filled: true,
-                          fillColor: tokens.cardBackground,
-                          contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 2),
-                          labelStyle: TextStyle(color: colors.onSurfaceVariant),
-                        ),
-                        readOnly: true,
-                        onTap: () =>
-                            DesktopPicker.at(anchorContext, _selectChargeDate),
-                      )),
-            ),
-          ),
-
-          const SizedBox(height: 12),
-
-          // 收费项目
-          Container(
-            decoration: BoxDecoration(
-              color: tokens.cardBackground,
-              borderRadius: BorderRadius.circular(tokens.borderRadius),
-              border: Border.all(color: tokens.border),
-            ),
-            child: TextField(
-              controller: _treatmentItemsController,
-              onTap: () {
-                if (_treatmentItemsController.text == '综合收费') {
-                  _treatmentItemsController.selection = TextSelection(
-                    baseOffset: 0,
-                    extentOffset: _treatmentItemsController.text.length,
-                  );
-                }
-              },
-              decoration: InputDecoration(
-                labelText: '收费项目',
-                hintText: '例如：洗牙、补牙、根管治疗等',
-                prefixIcon: Icon(Icons.medical_services_outlined,
-                    size: 18, color: tokens.textMuted),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(tokens.borderRadius),
-                  borderSide: BorderSide(color: tokens.primaryAccent, width: 1),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(tokens.borderRadius),
-                  borderSide: BorderSide(color: tokens.primaryAccent, width: 1),
-                ),
-                filled: true,
-                fillColor: tokens.cardBackground,
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-                labelStyle: TextStyle(color: colors.onSurfaceVariant),
-                alignLabelWithHint: true,
-                isDense: true,
-                floatingLabelBehavior: FloatingLabelBehavior.auto,
-              ),
-              maxLines: 1,
-              textAlignVertical: TextAlignVertical.center,
-              style: const TextStyle(
-                height: 1.2,
-                fontSize: 16,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // 构建金额信息区域
-  Widget _buildAmountInfoSection(AppThemeTokens tokens, ColorScheme colors) {
-    return ThemedDialogSection(
-      icon: Icons.payments_rounded,
-      iconColor: tokens.success,
-      title: '金额信息',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-// 第一行：应收费金额和已收费金额
-          Row(
-            children: [
-              // 应收费金额
-              Expanded(
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: tokens.cardBackground,
-                    borderRadius: BorderRadius.circular(tokens.borderRadius),
-                    border: Border.all(color: tokens.border, width: 1),
-                  ),
-                  child: TextField(
-                    controller: _receivableAmountController,
-                    focusNode: _receivableAmountFocusNode,
-                    decoration: InputDecoration(
-                      labelText: '应收费金额',
-                      prefixIcon: Icon(Icons.description_outlined,
-                          size: 18, color: tokens.textMuted),
-                      border: OutlineInputBorder(
-                        borderRadius:
-                            BorderRadius.circular(tokens.borderRadius),
-                        borderSide: BorderSide(color: tokens.border, width: 1),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius:
-                            BorderRadius.circular(tokens.borderRadius),
-                        borderSide:
-                            BorderSide(color: tokens.primaryAccent, width: 1),
-                      ),
-                      filled: true,
-                      fillColor: tokens.cardBackground,
-                      contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 2),
-                      labelStyle: TextStyle(color: colors.onSurfaceVariant),
-                    ),
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [amountInputFormatter],
-                    onTap: () {
-                      if (_receivableAmountController.text == '0') {
-                        _receivableAmountController.selection = TextSelection(
-                          baseOffset: 0,
-                          extentOffset: _receivableAmountController.text.length,
-                        );
-                      }
-                    },
-                    onChanged: (value) {
-                      setState(() {
-                        // 触发UI更新以重新计算欠费金额
-                      });
-                    },
-                  ),
-                ),
-              ),
-
-              const SizedBox(width: 12),
-
-              // 已收费金额
-              Expanded(
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: tokens.cardBackground,
-                    borderRadius: BorderRadius.circular(tokens.borderRadius),
-                    border: Border.all(color: tokens.border, width: 1),
-                  ),
-                  child: TextField(
-                    controller: _collectedAmountController,
-                    focusNode: _collectedAmountFocusNode,
-                    decoration: InputDecoration(
-                      labelText: '已收费金额',
-                      prefixIcon: Icon(Icons.check_circle_outline,
-                          size: 18, color: tokens.textMuted),
-                      border: OutlineInputBorder(
-                        borderRadius:
-                            BorderRadius.circular(tokens.borderRadius),
-                        borderSide: BorderSide(color: tokens.border, width: 1),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius:
-                            BorderRadius.circular(tokens.borderRadius),
-                        borderSide:
-                            BorderSide(color: tokens.primaryAccent, width: 1),
-                      ),
-                      filled: true,
-                      fillColor: tokens.cardBackground,
-                      contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 2),
-                      labelStyle: TextStyle(color: colors.onSurfaceVariant),
-                    ),
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [amountInputFormatter],
-                    onTap: () {
-                      if (_collectedAmountController.text == '0') {
-                        _collectedAmountController.selection = TextSelection(
-                          baseOffset: 0,
-                          extentOffset: _collectedAmountController.text.length,
-                        );
-                      }
-                    },
-                    onChanged: (value) {
-                      setState(() {
-                        // 触发UI更新
-                      });
-                    },
-                  ),
-                ),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 12),
-
-          // 第二行：加工费
-          Row(
-            children: [
-              // 加工费
-              Expanded(
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: tokens.cardBackground,
-                    borderRadius: BorderRadius.circular(tokens.borderRadius),
-                    border: Border.all(color: tokens.border, width: 1),
-                  ),
-                  child: TextField(
-                    controller: _processingFeeController,
-                    focusNode: _processingFeeFocusNode,
-                    decoration: InputDecoration(
-                      labelText: '加工费',
-                      prefixIcon: Icon(Icons.build_outlined,
-                          size: 18, color: tokens.textMuted),
-                      border: OutlineInputBorder(
-                        borderRadius:
-                            BorderRadius.circular(tokens.borderRadius),
-                        borderSide: BorderSide(color: tokens.border, width: 1),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius:
-                            BorderRadius.circular(tokens.borderRadius),
-                        borderSide:
-                            BorderSide(color: tokens.primaryAccent, width: 1),
-                      ),
-                      filled: true,
-                      fillColor: tokens.cardBackground,
-                      contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 2),
-                      labelStyle: TextStyle(color: colors.onSurfaceVariant),
-                    ),
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [amountInputFormatter],
-                    onTap: () {
-                      if (_processingFeeController.text == '0') {
-                        _processingFeeController.selection = TextSelection(
-                          baseOffset: 0,
-                          extentOffset: _processingFeeController.text.length,
-                        );
-                      }
-                    },
-                    onChanged: (value) {
-                      setState(() {
-                        // 触发UI更新以重新计算欠费金额
-                      });
-                    },
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-
-              // 收费方式
-              Expanded(
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: tokens.cardBackground,
-                    borderRadius: BorderRadius.circular(tokens.borderRadius),
-                    border: Border.all(color: tokens.border, width: 1),
-                  ),
-                  child: CompactDropdownFormField<String>(
-                    value: FinancialPaymentMethodHelper.uiValue(_paymentMethod),
-                    hint: Text(
-                      '未选择',
-                      style: TextStyle(color: tokens.textMuted),
-                    ),
-                    decoration: InputDecoration(
-                      labelText: '收费方式',
-                      prefixIcon: Icon(Icons.payment_outlined,
-                          size: 18, color: tokens.textMuted),
-                      border: OutlineInputBorder(
-                        borderRadius:
-                            BorderRadius.circular(tokens.borderRadius),
-                        borderSide: BorderSide(color: tokens.border, width: 1),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius:
-                            BorderRadius.circular(tokens.borderRadius),
-                        borderSide:
-                            BorderSide(color: tokens.primaryAccent, width: 1),
-                      ),
-                      filled: true,
-                      fillColor: tokens.cardBackground,
-                      contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 2),
-                      labelStyle: TextStyle(color: colors.onSurfaceVariant),
-                    ),
-                    menuMaxHeight: 160,
-                    borderRadius: tokens.borderRadius,
-                    selectedItemBuilder: (context, method) =>
-                        _buildPaymentMethodItem(method, tokens),
-                    items: FinancialPaymentMethodHelper.dropdownMethods
-                        .map(
-                          (method) => CompactDropdownItem<String>(
-                            value: method,
-                            child: _buildPaymentMethodItem(method, tokens),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (value) {
-                      if (value == null) return;
-                      setState(() {
-                        _paymentMethod = value;
-                      });
-                    },
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPaymentMethodItem(String method, AppThemeTokens tokens) {
-    return Row(
-      children: [
-        if (method == FinancialPaymentMethodHelper.nonePaymentMethod)
-          Icon(
-            Icons.do_not_disturb_alt,
-            size: 16,
-            color: tokens.textMuted,
-          )
-        else
-          SizedBox(
-            width: 16,
-            height: 16,
-            child: Image.asset(
-              FinancialPaymentMethodHelper.iconAssetPath(method),
-              fit: BoxFit.contain,
-            ),
-          ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            method == FinancialPaymentMethodHelper.nonePaymentMethod
-                ? '无'
-                : FinancialPaymentMethodHelper.displayNameOrDefault(method),
-            maxLines: 1,
-            softWrap: false,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-      ],
-    );
-  }
-
   // 构建备注信息区域
 
   Widget _buildNotesSection(AppThemeTokens tokens, ColorScheme colors) {
@@ -855,6 +452,9 @@ class _FinancialFormDialogState extends State<FinancialFormDialog>
               decoration: InputDecoration(
                 labelText: '备注',
                 hintText: '其他说明信息',
+                hintStyle: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: tokens.textMuted,
+                    ),
                 prefixIcon: Icon(Icons.notes_outlined,
                     size: 18, color: tokens.textMuted),
                 border: OutlineInputBorder(
@@ -869,7 +469,9 @@ class _FinancialFormDialogState extends State<FinancialFormDialog>
                 fillColor: tokens.cardBackground,
                 contentPadding:
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-                labelStyle: TextStyle(color: colors.onSurfaceVariant),
+                labelStyle: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
               ),
               maxLines: 3,
             ),
@@ -941,24 +543,6 @@ class _FinancialFormDialogState extends State<FinancialFormDialog>
     }
   }
 
-  // 选择收费日期
-
-  Future<void> _selectChargeDate() async {
-    final date = await ModernDatePickerDialog.show(
-      context,
-      initialDate: DateTime.now(),
-      firstDate: DateTime(2020),
-      lastDate: DateTime.now().add(const Duration(days: 365)),
-      title: '选择收费日期',
-    );
-
-    if (date != null) {
-      setState(() {
-        _chargeDateController.text = DateFormat('yyyy-MM-dd').format(date);
-      });
-    }
-  }
-
   // 保存记录
   Future<void> _saveRecord() => runReplicaEdit(_persistReplicaForm);
 
@@ -980,9 +564,11 @@ class _FinancialFormDialogState extends State<FinancialFormDialog>
       return;
     }
 
-    if (_treatmentItemsController.text.trim().isEmpty) {
+    final itemError =
+        FinancialItemInput.validateName(_treatmentItemsController.text);
+    if (itemError != null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('请输入收费项目名称')),
+        SnackBar(content: Text(itemError)),
       );
       return;
     }
@@ -1027,18 +613,13 @@ class _FinancialFormDialogState extends State<FinancialFormDialog>
             itemName: _treatmentItemsController.text.trim(),
             paymentMethod:
                 FinancialPaymentMethodHelper.toStorageValue(_paymentMethod),
-            itemPrice: double.tryParse(_receivableAmountController.text
-                    .replaceAll('¥', '')
-                    .trim()) ??
-                0.0,
-            processingFee: double.tryParse(
-                    _processingFeeController.text.replaceAll('¥', '').trim()) ??
-                0.0,
+            itemPrice: FinancialItemInput.parseAmount(
+                _receivableAmountController.text),
+            processingFee:
+                FinancialItemInput.parseAmount(_processingFeeController.text),
             quantity: 1,
-            totalPrice: double.tryParse(_collectedAmountController.text
-                    .replaceAll('¥', '')
-                    .trim()) ??
-                0.0,
+            totalPrice:
+                FinancialItemInput.parseAmount(_collectedAmountController.text),
             chargeDate: selectedDate,
             createdAt: target?.createdAt ?? now,
             updatedAt: now);
@@ -1098,19 +679,13 @@ class _FinancialFormDialogState extends State<FinancialFormDialog>
                 paymentMethod: FinancialPaymentMethodHelper.toStorageValue(
                   _paymentMethod,
                 ),
-                itemPrice: double.tryParse(_receivableAmountController.text
-                        .replaceAll('¥', '')
-                        .trim()) ??
-                    0.0,
-                processingFee: double.tryParse(_processingFeeController.text
-                        .replaceAll('¥', '')
-                        .trim()) ??
-                    0.0,
+                itemPrice: FinancialItemInput.parseAmount(
+                    _receivableAmountController.text),
+                processingFee: FinancialItemInput.parseAmount(
+                    _processingFeeController.text),
                 quantity: 1,
-                totalPrice: double.tryParse(_collectedAmountController.text
-                        .replaceAll('¥', '')
-                        .trim()) ??
-                    0.0,
+                totalPrice: FinancialItemInput.parseAmount(
+                    _collectedAmountController.text),
                 chargeDate: selectedDate,
                 createdAt: itemToUpdate.createdAt,
                 updatedAt: DateTime.now(),
@@ -1124,19 +699,13 @@ class _FinancialFormDialogState extends State<FinancialFormDialog>
                 paymentMethod: FinancialPaymentMethodHelper.toStorageValue(
                   _paymentMethod,
                 ),
-                itemPrice: double.tryParse(_receivableAmountController.text
-                        .replaceAll('¥', '')
-                        .trim()) ??
-                    0.0,
-                processingFee: double.tryParse(_processingFeeController.text
-                        .replaceAll('¥', '')
-                        .trim()) ??
-                    0.0,
+                itemPrice: FinancialItemInput.parseAmount(
+                    _receivableAmountController.text),
+                processingFee: FinancialItemInput.parseAmount(
+                    _processingFeeController.text),
                 quantity: 1,
-                totalPrice: double.tryParse(_collectedAmountController.text
-                        .replaceAll('¥', '')
-                        .trim()) ??
-                    0.0,
+                totalPrice: FinancialItemInput.parseAmount(
+                    _collectedAmountController.text),
                 chargeDate: selectedDate,
                 createdAt: DateTime.now(),
                 updatedAt: DateTime.now(),
@@ -1184,18 +753,13 @@ class _FinancialFormDialogState extends State<FinancialFormDialog>
             paymentMethod: FinancialPaymentMethodHelper.toStorageValue(
               _paymentMethod,
             ),
-            itemPrice: double.tryParse(_receivableAmountController.text
-                    .replaceAll('¥', '')
-                    .trim()) ??
-                0.0,
-            processingFee: double.tryParse(
-                    _processingFeeController.text.replaceAll('¥', '').trim()) ??
-                0.0,
+            itemPrice: FinancialItemInput.parseAmount(
+                _receivableAmountController.text),
+            processingFee:
+                FinancialItemInput.parseAmount(_processingFeeController.text),
             quantity: 1,
-            totalPrice: double.tryParse(_collectedAmountController.text
-                    .replaceAll('¥', '')
-                    .trim()) ??
-                0.0,
+            totalPrice:
+                FinancialItemInput.parseAmount(_collectedAmountController.text),
             chargeDate: selectedDate,
             createdAt: DateTime.now(),
             updatedAt: DateTime.now(),
@@ -1242,19 +806,13 @@ class _FinancialFormDialogState extends State<FinancialFormDialog>
               paymentMethod: FinancialPaymentMethodHelper.toStorageValue(
                 _paymentMethod,
               ),
-              itemPrice: double.tryParse(_receivableAmountController.text
-                      .replaceAll('¥', '')
-                      .trim()) ??
-                  0.0,
-              processingFee: double.tryParse(_processingFeeController.text
-                      .replaceAll('¥', '')
-                      .trim()) ??
-                  0.0,
+              itemPrice: FinancialItemInput.parseAmount(
+                  _receivableAmountController.text),
+              processingFee:
+                  FinancialItemInput.parseAmount(_processingFeeController.text),
               quantity: 1,
-              totalPrice: double.tryParse(_collectedAmountController.text
-                      .replaceAll('¥', '')
-                      .trim()) ??
-                  0.0,
+              totalPrice: FinancialItemInput.parseAmount(
+                  _collectedAmountController.text),
               chargeDate: selectedDate,
               createdAt: DateTime.now(),
               updatedAt: DateTime.now(),

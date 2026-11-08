@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:dentist_app/models/database_models.dart';
-import 'package:dentist_app/utils/pinyin_util.dart';
+import 'package:dentist_app/utils/patient_search.dart';
 import 'dart:async';
 import '../../../utils/app_logger.dart';
 import 'patient_picker_dialog.dart';
@@ -120,36 +120,11 @@ class PatientSelectionDialogState extends State<PatientSelectionDialog> {
         _filteredPatients = List.from(widget.patients);
       } else {
         _filteredPatients =
-            widget.patients.where((patient) {
-              final queryLower = query.toLowerCase();
-
-              final nameMatch = patient.name.toLowerCase().contains(queryLower);
-              final phoneMatch = patient.phone.toLowerCase().contains(
-                queryLower,
-              );
-
-              bool pinyinMatch = false;
-              bool initialsMatch = false;
-
-              if (patient.name.isNotEmpty) {
-                try {
-                  final pinyin =
-                      PinyinUtil.toPinyin(
-                        patient.name,
-                        separator: '',
-                      ).toLowerCase();
-                  final initials =
-                      PinyinUtil.getInitials(patient.name).toLowerCase();
-
-                  pinyinMatch = pinyin.contains(queryLower);
-                  initialsMatch = initials.contains(queryLower);
-                } catch (e) {
-                  AppLogger.info('拼音搜索错误: $e');
-                }
-              }
-
-              return nameMatch || phoneMatch || pinyinMatch || initialsMatch;
-            }).toList();
+            widget.patients
+                .where(
+                  (patient) => PatientSearch.matchesPatient(patient, query),
+                )
+                .toList();
       }
     });
   }

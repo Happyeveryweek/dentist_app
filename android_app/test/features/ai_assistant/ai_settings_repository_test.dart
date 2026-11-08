@@ -17,7 +17,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  test('建表前已存本地的 Key，建表后新增到主库，再次保存更新同一条记录', () async {
+  test('缺表只保留本机配置草稿，建表后写主库并更新同一条记录', () async {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
     final root = await Directory.systemTemp.createTemp('ai-key-save-');
@@ -61,7 +61,7 @@ void main() {
         ),
         '本地已保存，主库尚未建表',
       );
-      final local = (await cache.query('ai_provider_settings')).single;
+      expect(await cache.query('ai_provider_settings'), isEmpty);
       expect(
         await cache.query(
           'app_local_row_state',
@@ -72,12 +72,6 @@ void main() {
       );
       final table = registry.require('ai_provider_settings');
       await primary.database.execute(registry.createTableSql(table));
-      // 保证主库分配的 ID 与旧本地自增 ID 不同。
-      await primary.database.insert('ai_provider_settings', {
-        ...local,
-        'id': 7,
-        'device_id': 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee',
-      });
       expect(
         await repository.save(
           session: session,
@@ -92,10 +86,14 @@ void main() {
       );
       expect(rows, hasLength(1));
       final serverId = rows.single['id'];
-      expect(serverId, isNot(local['id']));
+      expect(serverId, isA<int>());
       expect((await repository.load(session))?.apiKey, 'test-key-before-table');
       expect(
-        await repository.save(session: session, apiKey: 'test-key-replaced'),
+        await repository.save(
+          session: session,
+          apiKey: 'test-key-replaced',
+          reasoningEffort: 'high',
+        ),
         '主库已确认',
       );
       rows = await primary.database.query(
@@ -106,6 +104,14 @@ void main() {
       expect(rows, hasLength(1));
       expect(rows.single['id'], serverId);
       expect((await repository.load(session))?.apiKey, 'test-key-replaced');
+      // 重建仓库后也能回填本机偏好，不需要新增数据库列。
+      expect(
+        (await AiSettingsRepository(
+          repository.cipher,
+        ).load(session))?.reasoningEffort,
+        'high',
+      );
+      expect(rows.single.containsKey('reasoning_effort'), isFalse);
       expect(
         rows.single['key_ciphertext'],
         isNot(contains('test-key-replaced')),

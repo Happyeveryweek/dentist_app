@@ -132,6 +132,7 @@ class LocalBackupEntry {
     required this.verified,
     this.directoryUri,
     this.documentName,
+    this.grouped = false,
   });
 
   final String path;
@@ -145,6 +146,7 @@ class LocalBackupEntry {
   final bool verified;
   final String? directoryUri;
   final String? documentName;
+  final bool grouped;
 }
 
 class LocalBackupException implements Exception {
@@ -215,7 +217,11 @@ class LocalBackupService {
     final tree = settings.directoryUri;
     if (tree == null) return '应用内部目录（默认）';
     await BackupDirectory.invoke<String>('check', {'tree': tree});
-    return '${settings.directoryLabel ?? '已选文件夹'}/dentist_app_backups/${target.name}';
+    final selected = BackupDirectory.displayTreePath(
+      tree,
+      label: settings.directoryLabel,
+    );
+    return '$selected/dentist_app_backups/${target.name}';
   }
 
   /// 当前对象的源文件；未配置或文件不存在时返回 null。
@@ -274,6 +280,7 @@ class LocalBackupService {
         'target': target.name,
         'name': name,
         'directory': stage.path,
+        'grouped': true,
       });
       if (uri == null || Uri.tryParse(uri)?.scheme != 'content') {
         throw LocalBackupException('备份未返回有效文件，未记录为成功');
@@ -290,6 +297,7 @@ class LocalBackupService {
         verified: true,
         directoryUri: tree,
         documentName: name,
+        grouped: true,
       );
     } finally {
       await stage.delete(recursive: true);
@@ -306,9 +314,21 @@ class LocalBackupService {
     if (source == null) {
       throw LocalBackupException('${target.label}尚未配置或文件不存在');
     }
-    final dir = stagingDirectory ?? await directory(target);
+    var dir = stagingDirectory ?? await directory(target);
     await Directory(dir).create(recursive: true);
     final created = _now();
+    if (stagingDirectory == null) {
+      reservedNames = {
+        ...reservedNames,
+        await for (final entity in Directory(dir).list(followLinks: false))
+          entity is Directory
+              ? '${p.basename(entity.path)}.sqlite'
+              : p.basename(entity.path),
+      };
+      final next = await nextBackupFilePath(dir, target.name, created);
+      dir = p.join(dir, p.basenameWithoutExtension(next));
+      await Directory(dir).create();
+    }
     String file;
     if (target == LocalBackupTarget.replica) {
       file = await ReplicaBackupService().backup(
@@ -392,14 +412,28 @@ class LocalBackupService {
     final dir = Directory(await directory(target));
     if (!await dir.exists()) return const [];
     final entries = <LocalBackupEntry>[];
-    await for (final f in dir.list()) {
-      if (f is! File || !f.path.endsWith('.meta.json')) continue;
+    final metadataFiles = <File>[];
+    await for (final entity in dir.list(followLinks: false)) {
+      if (entity is File && entity.path.endsWith('.meta.json')) {
+        metadataFiles.add(entity);
+      } else if (entity is Directory &&
+          isBackupFileName('${p.basename(entity.path)}.sqlite', target.name)) {
+        final meta = File(
+          p.join(entity.path, '${p.basename(entity.path)}.sqlite.meta.json'),
+        );
+        if (await meta.exists()) metadataFiles.add(meta);
+      }
+    }
+    for (final f in metadataFiles) {
       final file = f.path.substring(0, f.path.length - '.meta.json'.length);
       if (!isBackupFileName(p.basename(file), target.name)) continue;
       try {
         final meta = jsonDecode(await f.readAsString()) as Map;
         final data = File(file);
-        var ok = await data.exists();
+        var ok =
+            await data.exists() &&
+            (target != LocalBackupTarget.replica ||
+                await File('$file.manifest.json').exists());
         if (ok && verify) {
           ok =
               sha256.convert(await data.readAsBytes()).toString() ==
@@ -481,6 +515,7 @@ class LocalBackupService {
         verified: ok,
         directoryUri: tree,
         documentName: name,
+        grouped: row['grouped'] == true,
       );
       if (ok && verify) {
         ok = await _withLocalEntry(
@@ -499,6 +534,7 @@ class LocalBackupService {
           verified: ok,
           directoryUri: tree,
           documentName: name,
+          grouped: entry.grouped,
         );
       }
       entries.add(entry);
@@ -524,6 +560,7 @@ class LocalBackupService {
         'target': entry.target.name,
         'name': name,
         'directory': stage.path,
+        'grouped': entry.grouped,
       });
       return await action(
         LocalBackupEntry(
@@ -547,12 +584,19 @@ class LocalBackupService {
         'tree': entry.directoryUri,
         'target': entry.target.name,
         'name': entry.documentName,
+        'grouped': entry.grouped,
       });
       return;
     }
     for (final suffix in ['.meta.json', '', '.manifest.json']) {
       final f = File('${entry.path}$suffix');
       if (await f.exists()) await f.delete();
+    }
+    final parent = Directory(p.dirname(entry.path));
+    if (p.basename(parent.path) == p.basenameWithoutExtension(entry.path) &&
+        await parent.exists() &&
+        await parent.list().isEmpty) {
+      await parent.delete();
     }
   }
 

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:dentist_app_windows/utils/datetime_formatter.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:dentist_app_windows/models/financial_item.dart';
@@ -122,7 +123,9 @@ void main() {
                             'updated_at': '2022-01-02 00:00:00'
                           }),
             ]);
-        await session.cache.update(
+        // 旧格式存在于主库；副本不是可以先行修改的业务写入目标。
+        final primary = (session.store as SqlitePrimaryStore).database;
+        await primary.update(
             childTable,
             {
               'created_at': '2022/1/2 00:00:00',
@@ -131,6 +134,8 @@ void main() {
             where: '$parentColumn = ?',
             whereArgs: [id]);
         final old = await session.cache.query(childTable,
+            where: '$parentColumn = ?', whereArgs: [id], orderBy: 'id');
+        final rawOld = await primary.query(childTable,
             where: '$parentColumn = ?', whereArgs: [id], orderBy: 'id');
         final first = old.first, second = old.last;
 
@@ -186,6 +191,14 @@ void main() {
         }
 
         await save(true);
+        for (final original in rawOld) {
+          expect(
+              (await primary.query(childTable,
+                      where: 'id = ?', whereArgs: [original['id']]))
+                  .single,
+              original,
+              reason: '在线追加不能改写主库原始旧日期及其他明细');
+        }
         for (final original in old) {
           final row = (await session.cache.query(childTable,
                   where: 'id = ?', whereArgs: [original['id']]))
@@ -193,6 +206,16 @@ void main() {
           expect(row, original, reason: '追加明细不得重写旧明细');
         }
         await save(false);
+        expect(
+            (await primary.query(childTable,
+                    where: 'id = ?', whereArgs: [rawOld.last['id']]))
+                .single,
+            rawOld.last);
+        expect(
+            (await primary.query(childTable,
+                    where: 'id = ?', whereArgs: [rawOld.first['id']]))
+                .single['created_at'],
+            rawOld.first['created_at']);
         final other = (await session.cache
                 .query(childTable, where: 'id = ?', whereArgs: [second['id']]))
             .single;
@@ -206,7 +229,13 @@ void main() {
             'total_price',
             'updated_at'
           }.contains(entry.key)) {
-            expect(changed[entry.key], entry.value, reason: entry.key);
+            if (entry.key == 'created_at') {
+              expect(DateTimeFormatter.fromStored(changed[entry.key]),
+                  DateTimeFormatter.fromStored(entry.value),
+                  reason: entry.key);
+            } else {
+              expect(changed[entry.key], entry.value, reason: entry.key);
+            }
           }
         }
       } finally {
@@ -254,6 +283,5 @@ Future<(PatientSyncSession, Directory)> _openAuditSession() async {
   final session =
       (await SyncSessionFactory.attachFromConfigDirectory(config.path))!;
   await session.recoverAfterAuthentication(1);
-  session.markOffline('isolated-audit-only');
   return (session, root);
 }

@@ -66,6 +66,22 @@ class FinancialItemService {
     });
   }
 
+  Future<Map<int, List<FinancialItem>>> getFinancialItemsByRecordIds(
+    List<int> recordIds,
+  ) async {
+    if (recordIds.isEmpty) return {};
+    final wrapper = _dbWrapper;
+    if (wrapper == null) return {};
+    return wrapper.wrapOperation('getFinancialItemsByRecordIds', () async {
+      await _dataSourceService.ensureFinancialRecordsTableExists(
+        dataSourceType: _dataSourceType,
+        sqliteDatabase: _database,
+        mysqlConnection: _currentMysqlConnection,
+      );
+      return _currentDataSource.getFinancialItemsByRecordIds(recordIds);
+    });
+  }
+
   /// 添加财务项目明细
   Future<int> addFinancialItem(
     FinancialItem item, {

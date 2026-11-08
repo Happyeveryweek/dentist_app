@@ -43,6 +43,8 @@ abstract class FinancialDataSource {
 
   /// 获取某患者最近更新的财务记录
   Future<FinancialRecord?> getLatestRecordForPatient(int patientId);
+  Future<Map<int, FinancialRecord>> getLatestRecordsForPatients(
+      List<int> patientIds);
 
   /// 按患者ID获取全部财务记录
   Future<List<FinancialRecord>> getFinancialRecordsByPatientId(int patientId);

@@ -22,6 +22,89 @@ Map<String, Object?> _body(String model, {bool schema = true}) =>
     );
 
 void main() {
+  test('各服务商按选择发送推理强度，默认行为保留', () {
+    for (final provider in AiProvider.values) {
+      final base =
+          provider == AiProvider.custom
+              ? 'https://example.com/v1'
+              : aiPresetOf(provider).baseUrl;
+      for (final effort in aiReasoningEffortsFor(provider)) {
+        final chat = buildChatBody(
+          _body('custom-vision-model'),
+          uri: chatCompletionsUri(base),
+          thinking: true,
+          reasoningEffort: effort,
+        );
+        expect(chat['model'], 'custom-vision-model');
+        expect(chat['reasoning_effort'], effort);
+        if (provider == AiProvider.deepseek) {
+          expect(chat['thinking'], {
+            'type': effort == 'none' ? 'disabled' : 'enabled',
+          });
+        } else if (provider == AiProvider.minimax || effort == 'minimal') {
+          expect(chat.containsKey('thinking'), isFalse);
+        }
+      }
+    }
+    expect(
+      () => buildChatBody(
+        _body(aiMiniMaxModel),
+        uri: chatCompletionsUri(aiMiniMaxBaseUrl),
+        reasoningEffort: 'none',
+      ),
+      throwsA(isA<AiCallException>()),
+    );
+    expect(
+      adaptRequestBody(
+        Uri.parse('https://example.com/v1/responses'),
+        _body('vision'),
+        reasoningEffort: 'high',
+      )['reasoning'],
+      {'effort': 'high'},
+    );
+  });
+
+  test('普通和流式请求都使用选定强度，Responses 回退也保留', () async {
+    final sent = <Map<String, dynamic>>[];
+    final client = AiClient(
+      post: (_, __, body) async {
+        sent.add(jsonDecode(body) as Map<String, dynamic>);
+        return const AiHttpResponse(
+          200,
+          '{"choices":[{"message":{"content":"ok"}}],"output_text":"ok"}',
+        );
+      },
+    );
+    for (final base in [
+      aiDefaultBaseUrl,
+      aiMiniMaxBaseUrl,
+      aiDoubaoBaseUrl,
+      'https://example.com/v1',
+      'https://example.com/v1/responses',
+    ]) {
+      await client.respond(
+        apiKey: 'test-key',
+        baseUrl: base,
+        body: _body('selected-model'),
+        reasoningEffort: 'high',
+      );
+      await client.respondStreaming(
+        apiKey: 'test-key',
+        baseUrl: base,
+        body: _body('selected-model'),
+        reasoningEffort: 'high',
+        thinking: false,
+      );
+    }
+    for (final body in sent) {
+      expect(body['model'], 'selected-model');
+      expect(
+        body['reasoning_effort'] ?? (body['reasoning'] as Map?)?['effort'],
+        'high',
+      );
+    }
+  });
+
   test('服务商识别与预设', () {
     expect(aiProviderOf('https://api.deepseek.com'), AiProvider.deepseek);
     expect(aiProviderOf(aiMiniMaxBaseUrl), AiProvider.minimax);
@@ -45,7 +128,7 @@ void main() {
   });
 
   test(
-    'MiniMax 请求：无 thinking、reasoning_effort=medium、无 response_format，图片 data URL',
+    'MiniMax 默认低推理：无 thinking、reasoning_effort=low、无 response_format，图片 data URL',
     () {
       final uri = chatCompletionsUri(aiMiniMaxBaseUrl);
       final chat = buildChatBody(
@@ -54,7 +137,7 @@ void main() {
         thinking: true,
       );
       expect(chat.containsKey('thinking'), isFalse);
-      expect(chat['reasoning_effort'], 'medium');
+      expect(chat['reasoning_effort'], 'low');
       expect(chat.containsKey('response_format'), isFalse);
       final user = (chat['messages'] as List).last as Map;
       final parts = user['content'] as List;
@@ -72,34 +155,84 @@ void main() {
     },
   );
 
-  test('DeepSeek 请求保持不变：thinking 开关 + response_format，无 reasoning_effort', () {
+  test('DeepSeek 默认开启低推理并保留 response_format，手选关闭仍生效', () {
     final uri = chatCompletionsUri(aiDefaultBaseUrl);
     final chat = buildChatBody(_body(aiDefaultModel), uri: uri);
-    expect(chat['thinking'], {'type': 'disabled'});
+    expect(chat['thinking'], {'type': 'enabled'});
     expect(chat['response_format'], {'type': 'json_object'});
-    expect(chat.containsKey('reasoning_effort'), isFalse);
+    expect(chat['reasoning_effort'], 'low');
+    final disabled = buildChatBody(
+      _body(aiDefaultModel),
+      uri: uri,
+      reasoningEffort: 'none',
+    );
+    expect(disabled['thinking'], {'type': 'disabled'});
+    expect(disabled['reasoning_effort'], 'none');
   });
 
-  test('豆包请求：默认无 thinking、reasoning_effort=minimal + response_format，图片 data URL', () {
-    expect(aiDoubaoEnableThinking, isFalse);
-    final uri = chatCompletionsUri(aiDoubaoBaseUrl);
-    final chat = buildChatBody(_body(aiDoubaoModel), uri: uri, thinking: false);
-    expect(chat.containsKey('thinking'), isFalse);
-    expect(chat['reasoning_effort'], aiDoubaoDisableReasoningEffort);
-    expect(chat['response_format'], {'type': 'json_object'});
-    expect(chat['model'], aiDoubaoModel);
-    final user = (chat['messages'] as List).last as Map;
-    final parts = user['content'] as List;
-    expect(
-      parts,
-      contains(
-        equals({
-          'type': 'image_url',
-          'image_url': {'url': 'data:image/jpeg;base64,QUJD'},
-        }),
-      ),
+  test('DeepSeek 和 MiniMax 默认普通与流式调用均发送 low，手选 medium 不覆盖', () async {
+    final sent = <Map<String, dynamic>>[];
+    final client = AiClient(
+      post: (_, __, body) async {
+        sent.add(jsonDecode(body) as Map<String, dynamic>);
+        return const AiHttpResponse(
+          200,
+          '{"choices":[{"message":{"content":"ok"}}]}',
+        );
+      },
     );
+    for (final base in [aiDefaultBaseUrl, aiMiniMaxBaseUrl]) {
+      await client.respond(
+        apiKey: 'fake-key',
+        baseUrl: base,
+        body: _body('vision'),
+      );
+      await client.respondStreaming(
+        apiKey: 'fake-key',
+        baseUrl: base,
+        body: _body('vision'),
+      );
+    }
+    expect(sent, hasLength(4));
+    expect(sent.map((body) => body['reasoning_effort']), everyElement('low'));
+    expect(aiReasoningDefaultLabel(AiProvider.deepseek), '默认（低推理，low）');
+    expect(aiReasoningDefaultLabel(AiProvider.minimax), '默认（低推理，low）');
+    await client.respond(
+      apiKey: 'fake-key',
+      baseUrl: aiMiniMaxBaseUrl,
+      body: _body(aiMiniMaxModel),
+      reasoningEffort: 'medium',
+    );
+    expect(sent.last['reasoning_effort'], 'medium');
   });
+
+  test(
+    '豆包请求：默认无 thinking、reasoning_effort=minimal + response_format，图片 data URL',
+    () {
+      expect(aiDoubaoEnableThinking, isFalse);
+      final uri = chatCompletionsUri(aiDoubaoBaseUrl);
+      final chat = buildChatBody(
+        _body(aiDoubaoModel),
+        uri: uri,
+        thinking: false,
+      );
+      expect(chat.containsKey('thinking'), isFalse);
+      expect(chat['reasoning_effort'], aiDoubaoDisableReasoningEffort);
+      expect(chat['response_format'], {'type': 'json_object'});
+      expect(chat['model'], aiDoubaoModel);
+      final user = (chat['messages'] as List).last as Map;
+      final parts = user['content'] as List;
+      expect(
+        parts,
+        contains(
+          equals({
+            'type': 'image_url',
+            'image_url': {'url': 'data:image/jpeg;base64,QUJD'},
+          }),
+        ),
+      );
+    },
+  );
 
   test('MiniMax/豆包 300 秒，DeepSeek 仍是 180 秒', () {
     const base = Duration(seconds: 180);
@@ -117,11 +250,22 @@ void main() {
           'type': 'invalid_request_error',
         },
       }, httpStatus: 400),
-      allOf(contains('HTTP 400'), contains('InvalidParameter'), contains('model does not exist')),
+      allOf(
+        contains('HTTP 400'),
+        contains('InvalidParameter'),
+        contains('model does not exist'),
+      ),
     );
     expect(
-      openAiStyleError({'code': 'AccountOverdueError', 'message': '欠费'}, httpStatus: 403),
-      allOf(contains('HTTP 403'), contains('AccountOverdueError'), contains('欠费')),
+      openAiStyleError({
+        'code': 'AccountOverdueError',
+        'message': '欠费',
+      }, httpStatus: 403),
+      allOf(
+        contains('HTTP 403'),
+        contains('AccountOverdueError'),
+        contains('欠费'),
+      ),
     );
     expect(openAiStyleError({'choices': []}), isNull);
   });
@@ -161,10 +305,7 @@ void main() {
     );
 
     await expectLater(
-      AiClient(
-        timeout: const Duration(milliseconds: 30),
-        post: null,
-      ).respond(
+      AiClient(timeout: const Duration(milliseconds: 30), post: null).respond(
         apiKey: 'ark-key',
         baseUrl: 'https://example.invalid/v1',
         body: _body('m'),
@@ -173,7 +314,12 @@ void main() {
         isA<AiCallException>().having(
           (e) => e.message,
           'message',
-          anyOf(contains('超时'), contains('连接'), contains('网络'), contains('TLS')),
+          anyOf(
+            contains('超时'),
+            contains('连接'),
+            contains('网络'),
+            contains('TLS'),
+          ),
         ),
       ),
     );

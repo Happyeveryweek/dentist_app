@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../widgets/brand/brand_color_icon.dart';
+import '../widgets/brand/brand_module_icon.dart';
 import 'package:provider/provider.dart';
 import '../providers/medical_record_provider.dart';
 import '../models/medical_record_template.dart';
@@ -182,26 +184,14 @@ class _MedicalManagementScreenState extends State<MedicalManagementScreen>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final tokens = context.tokens;
     return Scaffold(
       backgroundColor: context.tokens.pageBackground,
       appBar: AppBar(
-        title: Row(
+        title: const Row(
           children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                gradient: context.tokens.primaryHeaderGradient,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(
-                Icons.medical_information_rounded,
-                color: tokens.cardBackground,
-                size: 24,
-              ),
-            ),
-            const SizedBox(width: 12),
-            const Text(
+            BrandModuleIcon.header(kind: BrandColorIconKind.medical),
+            SizedBox(width: 12),
+            Text(
               '病历管理',
               style: TextStyle(
                 fontWeight: FontWeight.bold,

@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../widgets/brand/brand_color_icon.dart';
+import '../widgets/brand/brand_module_icon.dart';
 import 'package:provider/provider.dart';
 import 'dart:convert';
 import '../models/material.dart' as material_models;
@@ -359,26 +361,13 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tokens;
-
     return Scaffold(
       appBar: AppBar(
-        title: Row(
+        title: const Row(
           children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                gradient: tokens.primaryHeaderGradient,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(
-                DentalIcons.pills,
-                color: tokens.cardBackground,
-                size: 24,
-              ),
-            ),
-            const SizedBox(width: 12),
-            const Text(
+            BrandModuleIcon.header(kind: BrandColorIconKind.materials),
+            SizedBox(width: 12),
+            Text(
               '材料管理',
               style: TextStyle(
                 fontWeight: FontWeight.bold,

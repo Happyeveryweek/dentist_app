@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../widgets/brand/brand_color_icon.dart';
+import '../widgets/brand/brand_module_icon.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 
@@ -93,20 +95,14 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
   late PatientCacheService _patientCacheService;
 
   bool _hasInitialized = false;
+  bool _loadScheduled = false;
+  int _loadRequest = 0;
 
   @override
   void initState() {
     super.initState();
     // 初始化患者缓存服务
     _patientCacheService = PatientCacheService();
-
-    // 延迟加载数据，给Provider足够的时间进行初始化
-    Future.delayed(const Duration(milliseconds: 100), () {
-      if (mounted && !_hasInitialized) {
-        _hasInitialized = true;
-        _loadData();
-      }
-    });
   }
 
   @override
@@ -332,9 +328,19 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
     Iterable<Map<String, dynamic>> rows,
   ) async {
     final result = <FinancialRecord>[];
-    for (final row in rows) {
-      final pid = row['patient_id'] as int;
-      final record = await financialProvider.getLatestRecordForPatient(pid);
+    final pageRows = rows.toList();
+    final patientIds = <int>[];
+    for (final row in pageRows) {
+      final id = row['patient_id'];
+      if (id is! int) throw StateError('收费聚合结果缺少有效患者 ID');
+      patientIds.add(id);
+    }
+    final latest = await financialProvider.getLatestRecordsForPatients(
+      patientIds,
+    );
+    for (var index = 0; index < pageRows.length; index++) {
+      final row = pageRows[index];
+      final record = latest[patientIds[index]];
       result.add(record ?? _buildFallbackRepresentativeRecordFromRow(row));
     }
     return result;
@@ -380,6 +386,7 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
   // 加载数据
   Future<void> _loadData({bool showLoading = true}) async {
     if (!mounted) return;
+    final request = ++_loadRequest;
 
     if (mounted && showLoading) {
       setState(() {
@@ -409,7 +416,7 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
         }
       }
 
-      if (!mounted) return;
+      if (!mounted || request != _loadRequest) return;
 
       if (_searchQuery.isNotEmpty &&
           filterPatientIds != null &&
@@ -482,9 +489,8 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
         final repRecords =
             await _buildRepresentativeRecords(financialProvider, rows);
 
+        if (!mounted || request != _loadRequest) return;
         _applyPatientAggregateMaps(rows);
-
-        if (!mounted) return;
         setState(() {
           _financialRecords = repRecords; // 仅一页代表记录
           _patients = patients;
@@ -547,7 +553,7 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
           ),
         ]);
 
-        if (!mounted) return;
+        if (!mounted || request != _loadRequest) return;
 
         final totalRecords = results[0] as int;
         final itemsWithDetails = results[1] as List<Map<String, dynamic>>;
@@ -564,6 +570,7 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
         );
         final patients = _decoratePatients(fetchedPatients);
 
+        if (!mounted || request != _loadRequest) return;
         setState(() {
           _financialRecords = [];
           _recordItemsMap = {};
@@ -600,7 +607,7 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
     } catch (e) {
       LogManager.e('FinancialManagementScreen', '❌ 加载数据失败', error: e);
 
-      if (!mounted) return;
+      if (!mounted || request != _loadRequest) return;
 
       setState(() {
         _isLoading = false;
@@ -681,25 +688,13 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
     return Scaffold(
       appBar: AppBar(
-        title: Row(
+        title: const Row(
           children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                gradient: context.tokens.primaryHeaderGradient,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(
-                Icons.account_balance_wallet,
-                color: colors.onPrimary,
-                size: 24,
-              ),
-            ),
-            const SizedBox(width: 12),
-            const Text(
+            BrandModuleIcon.header(kind: BrandColorIconKind.wallet),
+            SizedBox(width: 12),
+            Text(
               '财务管理',
               style: TextStyle(
                 fontWeight: FontWeight.bold,
@@ -755,11 +750,17 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
       ),
       body: Consumer<FinancialProvider>(
         builder: (context, financialProvider, child) {
-          if (financialProvider.financialsNeedRefresh) {
+          if ((!_hasInitialized || financialProvider.financialsNeedRefresh) &&
+              !_loadScheduled &&
+              financialProvider.initialized) {
+            _loadScheduled = true;
             WidgetsBinding.instance.addPostFrameCallback((_) {
+              _loadScheduled = false;
               if (mounted) {
-                _loadData(showLoading: false);
+                final initial = !_hasInitialized;
+                _hasInitialized = true;
                 financialProvider.resetFinancialsRefreshFlag();
+                _loadData(showLoading: initial);
               }
             });
           }

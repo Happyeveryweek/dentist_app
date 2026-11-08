@@ -103,6 +103,7 @@ PaperRow rebuildRow(
   address: row.address,
   phone: phone ?? row.phone,
   visitDate: visitDate ?? row.visitDate,
+  chargeDate: row.chargeDate,
   tooth: row.tooth,
   visitItem: row.visitItem,
   receivableText: receivableText ?? row.receivableText,
@@ -124,10 +125,12 @@ PaperRow rebuildRow(
   materialType: row.materialType,
   appointmentTime: row.appointmentTime,
   extraId: row.extraId,
+  recordNumber: row.recordNumber,
 );
 
 /// 发给模型修订用的完整行（与识别 schema 同名字段），便于精确只改一处。
 Map<String, Object?> paperRowJson(PaperRow row) => {
+  'recordNumber': row.recordNumber,
   'imageId': row.imageId,
   'rowIndex': row.rowIndex,
   'rawText': row.rawText,
@@ -137,6 +140,7 @@ Map<String, Object?> paperRowJson(PaperRow row) => {
   'address': row.address,
   'phone': row.phone,
   'visitDate': row.visitDate,
+  if (row.chargeDate != null) 'chargeDate': row.chargeDate,
   'tooth':
       row.tooth == null ? null : paperToothJson(row.tooth!, forModel: true),
   'visitItem': row.visitItem,

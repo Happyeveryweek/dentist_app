@@ -28,6 +28,18 @@ class MysqlCommandExecutor {
     );
   }
 
+  /// 只核对原操作回执，不执行或取消业务命令。
+  Future<SyncReceipt?> findReceipt(SyncCommand command) async {
+    _requireSameDatabase(command);
+    return store.readCommitted((tx) async {
+      await _lock(tx, null);
+      final existing = await tx.findReceipt(command.operationId);
+      if (existing == null) return null;
+      _requireSameReceipt(existing, command);
+      return _receiptFromStored(existing);
+    });
+  }
+
   Future<SyncReceipt> fence(
     SyncCommand command, {
     required int auditActorId,

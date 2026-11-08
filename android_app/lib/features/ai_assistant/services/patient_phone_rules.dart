@@ -45,3 +45,9 @@ List<String> patientPhoneValues(String? phoneData) {
   final plain = phoneData.trim();
   return plain.isEmpty ? const [] : [plain];
 }
+
+/// 展示库中的单个电话或 JSON 电话列表，不把存储格式显示给用户。
+String patientPhoneDisplay(String? phoneData, {String empty = '未填写'}) {
+  final phones = patientPhoneValues(phoneData);
+  return phones.isEmpty ? empty : phones.join('、');
+}

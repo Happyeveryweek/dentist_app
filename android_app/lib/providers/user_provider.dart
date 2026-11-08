@@ -1,5 +1,7 @@
 import '../services/data_sync/replica_data_sources.dart';
 import '../services/data_sync/replica_provider_mixin.dart';
+import '../services/data_sync/patient_sync_session.dart';
+import '../services/data_sync/sync_runtime.dart';
 import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:mysql1/mysql1.dart';
@@ -452,6 +454,8 @@ class UserProvider extends ChangeNotifier with ReplicaProviderMixin {
 
   // 用户登出
   void logout() {
+    final session = SyncRuntime.instance.session;
+    if (session is PatientSyncSession) session.revokeWriteAuthentication();
     AiAccountKeys.instance.clear();
     final previousUser = _currentUser;
     _sessionRevision++;

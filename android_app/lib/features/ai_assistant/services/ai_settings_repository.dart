@@ -23,6 +23,7 @@ class AiProviderConfig {
     required this.statusLabel,
     required this.apiKey,
     this.others = const {},
+    this.reasoningEffort,
   });
 
   /// 当前选用的服务商（由服务地址判断）。
@@ -32,6 +33,9 @@ class AiProviderConfig {
   final Map<AiProvider, AiSavedProvider> others;
   final String baseUrl;
   final String modelId;
+
+  /// 当前设备的推理偏好；null 沿用服务商默认行为，不更改同步表结构。
+  final String? reasoningEffort;
   final String? hint;
   final String statusLabel;
   final String? apiKey;
@@ -43,10 +47,12 @@ class AiSavedProvider {
     required this.modelId,
     required this.hint,
     required this.apiKey,
+    this.reasoningEffort,
   });
 
   final String baseUrl;
   final String modelId;
+  final String? reasoningEffort;
   final String? hint;
 
   /// 解不开时为 null（需要重新输入）。
@@ -207,6 +213,13 @@ class AiSettingsRepository {
     final active = byProvider.values.reduce(
       (a, b) => a.updatedAt.compareTo(b.updatedAt) >= 0 ? a : b,
     );
+    String? localEffort(_DecodedRow row) {
+      final local = locals[row.provider];
+      return local?.baseUrl == row.baseUrl && local?.modelId == row.modelId
+          ? local?.reasoningEffort
+          : null;
+    }
+
     final others = <AiProvider, AiSavedProvider>{};
     for (final entry in byProvider.entries) {
       if (entry.key == active.provider) continue;
@@ -215,6 +228,7 @@ class AiSettingsRepository {
         modelId: entry.value.modelId,
         hint: entry.value.hint,
         apiKey: entry.value.apiKey,
+        reasoningEffort: localEffort(entry.value),
       );
     }
     return AiProviderConfig(
@@ -224,6 +238,7 @@ class AiSettingsRepository {
       statusLabel: statusLabel,
       apiKey: active.apiKey,
       others: others,
+      reasoningEffort: localEffort(active),
     );
   }
 
@@ -288,6 +303,7 @@ class AiSettingsRepository {
                   ? aiPresetOf(entry.key).modelId
                   : entry.value.modelId,
           touchActive: false,
+          reasoningEffort: entry.value.reasoningEffort,
         );
         final row = await _findRow(session, entry.key);
         final decoded = row == null ? null : await _decodeRow(session, row);
@@ -385,6 +401,14 @@ class AiSettingsRepository {
         modelId: entry['modelId']?.toString() ?? '',
         hint: entry['hint']?.toString(),
         apiKey: key,
+        reasoningEffort:
+            entry['reasoningDatabaseUuid'] == session.databaseUuid &&
+                    entry['reasoningEffort'] is String &&
+                    aiReasoningEffortsFor(
+                      provider,
+                    ).contains(entry['reasoningEffort'])
+                ? entry['reasoningEffort'] as String
+                : null,
       );
     }
     return out;
@@ -395,6 +419,7 @@ class AiSettingsRepository {
     required String baseUrl,
     required String modelId,
     required AiKeySeal seal,
+    String? reasoningEffort,
   }) async {
     final raw = await _readOthers(session);
     raw[aiProviderOf(baseUrl).name] = {
@@ -403,6 +428,8 @@ class AiSettingsRepository {
       'hint': seal.hint,
       'ciphertext': seal.ciphertext,
       'nonce': seal.nonce,
+      'reasoningEffort': reasoningEffort,
+      'reasoningDatabaseUuid': session.databaseUuid,
     };
     await AtomicFileWriter.write(await _othersFile(session), jsonEncode(raw));
   }
@@ -422,6 +449,7 @@ class AiSettingsRepository {
     String? baseUrl,
     String? modelId,
     bool touchActive = true,
+    String? reasoningEffort,
   }) async {
     final seal = await (await _accountCipher(session)).seal(apiKey.trim());
     final now = DateTimeFormatter.toDbString(DateTime.now());
@@ -434,6 +462,7 @@ class AiSettingsRepository {
             ? aiDefaultModel
             : modelId.trim();
     final provider = aiProviderOf(url);
+    validateAiReasoningEffort(provider, reasoningEffort);
     final slot = slotFor(provider);
     var updatedAt = touchActive ? now : '2020-01-01 00:00:00';
     if (touchActive) {
@@ -458,6 +487,7 @@ class AiSettingsRepository {
       baseUrl: url,
       modelId: model,
       seal: await cipher.seal(apiKey.trim()),
+      reasoningEffort: reasoningEffort,
     );
     final existing = await _findRow(session, provider);
     final fields = <String, Object?>{
@@ -475,14 +505,6 @@ class AiSettingsRepository {
     };
     if (existing == null) {
       fields['created_at'] = now;
-      await session.cache.insert('ai_provider_settings', fields);
-    } else {
-      await session.cache.update(
-        'ai_provider_settings',
-        fields,
-        where: 'id = ?',
-        whereArgs: [existing['id']],
-      );
     }
     final primary = await _primaryReady(session);
     if (primary == false) return '本地已保存，主库尚未建表';
@@ -504,6 +526,7 @@ class AiSettingsRepository {
     }
     try {
       await session.saveAggregate(
+        requireOnline: true,
         type: CommandType.aiProviderSettingsSave,
         id: id,
         fields: replicaFields(session, 'ai_provider_settings', fields),
@@ -559,17 +582,13 @@ class AiSettingsRepository {
     }
     final primary = await _primaryReady(session);
     if (primary == false) {
-      await session.cache.delete(
-        'ai_provider_settings',
-        where: 'id = ?',
-        whereArgs: [localId],
-      );
-      return '本地已清除，主库尚未建表';
+      return '本机 Key 缓存已清除，主库记录尚未清除（主库缺表）';
     }
     final operationId = await _operationId(session, provider);
     final capture = SavedOperationCapture();
     try {
       await session.saveAggregate(
+        requireOnline: true,
         type: CommandType.aiProviderSettingsSave,
         id: localId,
         fields: const {},
@@ -591,20 +610,7 @@ class AiSettingsRepository {
     if (label == '主库已确认' || label == '写入失败') {
       await _clearOperation(session, provider);
     }
-    // 确保本机行已不在；同步失败时也去掉本地以免继续展示。
-    final still = await session.cache.query(
-      'ai_provider_settings',
-      where: 'id = ?',
-      whereArgs: [localId],
-    );
-    if (still.isNotEmpty) {
-      await session.cache.delete(
-        'ai_provider_settings',
-        where: 'id = ?',
-        whereArgs: [localId],
-      );
-    }
-    return label == '写入失败' ? '本地已清除，主库清除失败' : '已清除';
+    return label == '主库已确认' ? '已清除' : '清除结果待核实，本机 Key 缓存已清除';
   }
 
   Future<bool?> _primaryReady(PatientSyncSession session) async {

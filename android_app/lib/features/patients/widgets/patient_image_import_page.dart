@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:dentist_app/services/data_sync/write_entry_guard.dart';
 
 import '../../../models/database_models.dart';
 import '../../../widgets/toast_manager.dart';
@@ -66,6 +67,7 @@ class _PatientImageImportPageState extends State<PatientImageImportPage> {
   }
 
   Future<void> _submit() async {
+    if (!allowWriteEntry(context)) return;
     if (_busy) return;
     if (_files.isEmpty) {
       SuccessToastManager.showError(context, message: '请先选择图片');

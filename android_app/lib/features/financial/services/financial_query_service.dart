@@ -2,6 +2,7 @@ import '../../../models/financial_record.dart';
 import '../../../models/financial_item.dart';
 import '../../../utils/database_operation_wrapper.dart';
 import '../../../utils/datetime_formatter.dart';
+import '../../../utils/patient_search.dart';
 import 'financial_data_source_service.dart';
 import 'financial_permission_service.dart';
 import 'financial_connection_service.dart';
@@ -292,7 +293,8 @@ class FinancialQueryService {
         final noSpacePattern = '%${lowerKeyword.replaceAll(' ', '')}%';
         final conditions = <String>[
           'fr.patient_id IS NOT NULL',
-          '''(
+          if (!PatientSearch.needsNameFallback(trimmed))
+            '''(
             LOWER(COALESCE(p.name, '')) LIKE ?
             OR LOWER(COALESCE(p.name_pinyin, '')) LIKE ?
             OR LOWER(REPLACE(COALESCE(p.name_pinyin, ''), ' ', '')) LIKE ?
@@ -300,11 +302,19 @@ class FinancialQueryService {
           )''',
         ];
         final queryArgs = <dynamic>[
-          lowerPattern,
-          lowerPattern,
-          noSpacePattern,
-          lowerPattern,
+          if (!PatientSearch.needsNameFallback(trimmed)) ...[
+            lowerPattern,
+            lowerPattern,
+            noSpacePattern,
+            lowerPattern,
+          ],
         ];
+        bool matches(FinancialRecord record) => PatientSearch.matchesName(
+          record.patientName ?? '',
+          trimmed,
+          pinyin: record.patientNamePinyin,
+          initials: record.patientNameInitials,
+        );
 
         if (startDate != null && endDate != null) {
           conditions.add('DATE(fr.created_at) >= ?');
@@ -340,6 +350,7 @@ class FinancialQueryService {
           ''', queryArgs);
           return result
               .map((e) => FinancialRecord.fromMap(e, dataSource: 'sqlite'))
+              .where(matches)
               .toList();
         } else if (_dataSourceType == 'mysql') {
           final conn = _currentMysqlConnection;
@@ -389,6 +400,7 @@ class FinancialQueryService {
                       ),
                 }, dataSource: 'mysql'),
               )
+              .where(matches)
               .toList();
         }
         return [];

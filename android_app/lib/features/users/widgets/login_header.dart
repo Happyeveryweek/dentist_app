@@ -1,6 +1,6 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import '../../../widgets/app_color_icon.dart';
 
 /// 登录头部组件
 class LoginHeader extends StatelessWidget {
@@ -179,14 +179,14 @@ class LoginHeader extends StatelessWidget {
         const SizedBox(height: 4),
 
         // 装饰性图标
-        Row(
+        const Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            _DecorIcon(FontAwesomeIcons.tooth, Colors.blue.shade300),
-            const SizedBox(width: 12),
-            _DecorIcon(FontAwesomeIcons.teeth, Colors.indigo.shade300),
-            const SizedBox(width: 12),
-            _DecorIcon(FontAwesomeIcons.heartPulse, Colors.purple.shade300),
+            _DecorIcon(AppColorIconKind.tooth),
+            SizedBox(width: 12),
+            _DecorIcon(AppColorIconKind.calendar),
+            SizedBox(width: 12),
+            _DecorIcon(AppColorIconKind.heart),
           ],
         ),
       ],
@@ -196,10 +196,9 @@ class LoginHeader extends StatelessWidget {
 
 /// 装饰性图标组件
 class _DecorIcon extends StatelessWidget {
-  final FaIconData icon;
-  final Color color;
+  final AppColorIconKind icon;
 
-  const _DecorIcon(this.icon, this.color);
+  const _DecorIcon(this.icon);
 
   @override
   Widget build(BuildContext context) {
@@ -226,7 +225,7 @@ class _DecorIcon extends StatelessWidget {
               ),
             ],
           ),
-          child: Center(child: FaIcon(icon, color: Colors.white, size: 20)),
+          child: Center(child: AppColorIcon(kind: icon, size: 20)),
         ),
       ),
     );

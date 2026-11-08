@@ -19,6 +19,9 @@ import '../services/data_sync/sync_runtime.dart';
 import '../services/data_sync/sync_session_factory.dart';
 
 class SettingsProvider extends ChangeNotifier {
+  SettingsProvider(
+      {WindowsThemeVariant initialTheme = WindowsThemeVariant.medicalBlue})
+      : _windowsThemeVariant = initialTheme;
   // ==================== Service 实例 ====================
   final ConfigStorageService _configStorageService = ConfigStorageService();
   final BackupManagementService _backupManagementService =
@@ -44,7 +47,7 @@ class SettingsProvider extends ChangeNotifier {
   }
 
   // Windows 主题变体
-  WindowsThemeVariant _windowsThemeVariant = WindowsThemeVariant.medicalBlue;
+  WindowsThemeVariant _windowsThemeVariant;
   WindowsThemeVariant get windowsThemeVariant => _windowsThemeVariant;
 
   // 应用名称设置

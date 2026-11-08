@@ -18,7 +18,8 @@ import 'medical_management_screen.dart';
 import '../providers/database_provider.dart';
 import '../providers/user_provider.dart';
 import '../providers/patient_provider.dart';
-import '../widgets/dental_icons.dart';
+import '../widgets/brand/brand_color_icon.dart';
+import '../widgets/brand/brand_module_icon.dart';
 import '../utils/log_manager.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
 
@@ -67,71 +68,62 @@ class _HomeScreenState extends State<HomeScreen> {
     final tokens = context.tokens;
     _allNavItems = [
       NavigationItem(
-        icon: DentalIcons.chartPie,
-        selectedIcon: DentalIcons.chartPie,
+        icon: BrandColorIconKind.chart,
         label: '仪表盘',
         color: tokens.primaryAccent,
         moduleId: 'dashboard',
       ),
       NavigationItem(
-        icon: DentalIcons.hospitalUser,
-        selectedIcon: DentalIcons.hospitalUser,
+        icon: BrandColorIconKind.patient,
         label: '患者管理',
         color: tokens.secondaryAccent,
         moduleId: 'patients',
         requiredRole: 'admin',
       ),
       NavigationItem(
-        icon: DentalIcons.calendarCheck,
-        selectedIcon: DentalIcons.calendarCheck,
+        icon: BrandColorIconKind.calendar,
         label: '预约管理',
         color: tokens.info,
         moduleId: 'appointments',
         requiredRole: 'admin',
       ),
       NavigationItem(
-        icon: Icons.account_balance_wallet,
-        selectedIcon: Icons.account_balance_wallet,
+        icon: BrandColorIconKind.wallet,
         label: '财务管理',
         color: tokens.success,
         moduleId: 'financial',
         requiredRole: 'admin',
       ),
       NavigationItem(
-        icon: Icons.inventory_2,
-        selectedIcon: Icons.inventory_2,
+        icon: BrandColorIconKind.materials,
         label: '材料管理',
         color: tokens.warning,
         moduleId: 'materials',
         requiredRole: 'admin',
       ),
       NavigationItem(
-        icon: Icons.shopping_cart,
-        selectedIcon: Icons.shopping_cart,
+        icon: BrandColorIconKind.purchase,
         label: '采购管理',
         color: tokens.info,
         moduleId: 'purchase',
         requiredRole: 'admin',
       ),
       NavigationItem(
-        icon: Icons.medical_information,
-        selectedIcon: Icons.medical_information,
+        icon: BrandColorIconKind.medical,
         label: '病历管理',
         color: tokens.secondaryAccent,
         moduleId: 'medical_records',
         requiredRole: 'admin',
       ),
       NavigationItem(
-        icon: Icons.people,
-        selectedIcon: Icons.people,
+        icon: BrandColorIconKind.users,
         label: '用户管理',
         color: tokens.primaryAccent,
         moduleId: 'users',
         requiredRole: 'admin',
       ),
       NavigationItem(
-        icon: Icons.settings,
-        selectedIcon: Icons.settings,
+        icon: BrandColorIconKind.settings,
         label: '系统设置',
         color: context.colors.onSurfaceVariant,
         moduleId: 'settings',
@@ -463,20 +455,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                     ),
                                   if (isActive) const SizedBox(width: 12),
 
-                                  Container(
-                                    padding: const EdgeInsets.all(7),
-                                    decoration: BoxDecoration(
-                                      color: isActive
-                                          ? item.color.withValues(alpha: 0.1)
-                                          : item.color.withValues(alpha: 0.1),
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    child: Icon(
-                                      isActive ? item.selectedIcon : item.icon,
-                                      color: item.color,
-                                      size: 20,
-                                    ),
-                                  ),
+                                  BrandModuleIcon.navigation(kind: item.icon),
                                   const SizedBox(width: 12),
                                   Expanded(
                                     child: Text(

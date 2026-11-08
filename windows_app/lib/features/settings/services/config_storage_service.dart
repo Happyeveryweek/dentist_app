@@ -7,10 +7,20 @@ import 'package:dentist_app_windows/utils/app_paths.dart';
 import 'package:dentist_app_windows/utils/datetime_formatter.dart';
 import 'package:dentist_app_windows/config/app_defaults.dart';
 import '../../../utils/log_manager.dart';
+import '../../../theme/app_theme.dart';
 
 /// 配置存储服务
 /// 负责应用的配置存储管理，包括文件存储和SharedPreferences存储
 class ConfigStorageService {
+  static const windowsThemeVariantKey = 'windowsThemeVariant';
+
+  /// 首个界面绘制前只读外观设置，不触发数据源初始化或配置迁移。
+  static Future<WindowsThemeVariant> readStartupTheme() async {
+    final prefs = await SharedPreferences.getInstance();
+    return WindowsThemeVariantParsing.fromStorageValue(
+        prefs.getString(windowsThemeVariantKey));
+  }
+
   final ConfigManager _configManager = ConfigManager.instance;
   static const String _migrationCompletedKey = '__config_migration_completed__';
 
@@ -86,7 +96,7 @@ class ConfigStorageService {
 
     return {
       'windowsThemeVariant':
-          prefs.getString('windowsThemeVariant') ?? 'medicalBlue',
+          prefs.getString(windowsThemeVariantKey) ?? 'medicalBlue',
       'extendedThemeMode': prefs.getInt('extendedThemeMode') ?? 0,
       'themeMode': prefs.getInt('themeMode') ?? 0,
       'fontSize': prefs.getDouble('fontSize') ?? 1.0,

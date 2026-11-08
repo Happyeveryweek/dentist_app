@@ -2,6 +2,7 @@ import 'package:dentist_app/utils/refresh_with_sync.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:dentist_app/services/data_sync/write_entry_guard.dart';
 import 'package:provider/provider.dart';
 import 'package:dentist_app/providers/purchase_provider.dart';
 import 'package:dentist_app/screens/purchase_detail_screen.dart';
@@ -420,6 +421,7 @@ class _PurchaseRecordsScreenState extends State<PurchaseRecordsScreen> {
 
   /// 确认删除采购记录
   Future<void> _confirmDeletePurchaseRecord(PurchaseRecord record) async {
+    if (!allowWriteEntry(context)) return;
     final recordId = record.id;
     if (recordId == null) {
       if (mounted) {

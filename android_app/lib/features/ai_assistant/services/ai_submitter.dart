@@ -50,6 +50,18 @@ Future<List<SubmitItemResult>> submitEntryDraft({
   Future<bool> Function(DraftItem item)? beforeWrite,
   Future<void> Function(SubmitItemResult result)? onResult,
 }) async {
+  if (draft.mode == AiSessionMode.patient &&
+      (!validEntryScopes(draft.scopes) ||
+          (isAppointmentBook(draft.scopes) &&
+              plan.ready.any(
+                (item) =>
+                    !(item.kind == 'patient' &&
+                        item.action == DraftAction.exists) &&
+                    !(item.kind == 'appointment' &&
+                        item.action == DraftAction.create),
+              )))) {
+    return [const SubmitItemResult('提交', '未提交', '预约本只允许关联已有患者并新增预约，已阻止其他写入')];
+  }
   if (!plan.allowed) {
     return [SubmitItemResult('提交', '未提交', plan.reason ?? '当前草稿不能提交')];
   }
@@ -175,6 +187,7 @@ Future<List<SubmitItemResult>> submitEntryDraft({
 }
 
 bool _failed(String state) =>
+    state == '未提交' ||
     state == '写入失败' ||
     state == '没有写入权限' ||
     state == '版本已变化，请重新核对' ||
@@ -236,7 +249,10 @@ Future<SubmitItemResult> _guard(
     if (error.code == 'version_conflict') {
       return SubmitItemResult(item.label, '版本已变化，请重新核对', error.message);
     }
-    if (error.code == 'uncertain' || error.code == 'online_required') {
+    if (error.code == 'online_required') {
+      return SubmitItemResult(item.label, '未提交', error.message);
+    }
+    if (error.code == 'uncertain') {
       return SubmitItemResult(item.label, '结果待核实', error.message);
     }
     return SubmitItemResult(item.label, '写入失败', error.message);
@@ -1114,6 +1130,7 @@ Future<int> _save({
   int? expectedRevision,
   List<AggregateChildInput> children = const [],
 }) async {
+  await session.requireOnlineEntry();
   item.operationId ??= newSyncHexId();
   await persist();
   // 被明确拒绝、本地也没落行的原操作：释放后用同一操作号重试。
@@ -1122,16 +1139,24 @@ Future<int> _save({
     await session.releaseRejectedUnapplied(item.operationId!);
   }
   final capture = SavedOperationCapture();
-  final saved = await session.saveAggregate(
-    type: type,
-    id: id,
-    fields: fields,
-    children: children,
-    expectedRevision: expectedRevision,
-    operationId: item.operationId,
-    capture: capture,
-  );
-  return saved;
+  try {
+    return await session.saveAggregate(
+      requireOnline: true,
+      type: type,
+      id: id,
+      fields: fields,
+      children: children,
+      expectedRevision: expectedRevision,
+      operationId: item.operationId,
+      capture: capture,
+    );
+  } catch (_) {
+    if (await session.findSavedOperation(item.operationId!) == null) {
+      item.operationId = null;
+      await persist();
+    }
+    rethrow;
+  }
 }
 
 Future<String> _label(PatientSyncSession session, DraftItem item) async {

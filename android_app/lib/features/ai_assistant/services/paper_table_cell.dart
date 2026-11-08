@@ -250,7 +250,12 @@ ToothCellCrop? cropToothCell({
 
 /// 轻量格线探测：投影峰值找横竖线。扫描件较稳，手机斜拍可能失败，仅作模型 toothCell 的后备。
 class PaperTableGrid {
-  const PaperTableGrid({required this.verticalXs, required this.horizontalYs});
+  const PaperTableGrid({
+    required this.verticalXs,
+    required this.horizontalYs,
+    this.toothColumnIndex = paperToothColumnIndex,
+  });
+  final int toothColumnIndex;
 
   /// 竖线 x，归一化，长度应为列数 + 1。
   final List<double> verticalXs;
@@ -260,20 +265,24 @@ class PaperTableGrid {
 
   ToothCellRect? toothCellForRow(int rowIndex) {
     if (rowIndex < 1) return null;
-    if (verticalXs.length < paperToothColumnIndex + 2) return null;
+    if (verticalXs.length < toothColumnIndex + 2) return null;
     // horizontalYs[0] = 表头下／第一数据行上沿；rowIndex 对应 ys[rowIndex-1]..ys[rowIndex]
     if (horizontalYs.length < rowIndex + 1) return null;
     return ToothCellRect(
-      left: verticalXs[paperToothColumnIndex],
+      left: verticalXs[toothColumnIndex],
       top: horizontalYs[rowIndex - 1],
-      right: verticalXs[paperToothColumnIndex + 1],
+      right: verticalXs[toothColumnIndex + 1],
       bottom: horizontalYs[rowIndex],
     );
   }
 }
 
 /// 从准备后的识别图估计表格格线。失败返回 null。
-PaperTableGrid? detectPaperTableGrid(Uint8List imageBytes) {
+PaperTableGrid? detectPaperTableGrid(
+  Uint8List imageBytes, {
+  int? columnCount,
+  int toothColumnIndex = paperToothColumnIndex,
+}) {
   img.Image? decoded;
   try {
     decoded = img.decodeImage(imageBytes);
@@ -312,14 +321,18 @@ PaperTableGrid? detectPaperTableGrid(Uint8List imageBytes) {
     minGap: math.max(4, w ~/ 100),
     minValue: (h * 0.35).round(),
   );
-  if (vLines.length < paperColumnCount + 1) return null;
+  final columns =
+      columnCount ??
+      (vLines.length >= paperColumnCount + 1 ? paperColumnCount : 11);
+  if (vLines.length < columns + 1 || toothColumnIndex >= columns) return null;
   if (hLines.length < 3) return null;
 
   // 竖线取最接近 14 条的一组（覆盖最宽跨度）。
-  final vertical = _pickEvenlySpaced(vLines, paperColumnCount + 1);
-  if (vertical.length < paperColumnCount + 1) return null;
+  final vertical = _pickEvenlySpaced(vLines, columns + 1);
+  if (vertical.length < columns + 1) return null;
 
   return PaperTableGrid(
+    toothColumnIndex: toothColumnIndex,
     verticalXs: [for (final x in vertical) x / w],
     horizontalYs: [for (final y in hLines) y / h],
   );

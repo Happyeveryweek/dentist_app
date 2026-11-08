@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as path;
 
 import '../../../services/data_sync/database_targets.dart';
 import '../../../theme/theme_context_extensions.dart';
+import '../../../widgets/themed_dialog_shell.dart';
+import '../../../widgets/success_toast.dart';
 import 'data_settings_widgets.dart';
 
 class BackupInfoDisplay extends StatelessWidget {
@@ -45,43 +48,92 @@ class BackupInfoDisplay extends StatelessWidget {
     if (targetInfo == null) return;
     showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Row(children: [
-          const Expanded(child: Text('备份对象详情')),
-          IconButton(
-              tooltip: '关闭',
-              onPressed: () => Navigator.pop(context),
-              icon: const Icon(Icons.close)),
-        ]),
-        content: SizedBox(
-          width: 520,
+      builder: (context) => ThemedDialogShell(
+        width: 600,
+        header: ThemedDialogHeader(
+          icon: _icon(selected),
+          title: '备份对象详情',
+          subtitle: selected.label,
+        ),
+        body: Padding(
+          padding: const EdgeInsets.all(16),
           child: SingleChildScrollView(
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(selected.label,
-                  style: const TextStyle(fontWeight: FontWeight.w600)),
-              const SizedBox(height: 16),
-              const Text('位置'),
-              const SizedBox(height: 6),
-              SelectableText(
-                  targetInfo.location.isEmpty ? '尚未配置' : targetInfo.location),
-              const SizedBox(height: 16),
-              Text('格式：${selected.format}'),
-              const SizedBox(height: 12),
-              Text(targetInfo.unavailable ?? '已配置；实际连接及权限在执行时验证。'),
-              const SizedBox(height: 16),
-              const DataSettingsNote('双目录保存同一次快照，切换备份对象不改变日常业务数据源。'),
-              if (selected == BackupTarget.mysqlPrimary) ...[
-                const SizedBox(height: 12),
-                const DataSettingsNote('主库连接失败时会报告失败，不会改备本地文件。'),
-              ],
-            ]),
+            child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  DataSettingsCard(
+                      child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(children: [
+                        Expanded(
+                            child: Text('数据位置',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodySmall
+                                    ?.copyWith(
+                                        color: context.colors.onSurface,
+                                        fontWeight: FontWeight.w600))),
+                        IconButton(
+                          tooltip: '复制数据位置',
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(Icons.copy_rounded, size: 16),
+                          onPressed: targetInfo.location.isEmpty
+                              ? null
+                              : () async {
+                                  await Clipboard.setData(
+                                      ClipboardData(text: targetInfo.location));
+                                  if (context.mounted) {
+                                    AppToastManager.showInfo(context,
+                                        message: '数据位置已复制');
+                                  }
+                                },
+                        ),
+                      ]),
+                      SelectableText(
+                          targetInfo.location.isEmpty
+                              ? '尚未配置'
+                              : targetInfo.location,
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodySmall
+                              ?.copyWith(
+                                  height: 1.6,
+                                  color: context.tokens.textMuted)),
+                    ],
+                  )),
+                  const SizedBox(height: 12),
+                  ThemedDialogSection(
+                    icon: Icons.description_outlined,
+                    title: '备份格式',
+                    child: Text(selected.format,
+                        style: Theme.of(context).textTheme.bodySmall),
+                  ),
+                  const SizedBox(height: 12),
+                  DataSettingsNote(
+                    targetInfo.unavailable ?? '已配置；实际连接及权限在执行时验证。',
+                    warning: !targetInfo.available,
+                  ),
+                  const SizedBox(height: 16),
+                  const DataSettingsNote('双目录保存同一次快照，切换备份对象不改变日常业务数据源。'),
+                  if (selected == BackupTarget.mysqlPrimary) ...[
+                    const SizedBox(height: 12),
+                    const DataSettingsNote('主库连接失败时会报告失败，不会改备本地文件。'),
+                  ],
+                ]),
           ),
         ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context), child: const Text('知道了'))
-        ],
+        footer: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: FilledButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('知道了'),
+            ),
+          ),
+        ),
       ),
     );
   }

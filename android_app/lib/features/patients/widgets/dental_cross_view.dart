@@ -34,7 +34,7 @@ class DentalCrossView extends StatelessWidget {
   Widget build(BuildContext context) {
     final cellHeight = compact ? 30.0 : 44.0;
     // 牙位数字按格宽自动缩小（不省略），保证一个象限能放下 8 颗牙。
-    final fontSize = compact ? 14.0 : 17.0;
+    final fontSize = compact ? 13.0 : 16.0;
     final line = BorderSide(color: kDentalPrimary.withValues(alpha: 0.8));
 
     Widget cell(DentalQuadrant q) {

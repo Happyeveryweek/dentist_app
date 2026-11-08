@@ -59,10 +59,16 @@ class _SyncStatusBannerState extends State<SyncStatusBanner> {
                 (session.repairPending
                     ? '同步恢复未完成，请前往同步维护继续处理。'
                     : session.offline
-                        ? 'MySQL 主库离线，请检查网络，离线期间建议不要编辑或上传数据'
+                        ? 'MySQL 主库离线，普通保存及 AI 录入已暂停'
                         : null);
+    final emergencyMessage = session?.emergencyOfflineEnabled == true
+        ? '应急离线录入中 · 数据尚未保存到 MySQL · 待回传 ${session!.emergencyPendingCount} 项'
+        : session?.replicaRefreshPending == true
+            ? '主库已保存，本地副本待更新，请前往同步页处理'
+            : null;
+    final displayMessage = emergencyMessage ?? message;
     final conflicts = session == null ? 0 : session.openConflicts;
-    if (message == null && conflicts == 0) return widget.child;
+    if (displayMessage == null && conflicts == 0) return widget.child;
     final colors = Theme.of(context).colorScheme;
     final tokens = context.tokens;
     final isOffline = session?.offline == true &&
@@ -70,28 +76,33 @@ class _SyncStatusBannerState extends State<SyncStatusBanner> {
         session?.repairPending != true &&
         !SyncRuntime.instance.configurationRequiresRestart;
     Widget strip(String text, Color background, Color foreground,
-            {VoidCallback? onTap, String? action}) =>
+            {VoidCallback? onTap, String? action, bool compact = false}) =>
         Material(
+          key: compact ? const ValueKey('offline-status-strip') : null,
           color: background,
           child: InkWell(
             onTap: onTap,
             child: Padding(
-              padding: const EdgeInsets.all(10),
+              padding: compact
+                  ? const EdgeInsets.symmetric(horizontal: 16, vertical: 6)
+                  : const EdgeInsets.all(10),
               child: Row(children: [
-                Icon(Icons.warning_amber, color: foreground),
+                Icon(Icons.warning_amber,
+                    color: compact ? tokens.warning : foreground,
+                    size: compact ? 18 : 24),
                 const SizedBox(width: 8),
                 Expanded(
                     child: Text(text,
                         style: TextStyle(
                             color: foreground,
                             fontSize: 13,
-                            fontWeight: action == null
+                            fontWeight: compact || action == null
                                 ? FontWeight.normal
                                 : FontWeight.w600))),
                 if (action != null)
                   Text(action,
                       style: TextStyle(
-                          color: foreground,
+                          color: compact ? tokens.primaryAccent : foreground,
                           fontSize: 13,
                           fontWeight: FontWeight.w600)),
               ]),
@@ -110,17 +121,31 @@ class _SyncStatusBannerState extends State<SyncStatusBanner> {
           navigator.push(MaterialPageRoute<void>(
               builder: (_) => SyncMaintenancePage(session: current)));
         }),
-      if (message != null)
+      if (displayMessage != null)
         strip(
-            message,
-            isOffline ? tokens.warningContainer : tokens.errorContainer,
-            isOffline ? tokens.warning : colors.onErrorContainer),
+            displayMessage,
+            isOffline ? Colors.transparent : tokens.errorContainer,
+            isOffline ? tokens.textMuted : colors.onErrorContainer,
+            compact: isOffline,
+            action: session == null ? null : '前往同步页 ›',
+            onTap: session == null
+                ? null
+                : () {
+                    final navigator = widget.navigatorKey?.currentState ??
+                        Navigator.maybeOf(context);
+                    if (navigator == null) return;
+                    navigator.push(MaterialPageRoute<void>(
+                        builder: (_) => SyncMaintenancePage(session: session)));
+                  }),
     ];
-    return Column(children: [
-      SafeArea(
-          bottom: false,
-          child: Column(mainAxisSize: MainAxisSize.min, children: strips)),
-      Expanded(child: widget.child),
-    ]);
+    return ColoredBox(
+        key: const ValueKey('sync-status-background'),
+        color: Theme.of(context).scaffoldBackgroundColor,
+        child: Column(children: [
+          SafeArea(
+              bottom: false,
+              child: Column(mainAxisSize: MainAxisSize.min, children: strips)),
+          Expanded(child: widget.child),
+        ]));
   }
 }

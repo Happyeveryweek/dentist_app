@@ -2,9 +2,9 @@ import '../../../widgets/desktop_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
-import '../../../../theme/theme_context_extensions.dart';
-import '../../../../widgets/compact_dropdown_form_field.dart';
-import '../../../../widgets/themed_dialog_shell.dart';
+import '../../../theme/theme_context_extensions.dart';
+import '../../../widgets/compact_dropdown_form_field.dart';
+import '../../../widgets/themed_dialog_shell.dart';
 
 /// 单层外框文本输入（label 在上）。
 class PatientFormTextField extends StatelessWidget {
@@ -22,6 +22,7 @@ class PatientFormTextField extends StatelessWidget {
   final TextAlignVertical? textAlignVertical;
   final bool enabled;
   final bool requiredField;
+  final bool showLabel;
 
   const PatientFormTextField({
     Key? key,
@@ -39,6 +40,7 @@ class PatientFormTextField extends StatelessWidget {
     this.textAlignVertical,
     this.enabled = true,
     this.requiredField = false,
+    this.showLabel = true,
   }) : super(key: key);
 
   @override
@@ -46,6 +48,7 @@ class PatientFormTextField extends StatelessWidget {
     final tokens = context.tokens;
     return ThemedDialogLabeledField(
       label: labelText,
+      showLabel: showLabel,
       icon: icon,
       requiredField: requiredField,
       child: Opacity(

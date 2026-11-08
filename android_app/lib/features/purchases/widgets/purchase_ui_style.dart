@@ -15,6 +15,7 @@ class PurchaseUiStyle {
   static const Color pickerPrice = Color(0xFF344B62);
   static const Color pickerBorder = Color(0xFFE5EBF3);
   static const Color pickerSelectedBorder = Color(0xFFBCE6CD);
+  static const Color exportSelectedBg = Color(0xFFF1FAF5);
   static const Color pickerDisabled = Color(0xFFE9EDF2);
   static const Color tealCancel = Color(0xFF14B8A6);
   static const Color qtyBlue = Color(0xFF1D4ED8);

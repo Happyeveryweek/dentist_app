@@ -1,8 +1,15 @@
 import 'dart:io';
 import 'dart:typed_data';
+import '../services/patient_row_duplicates.dart';
+import '../widgets/patient_row_duplicate_card.dart';
+import '../widgets/duplicate_notice_card.dart';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import '../../../widgets/app_color_icon.dart';
+import '../services/entry_start_review.dart';
+import '../widgets/entry_start_review_card.dart';
+import 'package:dentist_app/services/data_sync/write_entry_guard.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
@@ -26,7 +33,11 @@ import '../services/ai_settings_repository.dart';
 import '../services/ai_responses.dart';
 import '../services/record_workflow.dart';
 import '../services/patient_draft_edit.dart';
+import '../services/patient_phone_rules.dart';
 import '../widgets/patient_edit_sheet.dart';
+import '../widgets/appointment_book_editor.dart';
+import '../widgets/appointment_patient_link.dart';
+import '../widgets/draft_patient_search_sheet.dart';
 import '../widgets/assistant_avatar.dart';
 import '../widgets/assistant_chrome.dart';
 import '../widgets/assistant_visual.dart';
@@ -266,6 +277,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     if (_history) return _Pane.history;
     if (document == null || controller.showSetup) return _Pane.setup;
     if (document.mode == AiSessionMode.query) return _Pane.query;
+    if (entryStartReview(document) != null) return _Pane.upload;
     // 逐条录入保持草稿页；全部录入或主动查看结果可查看含失败项的摘要。
     if (!_preferDraft && !controller.busy && document.results.isNotEmpty) {
       return _Pane.result;
@@ -314,7 +326,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 online: online,
               )
               : null,
-      modeChip: chat && document != null ? _modeChip(document.mode) : null,
+      modeChip: chat && document != null ? _modeChip(document) : null,
       avatar:
           pane == _Pane.upload || pane == _Pane.review || pane == _Pane.query,
       onBack: () => _back(pane),
@@ -348,10 +360,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
               _sectionHead('新建对话'),
               _modeCard(
                 title: '患者相关',
-                subtitle: '就诊登记表 → 患者、收费、预约草稿',
-                icon: Icons.people_outline,
+                subtitle: '就诊本录患者／财务，预约本单独录预约',
+                icon: AppColorIconKind.patients,
                 tint: const Color(0xFFE8F1FF),
-                iconColor: AssistantVisual.primary,
                 badge: ('最常用', AssistantTagTone.blue),
                 selected: patient,
                 onTap: () => _pickMode(AiSessionMode.patient),
@@ -360,18 +371,16 @@ class _AssistantScreenState extends State<AssistantScreen> {
               _modeCard(
                 title: '采购信息',
                 subtitle: '采购单 → 材料、数量、单价草稿',
-                icon: Icons.inventory_2_outlined,
+                icon: AppColorIconKind.purchase,
                 tint: const Color(0xFFFFF3E2),
-                iconColor: const Color(0xFFD9822B),
                 selected: purchase,
                 onTap: () => _pickMode(AiSessionMode.purchase),
               ),
               _modeCard(
                 title: '只读查询',
                 subtitle: '问预约、收费、采购，只查不改',
-                icon: Icons.search,
+                icon: AppColorIconKind.query,
                 tint: AssistantVisual.greenLight,
-                iconColor: AssistantVisual.green,
                 badge: ('不写入', AssistantTagTone.gray),
                 selected: !patient && !purchase,
                 onTap: () => _pickMode(AiSessionMode.query),
@@ -403,7 +412,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 purchase
                     ? '开始「采购信息」对话'
                     : patient
-                    ? '开始「患者相关」对话'
+                    ? '开始「${entryBookLabel(AiSessionMode.patient, _scopes)}」对话'
                     : '开始只读查询',
             sub:
                 patient
@@ -411,7 +420,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
                     : purchase
                     ? '下一步上传采购单'
                     : '查询模式不能新增、更新或删除数据',
-            onPressed: controller.busy ? null : _start,
+            onPressed:
+                controller.busy || controller.checkingOnline ? null : _start,
           ),
         ),
       ],
@@ -521,14 +531,23 @@ class _AssistantScreenState extends State<AssistantScreen> {
     );
   }
 
-  Widget _modeChip(AiSessionMode mode) => switch (mode) {
-    AiSessionMode.patient => const AssistantTag('患者相关'),
-    AiSessionMode.purchase => const AssistantTag(
-      '采购信息',
-      tone: AssistantTagTone.amber,
+  Widget _modeChip(AiSessionDocument document) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+    decoration: BoxDecoration(
+      color: AssistantVisual.entryColor(
+        document.mode,
+        document.scopes,
+      ).withValues(alpha: 0.1),
+      borderRadius: BorderRadius.circular(8),
     ),
-    _ => const AssistantTag('只读查询', tone: AssistantTagTone.gray),
-  };
+    child: Text(
+      _modeName(document),
+      style: TextStyle(
+        fontSize: 11,
+        color: AssistantVisual.entryColor(document.mode, document.scopes),
+      ),
+    ),
+  );
 
   Widget _bigButton({
     required String label,
@@ -587,7 +606,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
           ),
           const SizedBox(height: 6),
           const Text(
-            '可以多选。只识别并录入勾选的内容；全部取消就是只读查询。',
+            '默认勾选患者和财务，可按需取消。财务空白不新增收费；本子与库中同日财务都为空，也会结合资料和牙位判重。预约须单独选择并拍摄预约本；全部取消为只读查询。',
             style: TextStyle(
               fontSize: 10,
               height: 1.7,
@@ -648,9 +667,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
   Widget _modeCard({
     required String title,
     required String subtitle,
-    required IconData icon,
+    required AppColorIconKind icon,
     required Color tint,
-    required Color iconColor,
     required bool selected,
     required VoidCallback onTap,
     (String, AssistantTagTone)? badge,
@@ -682,7 +700,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                     color: tint,
                     borderRadius: BorderRadius.circular(14),
                   ),
-                  child: Icon(icon, color: iconColor, size: 23),
+                  child: Center(child: AppColorIcon(kind: icon, size: 23)),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -765,10 +783,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    _sessionStamp(item) ?? _modeName(item),
-                    style: const TextStyle(
+                    '${_modeName(item)} · ${_sessionStamp(item) ?? ''}',
+                    style: TextStyle(
                       fontSize: 11,
-                      color: AssistantVisual.quiet,
+                      color: AssistantVisual.entryColor(item.mode, item.scopes),
                     ),
                   ),
                 ],
@@ -782,23 +800,20 @@ class _AssistantScreenState extends State<AssistantScreen> {
   }
 
   Widget _modeIcon(AiSessionDocument item, {double size = 36}) {
-    final (icon, tint, color) = switch (item.mode) {
-      AiSessionMode.purchase => (
-        Icons.inventory_2_outlined,
-        const Color(0xFFFFF3E2),
-        const Color(0xFFD9822B),
-      ),
-      AiSessionMode.query => (
-        Icons.search,
-        AssistantVisual.greenLight,
-        AssistantVisual.green,
-      ),
-      _ => (
-        Icons.people_outline,
-        const Color(0xFFE8F1FF),
-        AssistantVisual.primary,
-      ),
-    };
+    final color = AssistantVisual.entryColor(item.mode, item.scopes);
+    final tint = color.withValues(alpha: 0.1);
+    final icon =
+        item.mode == AiSessionMode.query
+            ? Icons.search
+            : item.mode == AiSessionMode.purchase
+            ? Icons.inventory_2_outlined
+            : isAppointmentBook(item.scopes)
+            ? Icons.event_outlined
+            : item.scopes.length == 2
+            ? Icons.library_books_outlined
+            : item.scopes.contains(AiScope.finance)
+            ? Icons.payments_outlined
+            : Icons.people_outline;
     return Container(
       width: size,
       height: size,
@@ -810,11 +825,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
     );
   }
 
-  String _modeName(AiSessionDocument item) => switch (item.mode) {
-    AiSessionMode.query => '只读查询',
-    AiSessionMode.purchase => '采购与材料核对',
-    _ => item.scopes.map(_scopeName).join(' / '),
-  };
+  String _modeName(AiSessionDocument item) =>
+      entryBookLabel(item.mode, item.scopes);
 
   /// 会话状态（只用本机会话里已有的数据）。
   (String, AssistantTagTone) _sessionStatus(AiSessionDocument item) =>
@@ -1092,7 +1104,11 @@ class _AssistantScreenState extends State<AssistantScreen> {
       final charges = draft.items.where((i) => i.kind == 'charge').length;
       final appointments =
           draft.items.where((i) => i.kind == 'appointment').length;
-      detail.add('$patients 位患者 · 收费 $charges · 预约 $appointments');
+      detail.add(
+        isAppointmentBook(item.scopes)
+            ? '$appointments 条预约'
+            : '$patients 位患者 · 收费 $charges',
+      );
     } else if (draft != null && item.mode == AiSessionMode.purchase) {
       final lines = draft.items.where((i) => i.kind == 'material').length;
       detail.add('$lines 项材料');
@@ -1135,10 +1151,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 padding: const EdgeInsets.only(top: 7, right: 6),
                 child: Text(
                   detail.join(' · '),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11.5,
                     height: 1.5,
-                    color: AssistantVisual.muted,
+                    color: AssistantVisual.entryColor(item.mode, item.scopes),
                   ),
                 ),
               ),
@@ -1270,6 +1286,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
 
   Widget _upload(AiSessionDocument document) {
     final purchase = document.mode == AiSessionMode.purchase;
+    final startReview = entryStartReview(document);
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 15, 14, 20),
       children: [
@@ -1280,6 +1297,19 @@ class _AssistantScreenState extends State<AssistantScreen> {
         ),
         const SizedBox(height: 17),
         ..._messages(document),
+        if (startReview != null)
+          EntryStartReviewCard(
+            key: ValueKey(
+              '${document.sessionId}:${document.startName}:${document.startRowIndex}:${document.startImageId}',
+            ),
+            review: startReview,
+            imageIds: document.images.map((image) => image.id).toList(),
+            appointment: isAppointmentBook(document.scopes),
+            busy: controller.busy,
+            onSource:
+                (row) => _openSourceImage('${row.imageId} 第 ${row.rowIndex} 行'),
+            onConfirm: controller.chooseStart,
+          ),
         _uploadZone(purchase),
         if (controller.unsentImages(document).isNotEmpty ||
             controller.uploads.isNotEmpty) ...[
@@ -1419,6 +1449,12 @@ class _AssistantScreenState extends State<AssistantScreen> {
             ? (document.purchaseDate ?? '从单头识别')
             : document.allDates
             ? '全部日期'
+            : document.explicitStart != null
+            ? VisitScope(
+              anchorDate: document.anchorDate,
+              explicitStart: document.explicitStart,
+              explicitEnd: document.explicitEnd,
+            ).label
             : '今天 · ${_day(document.anchorDate)}';
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 14),
@@ -1455,7 +1491,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
           Text(
             purchase
                 ? '日期、供应商不在照片里时，可以补一张单头，或在聊天中说明。'
-                : '“从某人往下”仍只处理所说明的日期；要整页可说“录入整页”，其他日期请同时说明。',
+                : isAppointmentBook(document.scopes)
+                ? '默认识别整页所有日期。疑似重复单独核对，其余预约确认后录入；也可在对话中明确指定预约日期范围。'
+                : '可按姓名、行号或两者指定起点，包含本行及后续日期；同时说明日期则取交集。起点不明确时请对照原图确认。',
             style: const TextStyle(
               fontSize: 10,
               height: 1.9,
@@ -1497,11 +1535,14 @@ class _AssistantScreenState extends State<AssistantScreen> {
           for (final head in draft.items.where(isRecordHead))
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 12),
-              child: DraftDetailView(
-                items: recordItems(draft, head.groupKey ?? head.id),
-                rowOffsets: rowDisplayOffsets(document.rows),
-                showDebug: false,
-              ),
+              child:
+                  isAppointmentBook(document.scopes)
+                      ? _appointmentCard(document, draft, head, readOnly: true)
+                      : DraftDetailView(
+                        items: recordItems(draft, head.groupKey ?? head.id),
+                        rowOffsets: rowDisplayOffsets(document.rows),
+                        showDebug: false,
+                      ),
             ),
           AssistantSecondaryButton(
             label: '查看录入结果',
@@ -1540,53 +1581,623 @@ class _AssistantScreenState extends State<AssistantScreen> {
             onPressed: () => setState(() => _preferDraft = false),
           ),
         ..._duplicateNotices(document),
-        if (purchase) _purchaseDraft(document, draft) else _patientDraft(draft),
+        if (purchase)
+          _purchaseDraft(document, draft)
+        else if (isAppointmentBook(document.scopes))
+          _appointmentDraft(document, draft)
+        else
+          _patientDraft(draft),
         if (controller.banner != null) AssistantNotice(controller.banner!),
       ],
     );
   }
 
   List<Widget> _duplicateNotices(AiSessionDocument document) => [
+    if (document.draft case final EntryDraft draft
+        when isAppointmentBook(document.scopes) &&
+            draft.items.any(
+              (item) => !item.skipped && hasUnconfirmedDuplicate(item),
+            ))
+      Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Text(
+          '疑似重复预约 · ${draft.items.where((item) => !item.skipped && item.kind == 'appointment' && hasUnconfirmedDuplicate(item)).length} 条',
+          style: AssistantVisual.detailLabel,
+        ),
+      ),
+    if (document.draft case final EntryDraft draft)
+      for (final row in patientRowDuplicateNotices(draft))
+        PatientRowDuplicateCard(
+          key: ValueKey('row-duplicate-${row['ref']}'),
+          name: '${row['name']}',
+          date: '${row['date']}',
+          source: paperRowsLabel('${row['imageId']} 第 ${row['rowIndex']} 行', [
+            for (final image in document.images) image.id,
+          ]),
+          paper: '${row['paper']}',
+          suspected: row['suspected'] != false,
+          summary: row['summary']?.toString() ?? '',
+          matches: [for (final match in row['matches'] as List) '$match'],
+          offline: controller.boundSession?.offline == true,
+          onOpenImage:
+              document.images.any((image) => image.id == row['imageId'])
+                  ? () => _openFullImage(
+                    '${row['imageId']}',
+                    rowIndex: row['rowIndex'] as int,
+                  )
+                  : null,
+          onSkip:
+              controller.busy
+                  ? null
+                  : () => controller.chooseRowDuplicate(
+                    '${row['ref']}',
+                    keep: false,
+                  ),
+          onKeep:
+              controller.busy
+                  ? null
+                  : () => controller.chooseRowDuplicate(
+                    '${row['ref']}',
+                    keep: true,
+                  ),
+        ),
     for (final item in document.draft?.items ?? <DraftItem>[])
-      if (!item.skipped && hasUnconfirmedDuplicate(item))
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+      if (!item.skipped &&
+          hasUnconfirmedDuplicate(item) &&
+          item.fields['rowDuplicateMatches'] == null)
+        _itemDuplicateNotice(document, item),
+  ];
+
+  Widget _itemDuplicateNotice(AiSessionDocument document, DraftItem item) {
+    final head =
+        document.draft?.items
+            .where(
+              (head) =>
+                  head.kind == 'patient' && head.groupKey == item.groupKey,
+            )
+            .firstOrNull;
+    final source = paperRowsLabel(item.source, [
+      for (final image in document.images) image.id,
+    ]);
+    final matches = item.fields['duplicateMatches'];
+    final evidence = [
+      for (final match in matches is List ? matches : const [])
+        match.toString(),
+    ].join('\n');
+    final appointment = item.kind == 'appointment';
+    final purchase = item.kind == 'purchaseSheet';
+    final lines =
+        document.draft?.items
+            .where(
+              (line) =>
+                  line.kind == 'purchase' &&
+                  line.groupKey == item.groupKey &&
+                  !line.skipped,
+            )
+            .toList() ??
+        <DraftItem>[];
+    final title =
+        purchase
+            ? '${_shown(item.fields['supplier'], empty: '供应商未识别')} · ${_shown(item.fields['date'])}'
+            : '${_shown(head?.fields['name'], empty: '未关联患者')} · ${_shown(item.fields[appointment ? 'date' : 'chargeDate'])}';
+    final paper =
+        purchase
+            ? lines
+                .map(
+                  (line) =>
+                      '${line.fields['name']} × ${line.fields['quantity']}${line.fields['unit'] ?? ''}，单价 ${line.fields['unitPrice'] ?? '未填写'}',
+                )
+                .join('\n')
+            : appointment
+            ? _appointmentDuplicateLabel(document, item)
+            : _chargeSummary(item);
+    final summary =
+        purchase
+            ? '疑似重复采购 · ${lines.length} 项明细${lines.isEmpty ? '' : '：${lines.take(2).map((line) => line.fields['name']).join('、')}${lines.length > 2 ? '等' : ''}'}'
+            : appointment
+            ? '疑似重复预约 · ${_shown(item.fields['item'])}'
+            : '疑似重复收费 · ${_chargeSummary(item)}';
+    return DuplicateNoticeCard(
+      key: ValueKey('item-duplicate-${item.id}'),
+      title: title,
+      source: source.isEmpty ? item.label : source,
+      summary: summary,
+      details: '$title · $source\n本次识别：$paper\n\n库中／本批已有：\n$evidence',
+      offline: controller.boundSession?.offline == true,
+      actions: [
+        TextButton(
+          onPressed: () => _openSourceImage(item.source),
+          child: const Text('对照原图'),
+        ),
+        if (isAppointmentBook(document.scopes))
+          TextButton(
+            onPressed:
+                controller.busy
+                    ? null
+                    : () {
+                      final head =
+                          document.draft?.items
+                              .where(
+                                (head) =>
+                                    head.kind == 'patient' &&
+                                    head.groupKey == item.groupKey,
+                              )
+                              .firstOrNull;
+                      if (head != null) _editAppointment(head);
+                    },
+            child: const Text('编辑预约'),
+          ),
+        TextButton(
+          onPressed:
+              controller.busy
+                  ? null
+                  : () => controller.chooseDuplicate(item.label, keep: false),
+          child: Text('跳过${item.label}'),
+        ),
+        TextButton(
+          onPressed:
+              controller.busy
+                  ? null
+                  : () => controller.chooseDuplicate(item.label, keep: true),
+          child: Text('${item.label}仍然录入'),
+        ),
+      ],
+    );
+  }
+
+  String _appointmentDuplicateLabel(
+    AiSessionDocument document,
+    DraftItem item,
+  ) {
+    final head =
+        document.draft?.items
+            .where(
+              (head) =>
+                  head.kind == 'patient' && head.groupKey == item.groupKey,
+            )
+            .firstOrNull;
+    return '${head?.fields['name'] ?? '未关联患者'}，病历号 ${head?.fields['recordNumber'] ?? '未识别'}，${item.fields['date']}，${item.fields['item']}，牙位 ${toothCrossText(item.fields['tooth']) ?? '未填写'}，${paperRowsLabel(item.source, [for (final image in document.images) image.id])}';
+  }
+
+  void _openSourceImage(String source) {
+    final ref = sourceRowRefs(source).firstOrNull;
+    if (ref == null) return;
+    final split = ref.lastIndexOf('#');
+    if (split < 0) return;
+    _openFullImage(
+      ref.substring(0, split),
+      rowIndex: int.tryParse(ref.substring(split + 1)),
+    );
+  }
+
+  Widget _appointmentDraft(AiSessionDocument document, EntryDraft draft) {
+    final heads = draft.items.where((item) => item.kind == 'patient').toList();
+    final pendingGroups = {
+      for (final item in draft.items)
+        if (!item.skipped && hasUnconfirmedDuplicate(item)) item.groupKey,
+    };
+    final remaining =
+        heads
+            .where(
+              (head) => !head.skipped && !pendingGroups.contains(head.groupKey),
+            )
+            .toList();
+    final handled = heads.where((head) => head.skipped).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _draftHead(
+          '预约本清单',
+          '待核对 ${remaining.length} 条，疑似重复 ${pendingGroups.length} 条；只新增预约',
+        ),
+        for (final head in remaining) _appointmentCard(document, draft, head),
+        if (remaining.isEmpty)
+          const AssistantNotice('当前没有其余待录入预约，请核对上方疑似重复提示或查看已处理记录。'),
+        if (handled.isNotEmpty)
+          ExpansionTile(
+            title: Text('已跳过或已录入 · ${handled.length} 条'),
             children: [
-              AssistantNotice(
-                '${item.label} 疑似重复\n${(item.fields['duplicateMatches'] as List).join('\n')}${controller.boundSession?.offline == true ? '\n当前离线，仅核对本地已知记录。' : ''}',
-                tone: AssistantNoticeTone.amber,
+              for (final head in handled)
+                _appointmentCard(document, draft, head),
+            ],
+          ),
+        if (_hasOpenRecords(document))
+          _confirmBox(
+            '核对剩余预约后再录入。疑似重复先选择跳过或仍然录入；也可以只提交可录入项，疑似重复继续保留待确认。',
+            '全部录入',
+          ),
+      ],
+    );
+  }
+
+  Widget _appointmentCard(
+    AiSessionDocument document,
+    EntryDraft draft,
+    DraftItem head, {
+    bool readOnly = false,
+  }) {
+    final group = recordItems(draft, head.groupKey ?? head.id);
+    final appointment =
+        group.where((item) => item.kind == 'appointment').firstOrNull;
+    final receipt = submittedFor(document.submittedRecords, head);
+    final submitted = receipt != null || isSubmittedItem(head);
+    final labels = group.map((item) => item.label).toSet();
+    final receiptLines = latestResultLines([
+      ...?receipt?.lines,
+      ...document.results.where(
+        (line) => parseResultLine(line).labels.any(labels.contains),
+      ),
+    ]);
+    final locked =
+        readOnly ||
+        controller.busy ||
+        submitted ||
+        controller.isRecordLocked(head);
+    final editLocked = locked || controller.appointmentRowEditLocked(head);
+    final patientId = head.fields['patientId'];
+    final db = head.fields['db'];
+    final row =
+        appointment == null
+            ? null
+            : controller.toothRowsOf(appointment).firstOrNull;
+    return AssistantCard(
+      key: _cardKey(recordKeyOf(head)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${appointment?.label ?? '预约'} · ${head.fields['name']}',
+                  style: AssistantVisual.detailTitle,
+                ),
               ),
-              Wrap(
-                spacing: 12,
-                children: [
-                  TextButton(
-                    onPressed:
-                        controller.busy
-                            ? null
-                            : () => controller.chooseDuplicate(
-                              item.label,
-                              keep: false,
-                            ),
-                    child: Text('跳过${item.label}'),
-                  ),
-                  TextButton(
-                    onPressed:
-                        controller.busy
-                            ? null
-                            : () => controller.chooseDuplicate(
-                              item.label,
-                              keep: true,
-                            ),
-                    child: Text('${item.label}仍然录入'),
-                  ),
-                ],
+              AssistantTag(
+                submitted
+                    ? '已录入'
+                    : head.skipped
+                    ? '本次跳过'
+                    : patientId == null
+                    ? '待关联患者'
+                    : '待核对',
               ),
             ],
           ),
-        ),
-  ];
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                paperRowsLabel(head.source, [
+                  for (final image in document.images) image.id,
+                ]),
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: AssistantVisual.muted,
+                ),
+              ),
+              TextButton(
+                onPressed: () => _openSourceImage(head.source),
+                child: const Text('对照原图'),
+              ),
+            ],
+          ),
+          AppointmentPatientLink(
+            recognizedName: row?.name,
+            patientId: patientId is int ? patientId : null,
+            patient:
+                patientId is int && db is Map
+                    ? {
+                      for (final entry in db.entries)
+                        entry.key.toString(): entry.value,
+                    }
+                    : null,
+            onSelect:
+                editLocked || head.skipped
+                    ? null
+                    : () => _selectAppointmentPatient(head),
+            onView:
+                patientId is int
+                    ? () => _showAppointmentPatient(patientId)
+                    : null,
+          ),
+          const SizedBox(height: 14),
+          const Text('本次预约 · 纸面识别', style: AssistantVisual.detailTitle),
+          const SizedBox(height: 8),
+          Text(
+            '识别姓名：${_shown(row?.name)}',
+            style: const TextStyle(fontSize: 13, color: AssistantVisual.ink),
+          ),
+          Text(
+            '识别病历号：${_shown(row?.recordNumber ?? head.fields['recordNumber'])}',
+            style: const TextStyle(fontSize: 13, color: AssistantVisual.ink),
+          ),
+          Text(
+            '预约日期：${appointment?.fields['date'] ?? appointment?.fields['paperDate'] ?? '未识别'}',
+            style: const TextStyle(fontSize: 13, color: AssistantVisual.ink),
+          ),
+          Text(
+            '预约项目：${appointment?.fields['item'] ?? '未识别'}',
+            style: const TextStyle(fontSize: 13, color: AssistantVisual.ink),
+          ),
+          if (appointment != null)
+            _toothCheckCard(
+              appointment,
+              date: appointment.fields['date']?.toString(),
+              needsConfirmation:
+                  appointment.fields['appointmentToothUncertain'] == true,
+              checkReason:
+                  appointment.fields['appointmentToothReviewed'] == true
+                      ? '已确认本次预约牙位'
+                      : appointment.fields['appointmentToothUncertain'] == true
+                      ? row?.tooth?.checkReason ?? '预约牙位识别待核对，请对照原图确认'
+                      : toothCrossText(appointment.fields['tooth']) != null
+                      ? '本次预约牙位'
+                      : '纸上未填写牙位',
+              onOpenCross:
+                  editLocked ||
+                          head.skipped ||
+                          appointment.fields['appointmentToothReviewed'] == true
+                      ? null
+                      : () => _openToothAdjust(
+                        appointment,
+                        patientTitle: appointment.label,
+                        name: head.fields['name']?.toString(),
+                      ),
+              onAdjust:
+                  editLocked ||
+                          head.skipped ||
+                          appointment.fields['appointmentToothReviewed'] == true
+                      ? null
+                      : () => _openToothAdjust(
+                        appointment,
+                        patientTitle: appointment.label,
+                        name: head.fields['name']?.toString(),
+                      ),
+              onConfirm:
+                  editLocked ||
+                          head.skipped ||
+                          appointment.fields['appointmentToothReviewed'] == true
+                      ? null
+                      : () => _confirmTooth(appointment),
+            ),
+          if (!head.skipped &&
+              head.blocksSubmit &&
+              (strikeRowsOf(head).isEmpty || patientId == null))
+            AssistantNotice(
+              head.blockReason ?? '请选择关联患者',
+              tone: AssistantNoticeTone.amber,
+            ),
+          if (!head.skipped)
+            for (final check in pendingChecks(
+              head,
+            ).where((check) => check.startsWith('strikeRow:')))
+              if (editLocked)
+                AssistantNotice(
+                  checkMessage(head, check),
+                  tone: AssistantNoticeTone.amber,
+                )
+              else
+                _checkButton(head, check, checkMessage(head, check)),
+          if (appointment != null && !appointment.skipped)
+            for (final check in pendingChecks(
+              appointment,
+            ).where((check) => check != 'appointmentTeeth'))
+              AssistantNotice(
+                checkMessage(appointment, check),
+                tone: AssistantNoticeTone.amber,
+              ),
+          if (editLocked && !submitted && !controller.busy)
+            if (!readOnly) const AssistantNotice('预约已发起保存，内容和关联已锁定；请核对原操作回执。'),
+          if (receiptLines.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            const Text('录入回执', style: AssistantVisual.detailTitle),
+            SubmitReceiptList(lines: receiptLines, items: group),
+          ],
+          const SizedBox(height: 12),
+          if (!submitted && !readOnly)
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final style = TextButton.styleFrom(
+                  foregroundColor: AssistantVisual.primary,
+                  backgroundColor: Colors.transparent,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  textStyle: AssistantVisual.recordActionText,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AssistantVisual.radius),
+                  ),
+                );
+                final actions = <Widget>[
+                  TextButton(
+                    key: ValueKey('appointment-action-edit-${head.id}'),
+                    style: style,
+                    onPressed:
+                        editLocked || head.skipped
+                            ? null
+                            : () => _editAppointment(head),
+                    child: const Text('编辑预约'),
+                  ),
+                  TextButton(
+                    key: ValueKey('appointment-action-skip-${head.id}'),
+                    style: style,
+                    onPressed:
+                        editLocked
+                            ? null
+                            : () => controller.toggleAppointmentSkip(
+                              head.groupKey ?? head.id,
+                            ),
+                    child: Text(head.skipped ? '撤销跳过' : '跳过本行'),
+                  ),
+                  FilledButton(
+                    key: ValueKey('appointment-action-submit-${head.id}'),
+                    style: style.copyWith(
+                      backgroundColor: WidgetStateProperty.resolveWith(
+                        (states) =>
+                            states.contains(WidgetState.disabled)
+                                ? AssistantVisual.soft
+                                : AssistantVisual.primary,
+                      ),
+                      foregroundColor: WidgetStateProperty.resolveWith(
+                        (states) =>
+                            states.contains(WidgetState.disabled)
+                                ? AssistantVisual.quiet
+                                : AssistantVisual.surface,
+                      ),
+                    ),
+                    onPressed:
+                        locked || head.skipped || recordHasIssues(group)
+                            ? null
+                            : () => _submitRecord(head),
+                    child: const Text('录入预约'),
+                  ),
+                ];
+                final vertical =
+                    constraints.maxWidth <
+                    MediaQuery.textScalerOf(context).scale(220);
+                Widget sized(Widget action) => SizedBox(
+                  height: AssistantVisual.recordActionHeight,
+                  width: double.infinity,
+                  child: action,
+                );
+                return Container(
+                  padding: const EdgeInsets.only(top: 8),
+                  decoration: const BoxDecoration(
+                    border: Border(
+                      top: BorderSide(color: AssistantVisual.line),
+                    ),
+                  ),
+                  child:
+                      vertical
+                          ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              for (var i = 0; i < actions.length; i++) ...[
+                                if (i > 0) const SizedBox(height: 8),
+                                sized(actions[i]),
+                              ],
+                            ],
+                          )
+                          : Row(
+                            children: [
+                              for (var i = 0; i < actions.length; i++) ...[
+                                if (i > 0) const SizedBox(width: 8),
+                                Expanded(child: sized(actions[i])),
+                              ],
+                            ],
+                          ),
+                );
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _selectAppointmentPatient(DraftItem head) async {
+    await DraftPatientSearchSheet.show(
+      context,
+      onSearch: controller.searchDraftPatients,
+      helpText: '选择后仅关联本次新增预约，不修改患者基本资料和历史牙位。',
+      initialQuery:
+          head.fields['recordNumber']?.toString() ??
+          head.fields['name']?.toString() ??
+          '',
+      onConfirm: (patient) async {
+        final id = patient.id;
+        if (id == null) return false;
+        final result = await controller.bindDraftPatient(
+          head.groupKey ?? head.id,
+          id,
+        );
+        return result != null;
+      },
+    );
+  }
+
+  Future<void> _editAppointment(DraftItem head) async {
+    final document = controller.document;
+    if (document == null) return;
+    final ref = head.fields['selectionKey']?.toString();
+    final row =
+        document.rows
+            .where((row) => '${row.imageId}#${row.rowIndex}' == ref)
+            .firstOrNull;
+    if (row == null || ref == null) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder:
+          (_) => FractionallySizedBox(
+            heightFactor: .94,
+            child: AppointmentBookEditor(
+              row: row,
+              patientId:
+                  head.fields['patientId'] is int
+                      ? head.fields['patientId'] as int
+                      : null,
+              patientName: head.fields['name']?.toString(),
+              patientFields:
+                  head.fields['db'] is Map
+                      ? {
+                        for (final entry in (head.fields['db'] as Map).entries)
+                          entry.key.toString(): entry.value,
+                      }
+                      : null,
+              onViewPatient: _showAppointmentPatient,
+              onSearch: controller.searchDraftPatients,
+              onOpenImage: () => _openSourceImage(head.source),
+              onSave:
+                  (edited, patientId) => controller.saveAppointmentRow(
+                    ref,
+                    edited,
+                    patientId: patientId,
+                  ),
+            ),
+          ),
+    );
+  }
+
+  Future<void> _showAppointmentPatient(int patientId) async {
+    try {
+      final details = await controller.appointmentPatientDetails(patientId);
+      if (!mounted) return;
+      await showAssistantSheet<void>(
+        context: context,
+        title: '患者资料（只读）',
+        body:
+            (_) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '${details['name']} · 病历号 ${details['medicalRecordNumber']}',
+                  style: AssistantVisual.detailTitle,
+                ),
+                Text('${details['gender']}，${details['age']} 岁'),
+                Text('电话：${patientPhoneDisplay(details['phone']?.toString())}'),
+                Text('地址：${details['address']}'),
+                Text('初诊日期：${_shown(details['firstVisitDate'])}'),
+                Text('最近就诊：${_shown(details['lastVisitDate'])}'),
+                const SizedBox(height: 16),
+                const Text('历史牙位／治疗（只读）'),
+                const SizedBox(height: 8),
+                CompactDentalChart(
+                  dentalConditionJson:
+                      details['dentalCondition']?.toString() ?? '{}',
+                ),
+              ],
+            ),
+      );
+    } catch (_) {
+      if (mounted) {
+        SuccessToastManager.showError(context, message: '患者详情读取失败，请重试');
+      }
+    }
+  }
 
   Widget _patientDraft(EntryDraft draft) {
     final groups = _grouped(
@@ -1626,26 +2237,12 @@ class _AssistantScreenState extends State<AssistantScreen> {
       return Padding(
         padding: const EdgeInsets.only(bottom: 12),
         child: ListTile(
-          title: Text('${head.fields['name'] ?? head.label} · 已移除'),
-          subtitle: const Text('本次不录入这位患者及其关联项目'),
+          title: Text('${head.fields['name'] ?? head.label} · 本次已跳过'),
+          subtitle: const Text('本次不录入此条患者及关联项目'),
           trailing: TextButton(
             onPressed:
-                controller.busy
-                    ? null
-                    : () async {
-                      final error = await controller.savePatientEdits(
-                        head.groupKey ?? head.id,
-                        document.draft!.version,
-                        {
-                          for (final ref in sourceRowRefs(head.source))
-                            ref: {'removePatient': false},
-                        },
-                      );
-                      if (mounted && error != null) {
-                        SuccessToastManager.showError(context, message: error);
-                      }
-                    },
-            child: const Text('撤销移除'),
+                controller.busy ? null : () => _setPatientSkipped(head, false),
+            child: const Text('撤销跳过'),
           ),
         ),
       );
@@ -2010,80 +2607,126 @@ class _AssistantScreenState extends State<AssistantScreen> {
     final groupKey = head.groupKey ?? head.id;
     final issues = recordHasIssues(group);
     final busy = controller.busy || (controller.document?.submitting ?? false);
+    final skipLocked =
+        busy ||
+        group.any((item) => item.operationId != null || isSubmittedItem(item));
     return Container(
       decoration: const BoxDecoration(
         border: Border(top: BorderSide(color: AssistantVisual.line)),
       ),
       padding: const EdgeInsets.fromLTRB(12, 4, 8, 4),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(
-            child: Text(
-              submitted
-                  ? '已录入，不会再次提交'
-                  : issues
-                  ? '处理完黄色提示后才能录入'
-                  : '核对无误可单独录入',
-              style: const TextStyle(
-                fontSize: 10,
-                color: AssistantVisual.muted,
-              ),
-            ),
+          Text(
+            submitted
+                ? '已录入，不会再次提交'
+                : head.blockReason == purchaseAllLinesSkippedReason
+                ? '本单明细已全部跳过，可逐行撤销'
+                : issues
+                ? '处理完黄色提示后才能录入'
+                : '核对无误可单独录入',
+            style: const TextStyle(fontSize: 10, color: AssistantVisual.muted),
           ),
-          TextButton(
-            onPressed: () => _detailGroup(group),
-            child: const Text(
-              '查看明细',
-              style: TextStyle(fontSize: 10, color: AssistantVisual.primary),
-            ),
-          ),
-          if (!submitted) ...[
-            if (head.kind == 'patient')
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 4,
+            children: [
               TextButton(
-                onPressed: busy ? null : () => _editPatient(head),
+                onPressed: () => _detailGroup(group),
                 child: const Text(
-                  '编辑',
+                  '查看明细',
                   style: TextStyle(
                     fontSize: 10,
                     color: AssistantVisual.primary,
                   ),
                 ),
-              )
-            else
-              TextButton(
-                onPressed:
-                    busy
-                        ? null
-                        : () => setState(() {
-                          if (_corrections.containsKey(groupKey)) {
-                            _corrections.remove(groupKey)?.dispose();
-                          } else {
-                            _corrections[groupKey] = TextEditingController();
-                          }
-                        }),
-                child: Text(
-                  _corrections.containsKey(groupKey) ? '取消补充' : '补充',
-                  style: const TextStyle(
-                    fontSize: 10,
-                    color: AssistantVisual.primary,
+              ),
+              if (!submitted) ...[
+                if (head.kind == 'patient' && !head.skipped)
+                  TextButton(
+                    key: ValueKey('patient-skip-${head.id}'),
+                    onPressed:
+                        skipLocked
+                            ? null
+                            : () => _setPatientSkipped(head, true),
+                    child: const Text(
+                      '跳过本条',
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: AssistantVisual.primary,
+                      ),
+                    ),
                   ),
+                if (head.kind == 'patient')
+                  TextButton(
+                    onPressed: busy ? null : () => _editPatient(head),
+                    child: const Text(
+                      '编辑',
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: AssistantVisual.primary,
+                      ),
+                    ),
+                  )
+                else
+                  TextButton(
+                    onPressed:
+                        busy
+                            ? null
+                            : () => setState(() {
+                              if (_corrections.containsKey(groupKey)) {
+                                _corrections.remove(groupKey)?.dispose();
+                              } else {
+                                _corrections[groupKey] =
+                                    TextEditingController();
+                              }
+                            }),
+                    child: Text(
+                      _corrections.containsKey(groupKey) ? '取消补充' : '补充',
+                      style: const TextStyle(
+                        fontSize: 10,
+                        color: AssistantVisual.primary,
+                      ),
+                    ),
+                  ),
+                const SizedBox(width: 2),
+                FilledButton(
+                  onPressed:
+                      busy || issues || head.skipped
+                          ? null
+                          : () => _submitRecord(head),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AssistantVisual.primary,
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    textStyle: const TextStyle(fontSize: 11),
+                  ),
+                  child: const Text('录入'),
                 ),
-              ),
-            const SizedBox(width: 2),
-            FilledButton(
-              onPressed: busy || issues ? null : () => _submitRecord(head),
-              style: FilledButton.styleFrom(
-                backgroundColor: AssistantVisual.primary,
-                visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                textStyle: const TextStyle(fontSize: 11),
-              ),
-              child: const Text('录入'),
-            ),
-          ],
+              ],
+            ],
+          ),
         ],
       ),
     );
+  }
+
+  Future<void> _setPatientSkipped(DraftItem head, bool skipped) async {
+    final error = await controller.setPatientSkipped(
+      head.groupKey ?? head.id,
+      skipped: skipped,
+    );
+    if (mounted && error != null) {
+      SuccessToastManager.showError(context, message: error);
+    }
+  }
+
+  Future<void> _togglePurchaseLineSkip(DraftItem line) async {
+    final error = await controller.togglePurchaseLineSkip(line.id);
+    if (mounted && error != null) {
+      SuccessToastManager.showError(context, message: error);
+    }
   }
 
   /// 在表单中直接修改患者草稿，保存后重新核对。
@@ -2111,6 +2754,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
       SuccessToastManager.showError(context, message: '旧草稿缺少原始识别行，请重新识别后编辑');
       return;
     }
+    final editRows = inheritPatientContinuations(rows);
     final imageIds = [for (final image in document.images) image.id];
     String rowLabel(PaperRow row) {
       final position = imageIds.indexOf(row.imageId);
@@ -2144,7 +2788,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
       isDismissible: false,
       builder:
           (_) => PatientEditSheet(
-            rows: rows,
+            rows: editRows,
             patientLabel: head.label,
             rowLabel: rowLabel,
             existingPatient: existing,
@@ -2279,6 +2923,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
   }
 
   Future<void> _submitRecord(DraftItem head) async {
+    if (!allowWriteEntry(context, onlineOnly: true)) return;
     final key = recordKeyOf(head);
     await _anchored(
       key,
@@ -2306,6 +2951,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
   }
 
   Future<void> _submitAll({bool partial = false}) async {
+    if (!allowWriteEntry(context, onlineOnly: true)) return;
     final before = controller.document?.results.length ?? 0;
     await controller.confirm(refresh: _refreshClinic, partial: partial);
     if (!mounted) return;
@@ -2352,7 +2998,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
           )
         else if (document.submittedRecords.isNotEmpty)
           const AssistantNotice(
-            '这份草稿的采购单都已录入。',
+            '可录入采购单已处理，跳过的明细仍保留在所属采购单中。',
             tone: AssistantNoticeTone.green,
             icon: Icons.verified_user_outlined,
           ),
@@ -2382,7 +3028,20 @@ class _AssistantScreenState extends State<AssistantScreen> {
     }
     final lines =
         group
-            .where((item) => item.kind == 'purchase' && !item.skipped)
+            .where(
+              (item) =>
+                  item.kind == 'purchase' &&
+                  (!item.skipped || isSubmitted && isSubmittedItem(item)),
+            )
+            .toList();
+    final skippedLines =
+        group
+            .where(
+              (item) =>
+                  item.kind == 'purchase' &&
+                  item.skipped &&
+                  item.blockReason == purchaseLineSkippedReason,
+            )
             .toList();
     final materials = {
       for (final item in group)
@@ -2476,7 +3135,28 @@ class _AssistantScreenState extends State<AssistantScreen> {
                       materials[line.linkId],
                       readOnly: isSubmitted,
                     ),
-                  if (lines.isEmpty) _infoLine('', '没有识别到明细'),
+                  if (lines.isEmpty)
+                    _infoLine(
+                      '',
+                      skippedLines.isEmpty ? '没有识别到明细' : '本单明细均已跳过，可撤销后录入',
+                    ),
+                  if (skippedLines.isNotEmpty)
+                    Material(
+                      color: Colors.transparent,
+                      child: ExpansionTile(
+                        title: Text('本次已跳过 · ${skippedLines.length} 条'),
+                        children: [
+                          for (final (i, line) in skippedLines.indexed)
+                            _purchaseLine(
+                              line,
+                              i,
+                              skippedLines.length,
+                              materials[line.linkId],
+                              readOnly: isSubmitted,
+                            ),
+                        ],
+                      ),
+                    ),
                   if (submitted != null) ...[
                     _sectionTitle('录入回执'),
                     SubmitReceiptList(lines: submitted.lines, items: group),
@@ -2526,6 +3206,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
     DraftItem? material, {
     required bool readOnly,
   }) {
+    final skipped =
+        line.skipped && line.blockReason == purchaseLineSkippedReason;
     final quantity = line.fields['quantity'] ?? line.fields['quantityText'];
     final unit = line.fields['unit'];
     final price = line.fields['unitPrice'];
@@ -2582,7 +3264,33 @@ class _AssistantScreenState extends State<AssistantScreen> {
             amount,
             style: const TextStyle(fontSize: 11, color: AssistantVisual.muted),
           ),
-          if (material != null) _materialStatus(material, readOnly: readOnly),
+          if (skipped)
+            const Text(
+              '本次已跳过，不计入本单',
+              style: TextStyle(fontSize: 11, color: AssistantVisual.muted),
+            )
+          else if (material != null)
+            _materialStatus(material, readOnly: readOnly),
+          if (!readOnly || skipped)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                key: ValueKey('purchase-line-skip-${line.id}'),
+                onPressed:
+                    readOnly ||
+                            controller.busy ||
+                            controller.purchaseLineSkipLocked(line)
+                        ? null
+                        : () => _togglePurchaseLineSkip(line),
+                child: Text(
+                  skipped
+                      ? readOnly
+                          ? '本次已跳过'
+                          : '撤销跳过'
+                      : '跳过此行',
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -3274,6 +3982,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     final draft = document.draft;
     final summary = ReceiptSummary(draft, document.results);
     final purchase = document.mode == AiSessionMode.purchase;
+    final appointmentBook = isAppointmentBook(document.scopes);
     final receiptGroups =
         purchase
             ? [summary.lines]
@@ -3334,6 +4043,16 @@ class _AssistantScreenState extends State<AssistantScreen> {
               _stat('${summary.purchases}', '已保存采购单'),
               _stat('$purchases', '采购明细'),
               _stat('$materials', '新增材料'),
+            ] else if (appointmentBook) ...[
+              _stat('$appointments', '已保存预约'),
+              _stat(
+                '${draft?.items.where((item) => item.kind == 'appointment' && summary.states[item.label] == '本地已保存／待同步').length ?? 0}',
+                '待同步预约',
+              ),
+              _stat(
+                '${draft?.items.where((item) => item.kind == 'appointment' && !item.skipped && !summary.saved(item)).length ?? 0}',
+                '未完成预约',
+              ),
             ] else ...[
               _stat('$patients', '已处理患者'),
               _stat('$appointments', '新增预约'),
@@ -3341,7 +4060,12 @@ class _AssistantScreenState extends State<AssistantScreen> {
             ],
           ],
         ),
-        if (!purchase)
+        if (appointmentBook)
+          const Text(
+            '预约按已关联患者录入，仅新增预约；可返回本次对话查看原图、关联对象和最终内容。',
+            style: AssistantVisual.detailLabel,
+          )
+        else if (!purchase)
           Text(
             '患者：新增 ${summary.patientAction('新增患者')}，更新 ${summary.patientAction('更新资料')}，关联 ${summary.associatedPatients}。',
             style: AssistantVisual.detailLabel,
@@ -4007,17 +4731,20 @@ class _AssistantScreenState extends State<AssistantScreen> {
       _picked = mode;
       _scopes
         ..clear()
-        ..addAll(mode == AiSessionMode.patient ? {AiScope.patient} : const {});
+        ..addAll(
+          mode == AiSessionMode.patient
+              ? {AiScope.patient, AiScope.finance}
+              : const {},
+        );
     });
   }
 
   void _toggleScope(AiScope scope) {
     setState(() {
-      if (_scopes.contains(scope)) {
-        _scopes.remove(scope);
-      } else {
-        _scopes.add(scope);
-      }
+      final next = toggleEntryScope(_scopes, scope);
+      _scopes
+        ..clear()
+        ..addAll(next);
       if (_scopes.isEmpty) _picked = AiSessionMode.query;
     });
   }
@@ -4027,6 +4754,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
         _scopes.isEmpty && _picked == AiSessionMode.patient
             ? AiSessionMode.query
             : _picked;
+    if (mode != AiSessionMode.query &&
+        !allowWriteEntry(context, onlineOnly: true)) {
+      return;
+    }
     await controller.createSession(
       mode,
       mode == AiSessionMode.patient ? Set<AiScope>.of(_scopes) : const {},
@@ -4078,15 +4809,22 @@ class _AssistantScreenState extends State<AssistantScreen> {
     final hasImages =
         document != null && controller.unsentImages(document).isNotEmpty;
     if ((value.isEmpty && !hasImages) || _uploadLocked) return;
+    if (!await controller.checkEntryConnection() || !mounted) return;
     _input.clear();
     await controller.send(value, refresh: _refreshClinic);
   }
 
   /// 模型忙或图片还在处理时：不能再选图，也不能发送。
-  bool get _uploadLocked => controller.busy || controller.preparingImages;
+  bool get _uploadLocked =>
+      controller.busy ||
+      controller.checkingOnline ||
+      controller.preparingImages;
 
   /// 调起系统相机拍一张；拍完加入待发送，可以再点“拍照”继续拍下一张，最后一起发送。
   Future<void> _capture() async {
+    if (_uploadLocked || !await controller.checkEntryConnection() || !mounted) {
+      return;
+    }
     final XFile? shot;
     try {
       shot = await ImagePicker().pickImage(
@@ -4128,6 +4866,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
   }
 
   Future<void> _pick(FileType type) async {
+    if (_uploadLocked || !await controller.checkEntryConnection() || !mounted) {
+      return;
+    }
     // FileType.image 走系统相册/照片选择器（仅显示已被媒体库索引的图片）；
     // FileType.custom 走系统文档选择器，可浏览任意文件夹。
     final FilePickerResult? result;
@@ -4463,7 +5204,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     );
   }
 
-  /// 已关联老患者：卡片上一句说明本次牙位／收费／预约是追加，不是新建覆盖。
+  /// 已关联老患者：卡片上一句说明本次牙位／收费是追加，不是新建覆盖。
   String _patientAppendHint(DraftItem head) {
     final draft = controller.document?.draft;
     final tooth =
@@ -4477,9 +5218,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
     final existing = tooth?.fields['existingJson'];
     final rows = dentalHistoryRowCount(existing is String ? existing : null);
     if (rows > 0) {
-      return '库中已有 $rows 行牙位；本次就诊／收费／预约追加到该患者后面，不覆盖旧史。';
+      return '库中已有 $rows 行牙位；本次就诊／收费追加到该患者后面，不覆盖旧史。';
     }
-    return '库中暂无牙位记录；本次就诊／收费／预约将写入该患者，不另建新档。';
+    return '库中暂无牙位记录；本次就诊／收费将写入该患者，不另建新档。';
   }
 
   /// 按识别出的 dental_condition JSON 画当天的十字图，本次新增的淡蓝底标出。
@@ -4558,6 +5299,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
     VoidCallback? onConfirm,
     VoidCallback? onAdjust,
     VoidCallback? onOpenCross,
+    String? checkReason,
+    bool needsConfirmation = true,
   }) {
     final rows = controller.toothRowsOf(tooth);
     return Container(
@@ -4566,18 +5309,24 @@ class _AssistantScreenState extends State<AssistantScreen> {
       margin: const EdgeInsets.only(top: 8),
       padding: const EdgeInsets.fromLTRB(9, 8, 9, 6),
       decoration: BoxDecoration(
-        color: AssistantVisual.amberLight,
+        color:
+            needsConfirmation
+                ? AssistantVisual.amberLight
+                : AssistantVisual.blueLight,
         borderRadius: BorderRadius.circular(7),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '牙位 ${_shown(date)} · ${_shown(tooth.blockReason)}',
-            style: const TextStyle(
+            '牙位 ${_shown(date)} · ${_shown(checkReason ?? tooth.blockReason)}',
+            style: TextStyle(
               fontSize: 10,
               height: 1.6,
-              color: AssistantVisual.amber,
+              color:
+                  needsConfirmation
+                      ? AssistantVisual.amber
+                      : AssistantVisual.primary,
             ),
           ),
           if (rows.isNotEmpty) ...[
@@ -4591,17 +5340,28 @@ class _AssistantScreenState extends State<AssistantScreen> {
             ),
           ],
           if (onConfirm != null || onAdjust != null || rows.isNotEmpty)
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
+            Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
               children: [
                 if (rows.isNotEmpty)
                   TextButton(
                     key: ValueKey('tooth-open-image-${tooth.id}'),
-                    onPressed: () => _openFullImage(rows.first.imageId),
+                    onPressed:
+                        () => _openFullImage(
+                          rows.first.imageId,
+                          rowIndex: rows.first.rowIndex,
+                        ),
                     child: const Text('查看原图', style: TextStyle(fontSize: 12)),
                   ),
-                if (rows.isNotEmpty) const Spacer(),
-                if (onConfirm != null)
+                if (tooth.fields['appointmentToothReviewed'] == true)
+                  AssistantTag(
+                    '已确认',
+                    key: ValueKey('tooth-reviewed-${tooth.id}'),
+                    tone: AssistantTagTone.green,
+                  )
+                else if (onConfirm != null)
                   TextButton(
                     key: ValueKey('tooth-confirm-${tooth.id}'),
                     onPressed: onConfirm,
@@ -4643,7 +5403,12 @@ class _AssistantScreenState extends State<AssistantScreen> {
             tooth.topRight,
             tooth.bottomLeft,
             tooth.bottomRight,
-            blankToNull(row.visitItem) ?? tooth.note,
+            blankToNull(
+                  isAppointmentBook(controller.document?.scopes ?? {})
+                      ? row.appointmentItem
+                      : row.visitItem,
+                ) ??
+                tooth.note,
           ),
         ),
       ),
@@ -4678,6 +5443,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
         ToothAdjustCross(
           ref: '${row.imageId}#${row.rowIndex}',
           rowLabel: rowLabel(row),
+          note:
+              tooth.kind == 'tooth'
+                  ? (blankToNull(row.visitItem) ?? row.tooth?.note ?? '')
+                  : null,
           teeth: {
             DentalQuadrant.topLeft: row.tooth?.topLeft ?? '',
             DentalQuadrant.topRight: row.tooth?.topRight ?? '',
@@ -4699,7 +5468,13 @@ class _AssistantScreenState extends State<AssistantScreen> {
       context,
       title: '$title${name == null || name.isEmpty ? '' : '  $name'}',
       draft: ToothAdjustDraft(crosses),
-      onOpenImage: (ref) => _openFullImage(ref.split('#').first),
+      onOpenImage: (ref) {
+        final row =
+            rows
+                .where((row) => '${row.imageId}#${row.rowIndex}' == ref)
+                .firstOrNull;
+        if (row != null) _openFullImage(row.imageId, rowIndex: row.rowIndex);
+      },
     );
     if (result == null || !mounted) return;
     final done = await controller.saveToothEdits(tooth, result);
@@ -4707,7 +5482,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     SuccessToastManager.show(context, message: '已保存');
   }
 
-  void _openFullImage(String imageId) {
+  void _openFullImage(String imageId, {int? rowIndex}) {
     final document = controller.document;
     if (document == null) return;
     final images = document.images;
@@ -4720,6 +5495,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
             (_) => ChatImageViewer(
               images: images,
               initial: index,
+              sourceLabel: rowIndex == null ? null : '纸表第 $rowIndex 行',
               load: (image) => controller.store.readImage(document, image),
             ),
       ),

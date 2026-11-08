@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>患者管理 · 安卓统计图表设计稿</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="icons.js" defer></script>
+  <script src="prototype.js" defer></script>
+</head>
+<body>
+  <main class="studio">
+    <header class="studio-header">
+      <div><p class="eyebrow">ANDROID · PATIENT MANAGEMENT</p><h1>患者统计，重新收紧。</h1><p class="intro">Windows 的完整统计内容，按手机的查看节奏重新排布。</p></div>
+      <div class="draft-label">HTML 设计稿<span>待确认后实施</span></div>
+    </header>
+    <div class="preview-toolbar" aria-label="预览页面">
+      <div class="view-switch"><button data-view="all" aria-pressed="true">并排查看</button><button data-view="list" aria-pressed="false">患者列表</button><button data-view="overview" aria-pressed="false">统计概览</button><button data-view="trends" aria-pressed="false">就诊趋势</button><button data-view="distribution" aria-pressed="false">人群分布</button></div>
+      <span class="toolbar-note">可切换日期、标签，点击图表及分类查看下钻</span>
+    </div>
+    <div class="screens" id="screens">
+      <section class="screen" data-screen="list"><div class="screen-heading"><span>01</span><h2>患者列表</h2><em>移除底部分页栏</em></div><div class="app-frame" id="phone-list"></div><p class="screen-note">顶部保留人数与页码；列表底部不再重复显示页码和加载提示。</p></section>
+      <section class="screen" data-screen="overview"><div class="screen-heading"><span>02</span><h2>统计概览</h2><em>四项指标 · 两类趋势</em></div><div class="app-frame" id="phone-overview"></div><p class="screen-note">四项核心数字两行展示，趋势紧接其后，不再使用高大的单指标卡片。</p></section>
+      <section class="screen" data-screen="trends"><div class="screen-heading"><span>03</span><h2>就诊趋势</h2><em>折线面积图</em></div><div class="app-frame" id="phone-trends"></div><p class="screen-note">初诊与含复诊分别展示；月份可横向查看，点击月份可看对应患者。</p></section>
+      <section class="screen" data-screen="distribution"><div class="screen-heading"><span>04</span><h2>人群分布</h2><em>环形图 · 分类下钻</em></div><div class="app-frame" id="phone-distribution"></div><p class="screen-note">地址、年龄、性别均保留环形图与人数占比，明细按需展开。</p></section>
+    </div>
+    <footer class="studio-footer"><strong>设计范围</strong>患者列表仅去掉底部页码栏；统计页重排界面，统计口径与权限规则沿用现有实现。页面使用独立示例数据，不连接数据库，尚未修改 Flutter 应用。</footer>
+  </main>
+</body>
+</html>

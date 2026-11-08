@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dentist_app/screens/home_screen.dart';
-import 'package:dentist_app/theme/app_theme.dart';
+import 'package:dentist_app/widgets/app_color_icon.dart';
 
 void main() {
   testWidgets('点击业务标签后第一帧即切换选中态', (tester) async {
@@ -11,9 +11,9 @@ void main() {
     await tester.tap(find.text('采购'));
     await tester.pump();
 
-    expect(_isSelected(tester, Icons.account_balance_wallet_rounded), false);
-    expect(_isSelected(tester, Icons.shopping_cart_rounded), true);
-    expect(_isSelected(tester, Icons.inventory_2_rounded), false);
+    expect(_isSelected(tester, AppColorIconKind.finance), false);
+    expect(_isSelected(tester, AppColorIconKind.purchase), true);
+    expect(_isSelected(tester, AppColorIconKind.materials), false);
     expect(
       _tabBackground(tester, '采购').colors.first.withValues(alpha: 1),
       const Color(0xFF16A34A),
@@ -21,7 +21,7 @@ void main() {
 
     await tester.tap(find.text('材料'));
     await tester.pump();
-    expect(_isSelected(tester, Icons.inventory_2_rounded), true);
+    expect(_isSelected(tester, AppColorIconKind.materials), true);
     expect(
       _tabBackground(tester, '材料').colors.first.withValues(alpha: 1),
       const Color(0xFFD97706),
@@ -43,9 +43,9 @@ void main() {
       await tester.pump();
     }
 
-    expect(_isSelected(tester, Icons.account_balance_wallet_rounded), false);
-    expect(_isSelected(tester, Icons.shopping_cart_rounded), true);
-    expect(_isSelected(tester, Icons.inventory_2_rounded), false);
+    expect(_isSelected(tester, AppColorIconKind.finance), false);
+    expect(_isSelected(tester, AppColorIconKind.purchase), true);
+    expect(_isSelected(tester, AppColorIconKind.materials), false);
 
     await gesture.up();
     await tester.pumpAndSettle();
@@ -82,15 +82,13 @@ Future<void> _pumpTabs(WidgetTester tester, TabController controller) async {
   );
 }
 
-bool _isSelected(WidgetTester tester, IconData icon) {
-  final iconWidget = tester.widget<Icon>(find.byIcon(icon));
-  final expectedColor = switch (icon) {
-    Icons.account_balance_wallet_rounded => AppTheme.financeAccent,
-    Icons.shopping_cart_rounded => const Color(0xFF16A34A),
-    Icons.inventory_2_rounded => const Color(0xFFD97706),
-    _ => throw ArgumentError('未知的业务标签图标: $icon'),
-  };
-  return iconWidget.color == expectedColor;
+bool _isSelected(WidgetTester tester, AppColorIconKind kind) {
+  final icon = tester.widget<AppColorIcon>(
+    find.byWidgetPredicate(
+      (widget) => widget is AppColorIcon && widget.kind == kind,
+    ),
+  );
+  return !icon.muted;
 }
 
 LinearGradient _tabBackground(WidgetTester tester, String label) {

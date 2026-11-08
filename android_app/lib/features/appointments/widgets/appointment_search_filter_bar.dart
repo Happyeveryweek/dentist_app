@@ -76,6 +76,9 @@ class _AppointmentSearchFilterBarState
   void _scheduleSearch(String value) {
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 400), () {
+      if (!mounted || widget.searchController.text.trim() != value.trim()) {
+        return;
+      }
       widget.onSearchChanged(value.trim());
     });
   }

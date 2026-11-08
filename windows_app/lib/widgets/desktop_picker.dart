@@ -38,6 +38,7 @@ class DesktopPicker {
     required double width,
     required double height,
     bool alignEnd = false,
+    bool fitToAvailableSide = false,
   }) {
     final anchor = Zone.current[_anchorKey];
     final anchorContext =
@@ -54,6 +55,7 @@ class DesktopPicker {
         width: width,
         height: height,
         alignEnd: alignEnd,
+        fitToAvailableSide: fitToAvailableSide,
         child: child,
       ),
     ).whenComplete(() {
@@ -91,10 +93,12 @@ class _PickerPosition extends StatefulWidget {
       required this.width,
       required this.height,
       required this.alignEnd,
+      required this.fitToAvailableSide,
       required this.child});
   final BuildContext? anchor;
   final double width, height;
   final bool alignEnd;
+  final bool fitToAvailableSide;
   final Widget child;
   @override
   State<_PickerPosition> createState() => _PickerPositionState();
@@ -137,7 +141,7 @@ class _PickerPositionState extends State<_PickerPosition>
               media.viewInsets.bottom);
       final width = math.min(widget.width, math.max(1.0, bounds.width));
       final scale = math.max(1.0, media.textScaler.scale(14) / 14);
-      final height =
+      var height =
           math.min(widget.height * scale, math.max(1.0, bounds.height));
       Rect? rect;
       final anchor = widget.anchor;
@@ -154,6 +158,9 @@ class _PickerPositionState extends State<_PickerPosition>
         left = widget.alignEnd ? rect.right - width : rect.left;
         final below = bounds.bottom - rect.bottom - gap;
         final above = rect.top - bounds.top - gap;
+        if (widget.fitToAvailableSide) {
+          height = math.min(height, math.max(1.0, math.max(above, below)));
+        }
         top = below < height && above > below
             ? rect.top - gap - height
             : rect.bottom + gap;

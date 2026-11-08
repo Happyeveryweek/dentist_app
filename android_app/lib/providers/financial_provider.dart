@@ -734,6 +734,37 @@ class FinancialProvider extends ChangeNotifier with ReplicaProviderMixin {
     return items;
   }
 
+  Future<Map<int, List<FinancialItem>>> getFinancialItemsByRecordIds(
+    List<int> recordIds,
+  ) async {
+    if (!initialized) throw Exception('数据库未初始化');
+    final session = protocolSession;
+    final result = <int, List<FinancialItem>>{};
+    final missing = <int>[];
+    for (final id in recordIds.toSet()) {
+      final cached = _cacheHelper.getCachedDetailItems(id);
+      if (cached == null) {
+        missing.add(id);
+      } else {
+        result[id] = cached;
+      }
+    }
+    if (missing.isEmpty) return result;
+    final revision = _userProvider?.sessionRevision;
+    final loaded = await _itemService.getFinancialItemsByRecordIds(missing);
+    if (revision != _userProvider?.sessionRevision ||
+        !identical(session, protocolSession)) {
+      return {};
+    }
+    for (final id in missing) {
+      final items = loaded[id];
+      if (items == null) throw StateError('收费明细批量读取结果缺少主记录');
+      _cacheHelper.cacheDetailItems(id, items);
+      result[id] = List<FinancialItem>.from(items);
+    }
+    return result;
+  }
+
   // 添加财务项目明细
   Future<int> addFinancialItem(FinancialItem item) async {
     if (!initialized) {

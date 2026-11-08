@@ -76,11 +76,17 @@ void main() {
           }
           final args = Map<String, Object?>.from(call.arguments as Map);
           if (call.method == 'check') return '文件夹一';
-          final dir = await remote(
+          var dir = await remote(
             args['tree'] as String,
             args['target'] as String,
           );
           final name = args['name'];
+          if (args['grouped'] == true &&
+              name is String &&
+              call.method != 'list') {
+            dir = Directory(p.join(dir.path, p.basenameWithoutExtension(name)));
+            if (call.method == 'upload') await dir.create();
+          }
           if (call.method == 'upload' || call.method == 'download') {
             if (call.method == 'upload' && failUpload) {
               throw PlatformException(code: 'storage_error', message: '存储空间不足');
@@ -122,7 +128,10 @@ void main() {
               ];
             }
             final rows = <Map<String, Object?>>[];
-            await for (final file in dir.list()) {
+            await for (final file in dir.list(
+              recursive: true,
+              followLinks: false,
+            )) {
               if (file is! File || !file.path.endsWith('.meta.json')) continue;
               final backup = File(
                 file.path.replaceFirst(RegExp(r'\.meta\.json$'), ''),
@@ -136,6 +145,7 @@ void main() {
                         : null,
                 'size': await backup.exists() ? await backup.length() : null,
                 'manifest': await File('${backup.path}.manifest.json').exists(),
+                'grouped': p.dirname(backup.path) != dir.path,
               });
             }
             return rows;
@@ -144,6 +154,9 @@ void main() {
             for (final suffix in ['', '.meta.json', '.manifest.json']) {
               final file = File(p.join(dir.path, '$name$suffix'));
               if (await file.exists()) await file.delete();
+            }
+            if (args['grouped'] == true && await dir.list().isEmpty) {
+              await dir.delete();
             }
             return null;
           }
@@ -163,7 +176,7 @@ void main() {
     expect((await LocalBackupSettings.load(target)).lastBackupAt, isNull);
     expect(
       await service.directoryDescription(target),
-      contains('文件夹一/dentist_app_backups/standalone'),
+      '文件夹一（content://test/tree/first）/dentist_app_backups/standalone',
     );
     now = now.add(const Duration(minutes: 1));
     final entry = await service.backup(target);
@@ -182,7 +195,7 @@ void main() {
     expect(await service.list(target), isEmpty);
     expect(
       (await (await remote(firstTree, target.name)).list().toList()).length,
-      2,
+      1,
     );
     await service.useDefaultDirectory(target);
     expect((await service.list(target)).single.path, internal.path);
@@ -203,7 +216,44 @@ void main() {
       isNull,
     );
   });
-
+  test('旧的末级目录标签也显示完整内部存储层级，不改授权和备份设置', () async {
+    const uri =
+        'content://com.android.externalstorage.documents/tree/primary%3AAlarms%2Fdentist_app_backups%2Freplica';
+    await LocalBackupSettings.saveDirectory(target, uri, 'replica');
+    await LocalBackupSettings.saveLast(target, now);
+    expect(
+      await service.directoryDescription(target),
+      '内部共享存储/Alarms/dentist_app_backups/replica/dentist_app_backups/standalone',
+    );
+    final settings = await LocalBackupSettings.load(target);
+    expect(settings.directoryUri, uri);
+    expect(settings.lastBackupAt, now);
+  });
+  test('同名目录在外部存储和内部存储能明确区分', () async {
+    const uri =
+        'content://com.android.externalstorage.documents/tree/0000-0000%3AAlarms%2Fdentist_app_backups%2Freplica';
+    await LocalBackupSettings.saveDirectory(target, uri, 'replica');
+    expect(
+      await service.directoryDescription(target),
+      '外部存储（0000-0000）/Alarms/dentist_app_backups/replica/dentist_app_backups/standalone',
+    );
+  });
+  test('完整展示根目录、中文空格和其他提供方的 URI，不猜测物理路径', () {
+    expect(
+      BackupDirectory.displayTreePath(
+        'content://com.android.externalstorage.documents/tree/primary%3A',
+      ),
+      '内部共享存储',
+    );
+    expect(
+      BackupDirectory.displayTreePath(
+        'content://com.android.externalstorage.documents/tree/primary%3A%E5%A4%87%E4%BB%BD%20%E7%9B%AE%E5%BD%95%2F2026',
+      ),
+      '内部共享存储/备份 目录/2026',
+    );
+    const cloud = 'content://cloud.example/tree/opaque%3A12';
+    expect(BackupDirectory.displayTreePath(cloud, label: '云备份'), '云备份（$cloud）');
+  });
   test('手动和自动备份写入同一目录，保留份数只清理当前目录', () async {
     final internal = await service.backup(target);
     await service.chooseDirectory(target);
@@ -218,6 +268,29 @@ void main() {
     expect(File(internal.path).existsSync(), isTrue);
     await service.delete(entries.first);
     expect(await service.list(target), hasLength(2));
+  });
+  test('授权目录旧平铺与新文件夹兼容列表和还原', () async {
+    await service.chooseDirectory(target);
+    final first = await service.backup(target);
+    final folder = await remote(firstTree, target.name);
+    final group = Directory(
+      p.join(folder.path, p.basenameWithoutExtension(first.documentName!)),
+    );
+    await for (final file in group.list()) {
+      if (file is File) {
+        await file.copy(p.join(folder.path, p.basename(file.path)));
+      }
+    }
+    await group.delete(recursive: true);
+    now = now.add(const Duration(minutes: 1));
+    final second = await service.backup(target);
+    expect(second.grouped, isTrue);
+    final list = await service.list(target, verify: true);
+    expect(list, hasLength(2));
+    expect(list.first.grouped, isTrue);
+    expect(list.last.grouped, isFalse);
+    expect(list.every((entry) => entry.verified), isTrue);
+    expect(await service.restore(list.last), contains('已还原'));
   });
 
   test('授权或写入失败不回退、不更新成功时间，临时快照清理', () async {
@@ -262,7 +335,11 @@ void main() {
     await db.close();
     expect(await service.list(target), hasLength(2));
     final data = File(
-      p.join((await remote(firstTree, target.name)).path, entry.documentName),
+      p.join(
+        (await remote(firstTree, target.name)).path,
+        p.basenameWithoutExtension(entry.documentName!),
+        entry.documentName,
+      ),
     );
     final bytes = await data.readAsBytes();
     bytes[bytes.length - 1] ^= 1;
@@ -324,7 +401,11 @@ void main() {
       expect(entry.documentName, matches(r'^replica_\d{8}_\d{6}\.sqlite$'));
       final externalDir = await remote(firstTree, 'replica');
       final manifest = File(
-        p.join(externalDir.path, '${entry.documentName}.manifest.json'),
+        p.join(
+          externalDir.path,
+          p.basenameWithoutExtension(entry.documentName!),
+          '${entry.documentName}.manifest.json',
+        ),
       );
       final original = await manifest.readAsBytes();
       expect(
@@ -384,8 +465,47 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.ensureVisible(find.text('恢复默认'));
     await tester.tap(find.text('恢复默认'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('恢复默认').last);
     await waitFor('应用内部目录（默认）');
     expect((await LocalBackupSettings.load(target)).directoryUri, isNull);
     expect(find.text('应用内部目录（默认）'), findsOneWidget);
+  });
+  testWidgets('窄屏大字体展示完整长路径，可选择复制且不会省略', (tester) async {
+    const selected =
+        'content://com.android.externalstorage.documents/tree/primary%3AAlarms%2Fdentist_app_backups%2Freplica';
+    await LocalBackupSettings.saveDirectory(target, selected, 'replica');
+    const expected =
+        '内部共享存储/Alarms/dentist_app_backups/replica/dentist_app_backups/standalone';
+    await tester.binding.setSurfaceSize(const Size(320, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        builder:
+            (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(1.5)),
+              child: child ?? const SizedBox.shrink(),
+            ),
+        home: Scaffold(body: BackupRestoreSection(service: service)),
+      ),
+    );
+    final path = find.byKey(const ValueKey('backup-directory-full-path'));
+    for (var i = 0; i < 200; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+      if (path.evaluate().isNotEmpty &&
+          tester.widget<SelectableText>(path).data == expected) {
+        break;
+      }
+    }
+    await tester.pumpAndSettle();
+    expect(tester.widget<SelectableText>(path).data, expected);
+    expect(tester.widget<SelectableText>(path).maxLines, isNull);
+    expect(tester.getSize(path).height, greaterThan(40));
+    expect(tester.takeException(), isNull);
   });
 }

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dentist_app/features/ai_assistant/ai_rules.dart';
 import 'package:dentist_app/features/ai_assistant/services/tooth_review.dart';
 import 'package:dentist_app/features/ai_assistant/widgets/tooth_adjust_sheet.dart';
@@ -11,6 +13,7 @@ ToothAdjustCross _cross({
   String tr = '',
   String bl = '',
   String br = '',
+  String? note,
 }) => ToothAdjustCross(
   ref: ref,
   rowLabel: '第2行',
@@ -21,6 +24,7 @@ ToothAdjustCross _cross({
     DentalQuadrant.bottomRight: br,
   },
   needsCheck: true,
+  note: note,
 );
 
 PaperRow _row(int index, ToothCross tooth) => PaperRow(
@@ -32,6 +36,64 @@ PaperRow _row(int index, ToothCross tooth) => PaperRow(
 );
 
 void main() {
+  test('编辑与草稿共用续行日期，保留独立收费日期和原始识别，不补当天', () {
+    const first = PaperRow(
+      imageId: 'img',
+      rowIndex: 3,
+      name: '患者甲',
+      visitDate: '2026-10-27',
+      tooth: ToothCross(topLeft: '5'),
+    );
+    for (final explicit in [true, false]) {
+      final next = PaperRow(
+        imageId: 'img',
+        rowIndex: 4,
+        continuesPrevious: explicit,
+        tooth: const ToothCross(bottomLeft: '5'),
+        chargeDate: '2026-11-05',
+      );
+      final rows = inheritPatientContinuations([first, next]);
+      expect(rows.last.visitDate, '2026-10-27');
+      expect(rows.last.name, '患者甲');
+      expect(rows.last.chargeDate, '2026-11-05');
+      expect(next.visitDate, isNull);
+      expect(next.name, isNull);
+    }
+    final dated = inheritPatientContinuations([
+      first,
+      const PaperRow(
+        imageId: 'img',
+        rowIndex: 4,
+        continuesPrevious: true,
+        visitDate: '2026-11-06',
+      ),
+    ]);
+    expect(dated.last.visitDate, '2026-11-06');
+    final missing = inheritPatientContinuations([
+      const PaperRow(imageId: 'img', rowIndex: 3, name: '患者甲'),
+      const PaperRow(imageId: 'img', rowIndex: 4, continuesPrevious: true),
+    ]);
+    expect(missing.every((row) => row.visitDate == null), isTrue);
+    final invalid = inheritPatientContinuations([
+      first,
+      const PaperRow(
+        imageId: 'img',
+        rowIndex: 4,
+        continuesPrevious: true,
+        visitDate: '看不清',
+      ),
+    ]);
+    expect(invalid.last.visitDate, '看不清');
+  });
+  test('多行来源分隔符不属于图片ID，全部十字来源按原序解析', () {
+    expect(sourceRowRefs('img-1 第 3 行、img-1 第 4 行、img-2 第 7 行'), [
+      'img-1#3',
+      'img-1#4',
+      'img-2#7',
+    ]);
+    expect(sourceRowRefs('img-1 第 3 行'), ['img-1#3']);
+    expect(sourceRowRefs('无来源'), isEmpty);
+  });
   group('调整牙位暂存', () {
     test('默认选中第一个有字的象限；移到空象限', () {
       final d = ToothAdjustDraft([_cross(bl: '45')]);
@@ -93,9 +155,82 @@ void main() {
       expect(result['img-1#3']!['bottomRight'], '3');
       expect(result['img-1#3']!['bottomLeft'], '');
     });
+
+    test('多个十字的横线内容独立暂存，支持清空且不更改原文', () {
+      final d = ToothAdjustDraft([
+        _cross(ref: 'img-1#2', tl: '2', note: '卡补'),
+        _cross(ref: 'img-1#3', bl: '6', note: '根管治疗'),
+      ]);
+      d.cross.note = '树脂充填';
+      expect(d.cross.changed, isTrue);
+      expect(d.cross.originalNote, '卡补');
+      d.selectCross(1);
+      expect(d.cross.note, '根管治疗');
+      d.cross.note = '';
+      d.selectCross(0);
+      expect(d.cross.note, '树脂充填');
+      expect(d.result()['img-1#2']!['note'], '树脂充填');
+      expect(d.result()['img-1#3']!['note'], '');
+    });
   });
 
   group('写回识别行', () {
+    test('横线内容修改或清空时同步治疗项目，未编辑行与收费保持原样', () {
+      const row = PaperRow(
+        imageId: 'img-1',
+        rowIndex: 2,
+        name: '张建国',
+        visitDate: '2026-10-08',
+        visitItem: '卡补',
+        receivedText: '100',
+        paymentMethod: '现金',
+        tooth: ToothCross(topLeft: '2', note: '卡补'),
+      );
+      final other = _row(3, const ToothCross(bottomLeft: '6', note: '旧项目'));
+      final next = applyToothEdits(
+        [row, other],
+        {
+          'img-1#2': {'note': '树脂充填'},
+        },
+      );
+      expect(next.first.tooth!.note, '树脂充填');
+      expect(next.first.visitItem, '树脂充填');
+      expect(next.first.tooth!.topLeft, '2');
+      expect(next.first.visitDate, row.visitDate);
+      expect(next.first.receivedText, '100');
+      expect(next.first.paymentMethod, '现金');
+      expect(identical(next.last, other), isTrue);
+      final history = {
+        'date-9': '2025/11/6 19:20:00.434',
+        'chart1-bottom-left-9': '6',
+        'chart1-note-9': '旧治疗不能改动',
+      };
+      final merged = mergeDentalCrosses(
+        existingJson: jsonEncode(history),
+        date: '2026-10-08',
+        incoming: [next.first.tooth!],
+      );
+      final stored = jsonDecode(merged.json) as Map;
+      for (final entry in history.entries) {
+        expect(stored[entry.key], entry.value);
+      }
+      expect(stored.values, contains('树脂充填'));
+      final cleared =
+          applyToothEdits(next, {
+            'img-1#2': {'note': ''},
+          }).first;
+      expect(cleared.tooth!.note, '');
+      expect(cleared.visitItem, isNull);
+      final quadrantsOnly =
+          applyToothEdits(
+            [row],
+            {
+              'img-1#2': {'topLeft': '3'},
+            },
+          ).first;
+      expect(quadrantsOnly.tooth!.note, '卡补');
+      expect(quadrantsOnly.visitItem, '卡补');
+    });
     test('保存：写入象限并清掉确认提示', () {
       final rows = [
         _row(
@@ -189,5 +324,76 @@ void main() {
     await tester.pumpAndSettle();
     expect(saved!['img-1#2']!['bottomRight'], '45');
     expect(saved!['img-1#2']!['bottomLeft'], '');
+  });
+
+  testWidgets('横线内容可回填、修改、清空和取消；窄屏键盘下保存仍可见', (tester) async {
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    Map<String, Map<String, String>>? saved;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder:
+              (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () async {
+                    saved = await ToothAdjustSheet.show(
+                      context,
+                      title: '患者 1 · 第2行 张建国',
+                      draft: ToothAdjustDraft([_cross(tl: '2', note: '卡补')]),
+                    );
+                  },
+                  child: const Text('open'),
+                ),
+              ),
+        ),
+      ),
+    );
+    final field = find.byKey(const ValueKey('tooth-adjust-note-img-1#2'));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextFormField>(field).initialValue, '卡补');
+    await tester.scrollUntilVisible(
+      field.hitTestable(),
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(field, '树脂充填');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 260);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('tooth-adjust-save')).hitTestable(),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('tooth-adjust-save')));
+    await tester.pumpAndSettle();
+    expect(saved!['img-1#2']!['note'], '树脂充填');
+    expect(saved!['img-1#2']!['topLeft'], '2');
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      field.hitTestable(),
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(field, '');
+    await tester.tap(find.byKey(const ValueKey('tooth-adjust-save')));
+    await tester.pumpAndSettle();
+    expect(saved!['img-1#2']!['note'], '');
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      field.hitTestable(),
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(field, '取消的内容');
+    await tester.tap(find.byKey(const ValueKey('tooth-adjust-cancel')));
+    await tester.pumpAndSettle();
+    expect(saved, isNull);
+    expect(tester.takeException(), isNull);
   });
 }

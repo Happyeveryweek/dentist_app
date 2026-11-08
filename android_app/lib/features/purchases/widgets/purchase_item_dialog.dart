@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:dentist_app/services/data_sync/write_entry_guard.dart';
 import 'package:provider/provider.dart';
 import '../../../models/purchase_item.dart';
 import '../../../providers/material_provider.dart';
@@ -726,6 +727,7 @@ class _PurchaseItemDialogState extends State<PurchaseItemDialog> {
   }
 
   void _savePurchaseItem() {
+    if (!allowWriteEntry(context)) return;
     final formState = _formKey.currentState;
     if (formState == null || !formState.validate()) {
       return;

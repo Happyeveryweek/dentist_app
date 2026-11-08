@@ -264,6 +264,9 @@ extension PatientSyncConflicts on PatientSyncSession {
       }
       try {
         await _replay(task);
+        if (await _receiptStillPending(task['operation_id'] as String)) {
+          return newlyParked;
+        }
       } on SyncProtocolException catch (error) {
         if (isSyncConnectionFailure(error)) rethrow;
         await _keepConflict(task, error);
@@ -695,6 +698,29 @@ String syncTaskStatusLabel(Object? status) => switch (status) {
 };
 
 /// 队列任务的一行中文摘要：模块 · 动作 · 关键字段 · 状态 · 原因。
+bool syncTaskHasCommittedReceipt(Map<String, Object?> task) {
+  final raw = task['receipt_json'];
+  if (raw is! String) return false;
+  final receipt = jsonDecode(raw);
+  return receipt is Map && receipt['outcome'] == 'committed';
+}
+
+String syncTaskResultLabel(Map<String, Object?> task) {
+  if (syncTaskHasCommittedReceipt(task)) {
+    return task['status'] == 'acknowledged' ? '主库已保存' : '主库已保存，本地副本待更新';
+  }
+  if (task['status'] == 'sending') return '结果待核实';
+  if (task['status'] == 'prepared') return '尚未提交';
+  if (task['status'] == 'pending') {
+    final raw = task['payload_json'];
+    final payload = raw is String ? jsonDecode(raw) : null;
+    return payload is Map && payload['write_policy'] == _emergencyPolicy
+        ? '应急离线待回传'
+        : '原操作待核对';
+  }
+  return syncTaskStatusLabel(task['status']);
+}
+
 String syncTaskSummary(Map<String, Object?> task) {
   final parts = <String>[syncCommandLabel(task['command_type'])];
   final raw = task['payload_json'];
@@ -716,7 +742,7 @@ String syncTaskSummary(Map<String, Object?> task) {
       if (shown.isNotEmpty) parts.add(shown.take(3).join('，'));
     } catch (_) {}
   }
-  parts.add(syncTaskStatusLabel(task['status']));
+  parts.add(syncTaskResultLabel(task));
   final code = task['error_code'];
   if (code is String && code.isNotEmpty) parts.add(_conflictReason(code, ''));
   return parts.join(' · ');

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 /// 登录按钮组件
 class LoginButton extends StatelessWidget {
   final bool isInitializing;
+  final bool initializationFailed;
   final bool isLoggingIn;
   final VoidCallback onPressed;
   final bool isSmallScreen;
@@ -10,6 +11,7 @@ class LoginButton extends StatelessWidget {
   const LoginButton({
     super.key,
     required this.isInitializing,
+    this.initializationFailed = false,
     this.isLoggingIn = false,
     required this.onPressed,
     required this.isSmallScreen,
@@ -97,7 +99,7 @@ class LoginButton extends StatelessWidget {
                             ),
                             const SizedBox(width: 10),
                             Text(
-                              '登录',
+                              initializationFailed ? '重新初始化' : '登录',
                               style: TextStyle(
                                 fontSize: isSmall ? 16 : 18,
                                 fontWeight: FontWeight.w700,

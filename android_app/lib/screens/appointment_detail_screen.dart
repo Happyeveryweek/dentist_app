@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:dentist_app/services/data_sync/write_entry_guard.dart';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -911,6 +912,7 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
   }
 
   Future<void> _deleteAppointment() async {
+    if (!allowWriteEntry(context)) return;
     final appointment = _appointment;
     if (appointment == null) return;
     if (appointment.id == null) {
@@ -945,6 +947,7 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
   }
 
   Future<void> _changeAppointmentStatus(String newStatus) async {
+    if (!allowWriteEntry(context)) return;
     final appointment = _appointment;
     if (appointment == null) return;
     try {

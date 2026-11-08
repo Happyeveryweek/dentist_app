@@ -69,6 +69,100 @@ List<DraftItem> _kind(EntryDraft draft, String kind) => [
 ];
 
 void main() {
+  test('明细跳过按来源行保存，共用材料仍保留，专用材料和问题行不再阻塞提交', () {
+    final rows = [
+      _line(1, name: '跳过专用材料', quantity: '2', unit: '盒', price: '10'),
+      _line(2, name: '光固化树脂', quantity: '2', unit: '支', price: '20'),
+      _line(3, name: '光固化树脂', quantity: '3', unit: '支', price: '20'),
+      _line(4, name: '待补项', uncertain: ['quantity']),
+    ];
+    final draft = _build(
+      rows,
+      choices: {
+        purchaseChoiceKey('skip', 'img-1#1'): 'true',
+        purchaseChoiceKey('skip', 'img-1#3'): 'true',
+        purchaseChoiceKey('skip', 'img-1#4'): 'true',
+      },
+    );
+    expect(
+      _kind(
+        draft,
+        'purchase',
+      ).where((item) => !item.skipped).single.fields['rowRef'],
+      'img-1#2',
+    );
+    expect(_kind(draft, 'purchaseSheet').single.fields['lineCount'], 1);
+    final active =
+        _kind(draft, 'material').where((item) => !item.skipped).single;
+    expect(active.fields['name'], '光固化树脂');
+    expect(active.fields['rowRefs'], ['img-1#2', 'img-1#3']);
+    final plan = planSubmit(
+      draft,
+      shownVersion: draft.version,
+      displayed: true,
+      partial: false,
+    );
+    expect(plan.allowed, isTrue);
+    expect(plan.ready.where((item) => item.kind == 'purchase'), hasLength(1));
+    expect(plan.ready.any((item) => item.fields['name'] == '跳过专用材料'), isFalse);
+    expect(recordHasIssues(draft.items), isFalse);
+  });
+  test('全部明细跳过不生成空单，撤销一行恢复原内容；提交锁定保留跳过标记', () {
+    final rows = [
+      _line(1, name: '光固化树脂', quantity: '2', unit: '支', price: '20'),
+      _line(2, name: '一次性手套', quantity: '3', unit: '盒', price: '10'),
+    ];
+    final all = _build(
+      rows,
+      choices: {
+        purchaseChoiceKey('skip', 'img-1#1'): 'true',
+        purchaseChoiceKey('skip', 'img-1#2'): 'true',
+      },
+    );
+    expect(_kind(all, 'purchaseSheet').single.skipped, isTrue);
+    expect(
+      planSubmit(
+        all,
+        shownVersion: all.version,
+        displayed: true,
+        partial: true,
+      ).ready,
+      isEmpty,
+    );
+    final restored = _build(
+      rows,
+      choices: {purchaseChoiceKey('skip', 'img-1#2'): 'true'},
+    );
+    final head = _kind(restored, 'purchaseSheet').single;
+    expect(head.skipped, isFalse);
+    expect(_kind(restored, 'purchase').first.fields['quantity'], 2);
+    final record = SubmittedRecord(
+      key: recordKeyOf(head),
+      name: '测试采购单',
+      refs: sourceRowRefs(head.source),
+      lines: ['采购单 1：主库已确认。'],
+      at: DateTime(2026, 11, 2),
+    );
+    lockSubmittedRecords(restored, {record.key: record});
+    expect(isSubmittedItem(_kind(restored, 'purchase').first), isTrue);
+    expect(
+      _kind(restored, 'purchase').last.blockReason,
+      purchaseLineSkippedReason,
+    );
+    expect(isSubmittedItem(_kind(restored, 'purchase').last), isFalse);
+    final doc = AiSessionDocument(
+      sessionId: 'skip',
+      accountUserId: 1,
+      databaseUuid: 'test',
+      mode: AiSessionMode.purchase,
+      scopes: {},
+      anchorDate: DateTime(2026, 11, 2),
+      draft: all,
+      results: ['其它采购单：主库已确认。'],
+      submittedRecords: {record.key: record},
+    );
+    expect(doc.entryCompleted, isFalse, reason: '全部跳过的草稿仍应允许撤销');
+  });
   group('单头', () {
     test('日期、供应商照识别；备注按日期生成；医生在提交时取当前账号', () {
       final draft = _build([_line(1, name: '光固化树脂', quantity: '2', unit: '支')]);

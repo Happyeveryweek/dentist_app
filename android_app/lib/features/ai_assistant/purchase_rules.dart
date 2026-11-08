@@ -1,5 +1,8 @@
 part of 'ai_rules.dart';
 
+const purchaseLineSkippedReason = '本次跳过采购明细';
+const purchaseAllLinesSkippedReason = '本单明细全部跳过';
+
 // 采购单识别：每张图片是一张采购单（一条“记录”）。
 // 单头（日期、供应商）→ purchaseSheet；每个纸面行 → purchase；
 // 每行对应的材料 → material（已有的关联，没有的新增，相近的由用户选）。
@@ -419,6 +422,7 @@ EntryDraft buildPurchaseDraft({
       for (final row in page.rows) {
         lineNo += 1;
         final ref = paperRowRef(row);
+        final skipped = choices[purchaseChoiceKey('skip', ref)] == 'true';
         String? pick(String field, String? paper) {
           final chosen = choices[purchaseChoiceKey(field, ref)];
           return chosen != null ? blankToNull(chosen) : blankToNull(paper);
@@ -495,20 +499,36 @@ EntryDraft buildPurchaseDraft({
               if (strikes.isNotEmpty) 'strikeRows': strikes,
             },
             blockReason:
-                strikes.isNotEmpty
+                skipped
+                    ? purchaseLineSkippedReason
+                    : strikes.isNotEmpty
                     ? '有划线待确认'
                     : lineMissing.isEmpty
                     ? null
                     : '待补${lineMissing.map(purchaseFieldLabel).join('、')}',
-          ),
+          )..skipped = skipped,
         );
       }
     }
+    for (final material in sheetMaterials) {
+      final refs = material.fields['rowRefs'];
+      if (refs is List &&
+          refs.isNotEmpty &&
+          refs.every(
+            (ref) =>
+                choices[purchaseChoiceKey('skip', ref.toString())] == 'true',
+          )) {
+        material.skipped = true;
+        material.blockReason = purchaseLineSkippedReason;
+      }
+    }
+    final activeLines = lines.where((line) => !line.skipped).toList();
+    final allSkipped = lines.isNotEmpty && activeLines.isEmpty;
     final options = mergeOptions[head.imageId];
     final missing = [
       if (head.dateMissing) 'date',
       if (options != null) 'merge' else if (head.supplierMissing) 'supplier',
-      if (lines.isEmpty) 'lines',
+      if (activeLines.isEmpty) 'lines',
     ];
     final refs = [for (final line in lines) line.source];
     items.add(
@@ -516,7 +536,12 @@ EntryDraft buildPurchaseDraft({
         id: 'sheet-${g + 1}',
         label: '采购单 ${g + 1}',
         kind: 'purchaseSheet',
-        action: missing.isEmpty ? DraftAction.create : DraftAction.incomplete,
+        action:
+            allSkipped
+                ? DraftAction.skip
+                : missing.isEmpty
+                ? DraftAction.create
+                : DraftAction.incomplete,
         source: refs.isEmpty ? '${head.imageId} 第 0 行' : refs.join('、'),
         groupKey: groupKey,
         fields: {
@@ -528,7 +553,7 @@ EntryDraft buildPurchaseDraft({
           'supplier': head.supplier,
           'notes': head.date == null ? null : purchaseRemark(head.date!),
           'missing': missing,
-          'lineCount': lines.length,
+          'lineCount': activeLines.length,
           if (options != null)
             'mergeOptions': [
               for (final p in options)
@@ -540,14 +565,16 @@ EntryDraft buildPurchaseDraft({
             ],
         },
         blockReason:
-            missing.isEmpty
+            allSkipped
+                ? purchaseAllLinesSkippedReason
+                : missing.isEmpty
                 ? null
                 : missing.contains('lines')
                 ? '这张采购单没有识别到明细'
                 : missing.contains('merge')
                 ? '没写供应商：待确认是否与同日期的采购单合并'
                 : '待补${missing.map(purchaseFieldLabel).join('、')}',
-      ),
+      )..skipped = allSkipped,
     );
     items.addAll(lines);
     items.addAll(sheetMaterials);

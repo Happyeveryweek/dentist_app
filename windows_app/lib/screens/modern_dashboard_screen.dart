@@ -14,6 +14,7 @@ import 'package:dentist_app_windows/widgets/brand/brand_appointment_empty.dart';
 import '../features/dashboard/services/dashboard_data_service.dart';
 import '../features/dashboard/helpers/dashboard_status_helper.dart';
 import '../widgets/dental_icons.dart';
+import '../widgets/brand/brand_color_icon.dart';
 import '../widgets/hoverable_list_card.dart';
 import '../providers/database_provider.dart';
 import '../providers/appointment_provider.dart';
@@ -213,11 +214,8 @@ class _ModernDashboardScreenState extends State<ModernDashboardScreen>
             ),
             child: ScaleTransition(
               scale: _pulseAnimation,
-              child: Icon(
-                DentalIcons.tooth,
-                size: 64,
-                color: context.tokens.primaryAccent,
-              ),
+              child: const BrandColorIcon(
+                  kind: BrandColorIconKind.tooth, size: 64),
             ),
           ),
           const SizedBox(height: 24),
@@ -514,10 +512,6 @@ class _ModernDashboardScreenState extends State<ModernDashboardScreen>
   }
 
   Widget _buildStatsGrid() {
-    final palette = BrandSkinPalette.fromTokens(context.tokens,
-        textPrimary: Theme.of(context).colorScheme.onSurface);
-    final btn = palette.buttonColors;
-    final c0 = btn.length >= 2 ? btn : [palette.decorAlt, palette.decor];
     return AnimatedBuilder(
       animation: _animationController,
       builder: (context, child) {
@@ -532,8 +526,7 @@ class _ModernDashboardScreenState extends State<ModernDashboardScreen>
                     key: const ValueKey('dashboard-stat-patients'),
                     title: '总患者数',
                     value: _patientCount.toString(),
-                    icon: DentalIcons.hospitalUser,
-                    iconColors: c0,
+                    icon: BrandColorIconKind.patient,
                     motif: BrandStatMotif.tooth,
                     onTap: PermissionUtils.hasModulePermission(
                             context, 'patients')
@@ -556,11 +549,7 @@ class _ModernDashboardScreenState extends State<ModernDashboardScreen>
                     key: const ValueKey('dashboard-stat-appointments'),
                     title: '总预约数',
                     value: _appointmentCount.toString(),
-                    icon: DentalIcons.calendarCheck,
-                    iconColors: [
-                      palette.decorAlt,
-                      Color.lerp(palette.decorAlt, palette.decor, 0.55)!,
-                    ],
+                    icon: BrandColorIconKind.calendar,
                     motif: BrandStatMotif.mirror,
                     onTap: PermissionUtils.hasModulePermission(
                             context, 'appointments')
@@ -583,11 +572,7 @@ class _ModernDashboardScreenState extends State<ModernDashboardScreen>
                     key: const ValueKey('dashboard-stat-completed'),
                     title: '已完成',
                     value: _completedAppointments.toString(),
-                    icon: DentalIcons.completed,
-                    iconColors: [
-                      Color.lerp(palette.decor, context.tokens.success, 0.35)!,
-                      context.tokens.success,
-                    ],
+                    icon: BrandColorIconKind.complete,
                     motif: BrandStatMotif.brush,
                   ),
                 ),
@@ -597,11 +582,7 @@ class _ModernDashboardScreenState extends State<ModernDashboardScreen>
                     key: const ValueKey('dashboard-stat-upcoming'),
                     title: '即将到来',
                     value: _upcomingAppointments.toString(),
-                    icon: DentalIcons.pending,
-                    iconColors: [
-                      palette.decor,
-                      Color.lerp(palette.decor, context.tokens.info, 0.4)!,
-                    ],
+                    icon: BrandColorIconKind.clock,
                     motif: BrandStatMotif.explorer,
                   ),
                 ),
@@ -630,25 +611,8 @@ class _ModernDashboardScreenState extends State<ModernDashboardScreen>
                     padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
                     child: Row(
                       children: [
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: BrandSkinPalette.fromTokens(context.tokens,
-                                    textPrimary:
-                                        Theme.of(context).colorScheme.onSurface)
-                                .decor
-                                .withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Icon(
-                            DentalIcons.calendarCheck,
-                            color: BrandSkinPalette.fromTokens(context.tokens,
-                                    textPrimary:
-                                        Theme.of(context).colorScheme.onSurface)
-                                .decor,
-                            size: 20,
-                          ),
-                        ),
+                        const BrandColorIcon(
+                            kind: BrandColorIconKind.calendar, size: 40),
                         const SizedBox(width: 12),
                         Text(
                           '今日预约',
@@ -877,25 +841,8 @@ class _ModernDashboardScreenState extends State<ModernDashboardScreen>
                     padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
                     child: Row(
                       children: [
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: BrandSkinPalette.fromTokens(context.tokens,
-                                    textPrimary:
-                                        Theme.of(context).colorScheme.onSurface)
-                                .decorAlt
-                                .withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Icon(
-                            DentalIcons.hospitalUser,
-                            color: BrandSkinPalette.fromTokens(context.tokens,
-                                    textPrimary:
-                                        Theme.of(context).colorScheme.onSurface)
-                                .decorAlt,
-                            size: 20,
-                          ),
-                        ),
+                        const BrandColorIcon(
+                            kind: BrandColorIconKind.patient, size: 40),
                         const SizedBox(width: 12),
                         Text(
                           '最近患者',

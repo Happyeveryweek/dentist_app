@@ -13,10 +13,10 @@ import '../../../providers/medical_record_provider.dart';
 import '../../../providers/material_provider.dart';
 import '../../../widgets/success_toast.dart';
 import '../../../services/data_sync/sync_runtime.dart';
+import '../../../widgets/brand/brand_color_icon.dart';
 
 class NavigationItem {
-  final IconData icon;
-  final IconData selectedIcon;
+  final BrandColorIconKind icon;
   final String label;
   final Color color;
   final String? requiredRole;
@@ -24,7 +24,6 @@ class NavigationItem {
 
   const NavigationItem({
     required this.icon,
-    required this.selectedIcon,
     required this.label,
     required this.color,
     this.requiredRole,

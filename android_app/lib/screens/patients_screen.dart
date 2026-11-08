@@ -1,4 +1,5 @@
 import 'package:dentist_app/utils/refresh_with_sync.dart';
+import 'package:dentist_app/services/data_sync/write_entry_guard.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:dentist_app/theme/app_theme.dart';
@@ -14,6 +15,7 @@ import 'package:dentist_app/widgets/toast_manager.dart';
 import 'package:dentist_app/widgets/confirm_dialogs.dart';
 import 'package:dentist_app/utils/permission_utils.dart';
 import '../utils/app_logger.dart';
+import '../features/patients/widgets/patient_statistics_page.dart';
 
 class PatientsScreen extends StatefulWidget {
   const PatientsScreen({super.key});
@@ -27,6 +29,7 @@ class _PatientsScreenState extends State<PatientsScreen>
   List<Patient> _patients = [];
   bool _isLoading = true;
   bool _openingPatientForm = false;
+  int _loadRequestId = 0;
   String _searchQuery = '';
   bool _showScrollToTop = false;
   bool _pagingInProgress = false;
@@ -128,6 +131,8 @@ class _PatientsScreenState extends State<PatientsScreen>
 
   Future<void> _loadPatients({bool keepPage = false}) async {
     if (!mounted) return;
+    final requestId = ++_loadRequestId;
+    final query = _searchQuery;
     setState(() {
       _isLoading = true;
       if (!keepPage) {
@@ -148,13 +153,16 @@ class _PatientsScreenState extends State<PatientsScreen>
       if (!patientProvider.initialized) {
         await patientProvider.initializeFromDatabase(dbProvider);
       }
+      if (!mounted || requestId != _loadRequestId) return;
 
       patientProvider.setUserProvider(userProvider);
 
       List<Patient> patients = [];
 
-      if (_searchQuery.isEmpty && !_isDateRangeFiltering) {
-        _totalPatientsInDatabase = await patientProvider.getPatientCount();
+      if (query.isEmpty && !_isDateRangeFiltering) {
+        final count = await patientProvider.getPatientCount();
+        if (!mounted || requestId != _loadRequestId) return;
+        _totalPatientsInDatabase = count;
         final pages = _totalPages;
         if (_currentPage > pages) {
           _currentPage = pages;
@@ -166,13 +174,14 @@ class _PatientsScreenState extends State<PatientsScreen>
           ascending: _ascending,
         );
       } else {
-        if (_searchQuery.isEmpty) {
+        if (query.isEmpty) {
           patients = await patientProvider.getAllPatients();
           AppLogger.info('获取所有患者数据用于时间筛选: ${patients.length} 个患者');
         } else {
-          patients = await patientProvider.searchPatients(_searchQuery);
-          AppLogger.info('搜索 "$_searchQuery" 返回 ${patients.length} 个结果');
+          patients = await patientProvider.searchPatients(query);
+          AppLogger.info('搜索 "$query" 返回 ${patients.length} 个结果');
         }
+        if (!mounted || requestId != _loadRequestId) return;
 
         if (_isDateRangeFiltering && _startDate != null && _endDate != null) {
           patients = _applyTimeFilterToPatients(patients);
@@ -193,14 +202,14 @@ class _PatientsScreenState extends State<PatientsScreen>
                 : <Patient>[];
       }
 
-      if (!mounted) return;
+      if (!mounted || requestId != _loadRequestId) return;
       setState(() {
         _patients = patients;
         _isLoading = false;
       });
     } catch (e) {
       AppLogger.info('加载患者数据错误: $e');
-      if (mounted) {
+      if (mounted && requestId == _loadRequestId) {
         setState(() {
           _isLoading = false;
         });
@@ -378,6 +387,25 @@ class _PatientsScreenState extends State<PatientsScreen>
         onRefresh: () => refreshWithSync(context, _refreshPatients),
         scrollController: _scrollController,
         onAddPatient: () => _showPatientDialog(context),
+        onShowStatistics: () async {
+          final provider = context.read<PatientProvider>();
+          provider.setUserProvider(context.read<UserProvider>());
+          await Navigator.push<void>(
+            context,
+            MaterialPageRoute(
+              builder:
+                  (_) => PatientStatisticsPage(
+                    loadPatients: () async {
+                      if (!provider.initialized) {
+                        throw StateError('患者数据尚未就绪');
+                      }
+                      return provider.getAllPatients();
+                    },
+                  ),
+            ),
+          );
+          if (mounted) _loadPatients(keepPage: true);
+        },
         onShowPatientDetail: (patient) => _showPatientDetail(context, patient),
         onApplySort: _applySort,
         onEditPatient:
@@ -584,6 +612,7 @@ class _PatientsScreenState extends State<PatientsScreen>
   }
 
   void _confirmDeletePatient(BuildContext context, Patient patient) async {
+    if (!allowWriteEntry(context)) return;
     final confirmed = await ModernDeleteDialogManager.showPatientDelete(
       context,
       patientName: patient.name,

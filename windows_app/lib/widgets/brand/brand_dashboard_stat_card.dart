@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../theme/brand_skin.dart';
 import '../../theme/theme_context_extensions.dart';
 import 'dental_decor_painter.dart';
+import 'brand_color_icon.dart';
 
 enum BrandStatMotif { tooth, mirror, brush, explorer }
 
@@ -13,14 +14,12 @@ class BrandDashboardStatCard extends StatefulWidget {
     required this.title,
     required this.value,
     required this.icon,
-    required this.iconColors,
     required this.motif,
     this.onTap,
   });
   final String title;
   final String value;
-  final IconData icon;
-  final List<Color> iconColors;
+  final BrandColorIconKind icon;
   final BrandStatMotif motif;
   final VoidCallback? onTap;
 
@@ -99,19 +98,7 @@ class _BrandDashboardStatCardState extends State<BrandDashboardStatCard> {
               ),
               Row(
                 children: [
-                  Container(
-                    width: 46,
-                    height: 46,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(14),
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: widget.iconColors,
-                      ),
-                    ),
-                    child: Icon(widget.icon, color: Colors.white, size: 22),
-                  ),
+                  BrandColorIcon(kind: widget.icon, size: 46),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(

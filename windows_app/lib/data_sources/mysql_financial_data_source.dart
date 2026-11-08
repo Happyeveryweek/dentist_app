@@ -357,6 +357,39 @@ class MySqlFinancialDataSource extends BaseMySqlDataSource
   }
 
   @override
+  Future<Map<int, FinancialRecord>> getLatestRecordsForPatients(
+      List<int> patientIds) async {
+    final ids = patientIds.toSet().toList();
+    final result = <int, FinancialRecord>{};
+    const batchSize = 500;
+    for (var offset = 0; offset < ids.length; offset += batchSize) {
+      final batch = ids.skip(offset).take(batchSize).toList();
+      final placeholders = List.filled(batch.length, '?').join(',');
+      final rows = await executeQuery('''
+        SELECT fr.* FROM (
+          SELECT DISTINCT patient_id FROM financial_records WHERE patient_id IN ($placeholders)
+        ) wanted JOIN financial_records fr ON fr.id = (
+          SELECT latest.id FROM financial_records latest
+          WHERE latest.patient_id = wanted.patient_id
+          ORDER BY latest.updated_at DESC, latest.id DESC LIMIT 1
+        )
+      ''', batch);
+      for (final row in rows) {
+        final record = FinancialRecord.fromMap({
+          'id': row['id'],
+          'patient_id': row['patient_id'],
+          'total_quantity': row['total_quantity'],
+          'notes': _safeGetNotes(row['notes']),
+          'created_at': row['created_at']?.toString(),
+          'updated_at': row['updated_at']?.toString(),
+        });
+        result[record.patientId] = record;
+      }
+    }
+    return result;
+  }
+
+  @override
   Future<FinancialRecord?> getLatestRecordForPatient(int patientId) async {
     final rows = await executeQuery(
       'SELECT id, patient_id, total_quantity, notes, created_at, updated_at FROM financial_records WHERE patient_id = ? ORDER BY updated_at DESC LIMIT 1',

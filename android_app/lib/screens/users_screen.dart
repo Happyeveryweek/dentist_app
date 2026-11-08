@@ -1,4 +1,5 @@
 import 'package:dentist_app/utils/refresh_with_sync.dart';
+import 'package:dentist_app/services/data_sync/write_entry_guard.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
@@ -459,6 +460,7 @@ class _UsersScreenState extends State<UsersScreen> {
 
   /// 删除用户
   void _deleteUser(User user) async {
+    if (!allowWriteEntry(context, onlineOnly: true)) return;
     // 使用公共的删除确认框组件
     final confirmed = await ModernDeleteDialogManager.showUserDelete(
       context,

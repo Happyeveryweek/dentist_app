@@ -3,6 +3,7 @@ import '../../../theme/app_theme.dart';
 import '../../../utils/permission_utils.dart';
 import '../../../widgets/home_tab_scope.dart';
 import 'stat_card.dart';
+import '../../../widgets/app_color_icon.dart';
 
 /// 统计卡片组组件
 class StatisticsCards extends StatelessWidget {
@@ -71,7 +72,7 @@ class StatisticsCards extends StatelessWidget {
                 child: StatCard(
                   title: '患者总数',
                   value: patientCount.toString(),
-                  icon: Icons.people_alt_rounded,
+                  icon: AppColorIconKind.patients,
                   color: AppTheme.pageDashboard,
                   onTap: () => _goPatients(context),
                 ),
@@ -81,7 +82,7 @@ class StatisticsCards extends StatelessWidget {
                 child: StatCard(
                   title: '预约总数',
                   value: appointmentCount.toString(),
-                  icon: Icons.calendar_month_rounded,
+                  icon: AppColorIconKind.calendar,
                   color: AppTheme.pageAppointment,
                   onTap: () => _goAppointments(context),
                 ),
@@ -95,7 +96,7 @@ class StatisticsCards extends StatelessWidget {
                 child: StatCard(
                   title: '已完成',
                   value: completedAppointments.toString(),
-                  icon: Icons.check_circle_outline_rounded,
+                  icon: AppColorIconKind.complete,
                   color: const Color(0xFF16A34A),
                   onTap: () => _goAppointments(context, filterStatus: '已完成'),
                 ),
@@ -105,7 +106,7 @@ class StatisticsCards extends StatelessWidget {
                 child: StatCard(
                   title: '待处理',
                   value: upcomingAppointments.toString(),
-                  icon: Icons.schedule_rounded,
+                  icon: AppColorIconKind.clock,
                   color: const Color(0xFFD97706),
                   onTap: () => _goAppointments(context, filterStatus: '已预约'),
                 ),

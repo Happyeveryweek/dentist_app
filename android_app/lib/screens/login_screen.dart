@@ -28,6 +28,8 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _isLoggingIn = false;
   bool _rememberPassword = false;
   bool _isRestoringCredentials = false;
+  bool _initializationFailed = false;
+  bool _initializationRunning = false;
 
   @override
   void initState() {
@@ -43,7 +45,9 @@ class _LoginScreenState extends State<LoginScreen> {
     LoginDatabaseSwitchService.setupDatabaseSwitchListener(context);
 
     // 等待数据库初始化完成
-    _waitForInitialization();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _waitForInitialization();
+    });
   }
 
   /// 加载保存的登录信息
@@ -93,15 +97,27 @@ class _LoginScreenState extends State<LoginScreen> {
 
   // 等待数据库和用户表初始化完成
   Future<void> _waitForInitialization() async {
-    await LoginInitializationService.waitForInitialization(context, (
-      initialized,
-    ) {
+    if (_initializationRunning) return;
+    _initializationRunning = true;
+    setState(() {
+      _isInitializing = true;
+      _initializationFailed = false;
+    });
+    var initialized = false;
+    try {
+      initialized = await LoginInitializationService.waitForInitialization(
+        context,
+        (_) {},
+      );
+    } finally {
+      _initializationRunning = false;
       if (mounted) {
         setState(() {
-          _isInitializing = !initialized;
+          _isInitializing = false;
+          _initializationFailed = !initialized;
         });
       }
-    });
+    }
   }
 
   @override
@@ -190,6 +206,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 obscurePassword: _obscurePassword,
                                 rememberPassword: _rememberPassword,
                                 isInitializing: _isInitializing,
+                                initializationFailed: _initializationFailed,
                                 isLoggingIn: _isLoggingIn,
                                 isSmallScreen: isSmallScreen,
                                 onObscurePasswordChanged: (value) {
@@ -222,6 +239,10 @@ class _LoginScreenState extends State<LoginScreen> {
 
   /// 处理登录
   Future<void> _handleLogin() async {
+    if (_initializationFailed) {
+      await _waitForInitialization();
+      return;
+    }
     // 如果还在初始化，不允许登录
     if (_isInitializing) {
       MessageToastHelper.showWarning(context, '系统正在初始化，请稍候...');

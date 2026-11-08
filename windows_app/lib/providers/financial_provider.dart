@@ -86,10 +86,13 @@ class FinancialProvider extends ChangeNotifier with ReplicaProviderMixin {
       _dataSourceInitializerInstance ??= FinancialDataSourceInitializer();
 
   // Getters
-  bool get initialized =>
-      protocolSession?.readyForRead == true ||
-      _database != null ||
-      _mysqlConnection != null;
+  bool get initialized {
+    if (replicaInitializationPending) return false;
+    final session = protocolSession;
+    if (session != null) return session.readyForRead;
+    return _database != null || _mysqlConnection != null;
+  }
+
   bool get financialsNeedRefresh => _financialsNeedRefresh;
   String get dataSourceType => _dataSourceType;
   bool get isConnected => _isConnected;
@@ -767,6 +770,12 @@ class FinancialProvider extends ChangeNotifier with ReplicaProviderMixin {
   // 获取某患者"最近更新"的代表财务记录
   Future<FinancialRecord?> getLatestRecordForPatient(int patientId) =>
       _queryService.getLatestRecordForPatient(patientId);
+
+  Future<Map<int, FinancialRecord>> getLatestRecordsForPatients(
+      List<int> patientIds) async {
+    if (!initialized || patientIds.isEmpty) return {};
+    return _currentDataSource.getLatestRecordsForPatients(patientIds);
+  }
 
   // 其他向后兼容方法
   Future<void> updatePatientFinancialSummary(int patientId) async {

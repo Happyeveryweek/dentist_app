@@ -124,6 +124,39 @@ void main() {
     }
   });
 
+  test('本机推理偏好按服务商隔离，模型改变回默认，清除一方不影响另一方', () async {
+    await repository.save(
+      session: session,
+      apiKey: 'fake-deepseek',
+      reasoningEffort: 'high',
+    );
+    await repository.save(
+      session: session,
+      apiKey: 'fake-minimax',
+      baseUrl: aiMiniMaxBaseUrl,
+      modelId: aiMiniMaxModel,
+      reasoningEffort: 'low',
+    );
+    var config = await AiSettingsRepository(legacy).load(session);
+    expect(config?.reasoningEffort, 'low');
+    expect(config?.others[AiProvider.deepseek]?.reasoningEffort, 'high');
+    // 其他设备同步改变模型后，旧模型的偏好不能套到新模型。
+    await session.cache.update(
+      'ai_provider_settings',
+      {'model_id': 'another-model'},
+      where: 'device_id = ?',
+      whereArgs: [AiSettingsRepository.slotFor(AiProvider.minimax)],
+    );
+    config = await repository.load(session);
+    expect(config?.reasoningEffort, isNull);
+    await repository.clear(session: session, provider: AiProvider.minimax);
+    config = await repository.load(session);
+    expect(config?.provider, AiProvider.deepseek);
+    expect(config?.reasoningEffort, 'high');
+    await repository.save(session: session, apiKey: 'fake-deepseek');
+    expect((await repository.load(session))?.reasoningEffort, isNull);
+  });
+
   test('旧设备密文只在原设备转换，另一设备不会覆盖旧配置', () async {
     final seal = await legacy.seal('fake-legacy-key');
     await session.saveAggregate(
@@ -254,11 +287,11 @@ void main() {
     );
   });
 
-  test('离线保存配置进入统一队列，恢复连接同步后另一设备可用', () async {
+  test('过期离线标记不使配置进入本地队列，实际连接可用时直接写主库', () async {
     session.offline = true;
     await repository.save(session: session, apiKey: 'fake-offline-key');
-    expect(await session.pendingTasks(), hasLength(1));
-    expect(await primary.database.query('ai_provider_settings'), isEmpty);
+    expect(await session.pendingTasks(), isEmpty);
+    expect(await primary.database.query('ai_provider_settings'), hasLength(1));
     expect((await repository.load(session))?.apiKey, 'fake-offline-key');
     session.offline = false;
     final recovered = await session.recoverAfterAuthentication(1);

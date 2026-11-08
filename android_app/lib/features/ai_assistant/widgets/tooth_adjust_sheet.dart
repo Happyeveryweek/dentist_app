@@ -11,9 +11,11 @@ class ToothAdjustCross {
     required this.ref,
     required this.rowLabel,
     required Map<DentalQuadrant, String> teeth,
+    this.note,
     this.needsCheck = false,
   }) : teeth = Map.of(teeth),
-       original = Map.of(teeth);
+       original = Map.of(teeth),
+       originalNote = note;
 
   /// 行引用 imageId#rowIndex。
   final String ref;
@@ -22,10 +24,13 @@ class ToothAdjustCross {
   final String rowLabel;
   final Map<DentalQuadrant, String> teeth;
   final Map<DentalQuadrant, String> original;
+  String? note;
+  final String? originalNote;
 
   final bool needsCheck;
 
   bool get changed =>
+      note != originalNote ||
       DentalQuadrant.values.any((q) => (teeth[q] ?? '') != (original[q] ?? ''));
 }
 
@@ -102,11 +107,14 @@ class ToothAdjustDraft {
     cross.teeth[q] = value;
   }
 
-  /// 保存的内容：行引用 → 四个象限（键 topLeft 等）。每个十字都写回，
+  /// 保存的内容：行引用 → 四个象限及可编辑的横线内容。每个十字都写回，
   /// 没改的十字也写回，以便一起清掉确认提示。
   Map<String, Map<String, String>> result() => {
     for (final c in crosses)
-      c.ref: {for (final q in DentalQuadrant.values) q.name: c.teeth[q] ?? ''},
+      c.ref: {
+        for (final q in DentalQuadrant.values) q.name: c.teeth[q] ?? '',
+        if (c.note case final note?) 'note': note,
+      },
   };
 }
 
@@ -182,6 +190,7 @@ class _ToothAdjustSheetState extends State<ToothAdjustSheet> {
   Widget build(BuildContext context) {
     final cross = d.cross;
     return SafeArea(
+      minimum: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       top: false,
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -304,6 +313,21 @@ class _ToothAdjustSheetState extends State<ToothAdjustSheet> {
                   ),
                   const SizedBox(height: 8),
                   _crossGrid(),
+                  if (cross.note != null) ...[
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      key: ValueKey('tooth-adjust-note-${cross.ref}'),
+                      initialValue: cross.note,
+                      minLines: 1,
+                      maxLines: 3,
+                      decoration: const InputDecoration(
+                        labelText: '横线内容（治疗项目）',
+                        hintText: '如：卡补、根管治疗；留空表示清除',
+                        border: OutlineInputBorder(),
+                      ),
+                      onChanged: (value) => setState(() => cross.note = value),
+                    ),
+                  ],
                   const SizedBox(height: 4),
                   Center(
                     child: Text(

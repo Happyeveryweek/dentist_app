@@ -30,7 +30,7 @@ void main() {
               processingFeeController: TextEditingController(text: '0'),
               totalPriceController: TextEditingController(text: '30'),
               chargeDate: DateTime(2026, 7, 22),
-              onDateSelect: () async => null,
+              onDateChanged: (_) {},
               onPaymentMethodChanged: (_) {},
               onSave: () {},
               onCancel: () {},

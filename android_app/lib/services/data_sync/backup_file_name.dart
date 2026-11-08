@@ -17,9 +17,18 @@ Future<String> nextBackupFilePath(
   for (var index = 0; ; index++) {
     final suffix = index == 0 ? '' : '_${index.toString().padLeft(2, '0')}';
     final name = '$base$suffix.sqlite';
-    if (reservedNames.contains(name)) continue;
+    if (reservedNames.contains(name) ||
+        reservedNames.contains('$name.manifest.json') ||
+        reservedNames.contains('$name.meta.json') ||
+        reservedNames.contains(p.basenameWithoutExtension(name))) {
+      continue;
+    }
     final file = p.join(directory, name);
-    var occupied = false;
+    var occupied =
+        await FileSystemEntity.type(
+          p.join(directory, p.basenameWithoutExtension(name)),
+        ) !=
+        FileSystemEntityType.notFound;
     for (final extra in ['', '.manifest.json', '.meta.json']) {
       if (await FileSystemEntity.type('$file$extra') !=
           FileSystemEntityType.notFound) {

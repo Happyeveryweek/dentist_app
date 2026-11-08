@@ -3,7 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
 import '../../../models/financial_record.dart';
 import '../../../models/financial_item.dart';
-import '../helpers/financial_payment_method_helper.dart';
+import 'financial_payment_method_icon.dart';
 import 'financial_detail_table_layout.dart';
 
 /// 财务详情页记录卡片组件
@@ -75,32 +75,10 @@ class FinancialDetailRecordCard extends StatelessWidget {
               textAlign: TextAlign.center,
             ),
             Center(
-              child: hasItem
-                  ? (() {
-                      final iconPath =
-                          FinancialPaymentMethodHelper.iconAssetPathOrNull(
-                        detailItem.paymentMethod,
-                      );
-                      if (iconPath == null) {
-                        return const SizedBox.shrink();
-                      }
-                      return Tooltip(
-                        message:
-                            FinancialPaymentMethodHelper.displayNameOrDefault(
-                                detailItem.paymentMethod),
-                        child: SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: Image.asset(
-                            iconPath,
-                            fit: BoxFit.contain,
-                            alignment: Alignment.center,
-                          ),
-                        ),
-                      );
-                    })()
-                  : const SizedBox.shrink(),
-            ),
+                child: hasItem
+                    ? FinancialPaymentMethodIcon(
+                        paymentMethod: detailItem.paymentMethod)
+                    : const SizedBox.shrink()),
             Text(
               hasItem
                   ? '¥${((detailItem.itemPrice * detailItem.quantity) % 1 == 0 ? (detailItem.itemPrice * detailItem.quantity).toInt().toString() : (detailItem.itemPrice * detailItem.quantity).toStringAsFixed(2))}'

@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'package:dentist_app/services/data_sync/write_entry_guard.dart';
 
 import 'package:flutter/material.dart';
 
@@ -158,6 +159,7 @@ class _PatientImageGroupEditPageState extends State<PatientImageGroupEditPage> {
   }
 
   Future<void> _removeGroup() async {
+    if (!allowWriteEntry(context)) return;
     setState(() => _busy = true);
     try {
       await _repo.deleteGroup(_group.id);
@@ -174,6 +176,7 @@ class _PatientImageGroupEditPageState extends State<PatientImageGroupEditPage> {
   }
 
   Future<void> _save() async {
+    if (!allowWriteEntry(context)) return;
     final text = _text.text.trim();
     if (text.isEmpty) {
       setState(() => _error = '请填写说明');

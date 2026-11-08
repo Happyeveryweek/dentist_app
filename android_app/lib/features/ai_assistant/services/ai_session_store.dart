@@ -220,6 +220,7 @@ class AiSessionDocument {
     this.images = const [],
     this.rows = const [],
     this.patientEdits = const {},
+    this.appointmentEdits = const {},
     this.purchaseDate,
     this.supplier,
     this.startName,
@@ -228,8 +229,11 @@ class AiSessionDocument {
     this.explicitEnd,
     this.startImageId,
     this.startRowIndex,
+    this.startConfirmedSignature,
     this.selectedPatients = const {},
     this.strikeChoices = const {},
+    this.rowDuplicateApprovals = const {},
+    this.rowDuplicateSkips = const {},
     this.purchaseSheets = const [],
     this.purchaseChoices = const {},
     this.edits = const [],
@@ -255,6 +259,7 @@ class AiSessionDocument {
   List<AiSessionImage> images;
   List<PaperRow> rows;
   Map<String, Map<String, Object?>> patientEdits;
+  Map<String, PaperRow> appointmentEdits;
   String? purchaseDate;
   String? supplier;
   String? startName;
@@ -263,10 +268,15 @@ class AiSessionDocument {
   DateTime? explicitEnd;
   String? startImageId;
   int? startRowIndex;
+  String? startConfirmedSignature;
   Map<String, int> selectedPatients;
 
   /// 划线拿不准的行：用户选的保留／忽略（imageId#rowIndex → keep／ignore）。
   Map<String, String> strikeChoices;
+
+  /// 整行重复确认按来源行及完整比较签名保存，输入或命中变化后失效。
+  Map<String, String> rowDuplicateApprovals;
+  Map<String, String> rowDuplicateSkips;
 
   /// 采购单：每张单头（日期、供应商），按图片。
   List<PurchaseSheet> purchaseSheets;
@@ -286,7 +296,11 @@ class AiSessionDocument {
     final heads = draft?.items.where(isRecordHead).toList() ?? [];
     return results.isNotEmpty &&
         heads.isNotEmpty &&
-        !heads.any((item) => item.blockReason == '已从本次草稿移除') &&
+        !heads.any(
+          (item) =>
+              item.blockReason == '已从本次草稿移除' ||
+              item.blockReason == purchaseAllLinesSkippedReason,
+        ) &&
         heads.every((item) => item.skipped) &&
         (submittedRecords.isNotEmpty || heads.any(isSubmittedItem));
   }
@@ -312,6 +326,9 @@ class AiSessionDocument {
     'images': [for (final image in images) image.toJson()],
     'rows': [for (final row in rows) _rowJson(row)],
     'patientEdits': patientEdits,
+    'appointmentEdits': [
+      for (final row in appointmentEdits.values) _rowJson(row),
+    ],
     'purchaseDate': purchaseDate,
     'supplier': supplier,
     'startName': startName,
@@ -320,8 +337,11 @@ class AiSessionDocument {
     'explicitEnd': explicitEnd == null ? null : _day(explicitEnd!),
     'startImageId': startImageId,
     'startRowIndex': startRowIndex,
+    'startConfirmedSignature': startConfirmedSignature,
     'selectedPatients': selectedPatients,
     'strikeChoices': strikeChoices,
+    'rowDuplicateApprovals': rowDuplicateApprovals,
+    'rowDuplicateSkips': rowDuplicateSkips,
     'rawResponses': [for (final raw in rawResponses) raw.toJson()],
     'purchaseSheets': [for (final sheet in purchaseSheets) sheet.toJson()],
     'purchaseChoices': purchaseChoices,
@@ -539,6 +559,10 @@ AiSessionDocument? _parse(String raw) {
     messages: _messages(decoded['messages']),
     images: _images(decoded['images']),
     rows: _rows(decoded['rows']),
+    appointmentEdits: {
+      for (final row in _rows(decoded['appointmentEdits']))
+        '${row.imageId}#${row.rowIndex}': row,
+    },
     patientEdits: parsePatientEdits(decoded['patientEdits']),
     purchaseDate: _string(decoded['purchaseDate']),
     supplier: _string(decoded['supplier']),
@@ -547,11 +571,24 @@ AiSessionDocument? _parse(String raw) {
     explicitStart: parseDateOnly(decoded['explicitStart']?.toString()),
     explicitEnd: parseDateOnly(decoded['explicitEnd']?.toString()),
     startImageId: _string(decoded['startImageId']),
+    startConfirmedSignature: _string(decoded['startConfirmedSignature']),
     startRowIndex:
         decoded['startRowIndex'] is int
             ? decoded['startRowIndex'] as int
             : null,
     selectedPatients: _intMap(decoded['selectedPatients']),
+    rowDuplicateApprovals: {
+      if (decoded['rowDuplicateApprovals'] is Map)
+        for (final e in (decoded['rowDuplicateApprovals'] as Map).entries)
+          if (e.key is String && e.value is String)
+            e.key as String: e.value as String,
+    },
+    rowDuplicateSkips: {
+      if (decoded['rowDuplicateSkips'] is Map)
+        for (final e in (decoded['rowDuplicateSkips'] as Map).entries)
+          if (e.key is String && e.value is String)
+            e.key as String: e.value as String,
+    },
     purchaseSheets: [
       if (decoded['purchaseSheets'] is List)
         for (final raw in decoded['purchaseSheets'] as List)
@@ -637,11 +674,13 @@ List<PaperRow> _rows(Object? raw) {
         rowIndex: rowIndex,
         rawText: item['rawText']?.toString() ?? '',
         name: _string(item['name']),
+        recordNumber: _string(item['recordNumber']),
         gender: _string(item['gender']),
         ageText: _string(item['ageText']),
         address: _string(item['address']),
         phone: _string(item['phone']),
         visitDate: _string(item['visitDate']),
+        chargeDate: _string(item['chargeDate']),
         tooth: _tooth(item['tooth']),
         visitItem: _string(item['visitItem']),
         receivableText: _string(item['receivableText']),
@@ -758,6 +797,7 @@ Map<String, Object?> _draftJson(EntryDraft draft) => {
 };
 
 Map<String, Object?> _rowJson(PaperRow row) => {
+  'recordNumber': row.recordNumber,
   'imageId': row.imageId,
   'rowIndex': row.rowIndex,
   'rawText': row.rawText,

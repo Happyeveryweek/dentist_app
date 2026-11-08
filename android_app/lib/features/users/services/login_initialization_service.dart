@@ -4,6 +4,9 @@ import '../../../providers/database_provider.dart';
 import '../../../providers/user_provider.dart';
 import '../../../utils/message_toast_helper.dart';
 import '../../../utils/app_logger.dart';
+import '../../../services/data_sync/sync_runtime.dart';
+import '../../../services/data_sync/sync_session_factory.dart';
+import '../../../services/data_sync/sync_protocol.dart';
 
 /// 登录初始化服务
 class LoginInitializationService {
@@ -17,6 +20,25 @@ class LoginInitializationService {
       final userProvider = Provider.of<UserProvider>(context, listen: false);
 
       AppLogger.info('🔄 等待数据库初始化...');
+
+      // 退出登录会释放旧会话；重新打开登录页时先恢复当前配置的数据源，
+      // 不能沿用 DatabaseProvider 的旧 initialized 标志访问已释放的副本。
+      final runtime = SyncRuntime.instance;
+      if (runtime.session == null && runtime.requiresConfiguredSession) {
+        if (runtime.configurationRequiresRestart) {
+          throw SyncProtocolException('not_ready', '数据源配置已变化，请完整重启应用');
+        }
+        final directory = SyncSessionFactory.configDirectory;
+        if (directory == null) {
+          throw SyncProtocolException('not_ready', '数据源配置尚未就绪，请检查配置');
+        }
+        await SyncSessionFactory.attachFromConfigDirectory(directory);
+        if (!context.mounted) return false;
+        if (runtime.session == null && runtime.requiresConfiguredSession) {
+          throw SyncProtocolException('not_ready', '请先完成当前数据源配置，未启用旧数据库');
+        }
+        await dbProvider.initDatabase();
+      }
 
       // 第一步：等待数据库初始化（最多等待10秒）
       int retryCount = 0;
@@ -86,7 +108,9 @@ class LoginInitializationService {
       AppLogger.info('❌ 等待初始化失败: $e');
       if (context.mounted) {
         onInitializationComplete(false);
-        MessageToastHelper.showError(context, '初始化失败: ${e.toString()}');
+        final message =
+            e is SyncProtocolException ? e.message : '数据源初始化失败，请检查连接后重新初始化';
+        MessageToastHelper.showError(context, message);
       }
       return false;
     }

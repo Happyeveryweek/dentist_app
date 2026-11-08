@@ -7,6 +7,8 @@ import 'package:intl/intl.dart';
 import '../models/patient.dart';
 import '../theme/medical_semantic_colors.dart';
 import '../theme/theme_context_extensions.dart';
+import 'desktop_tooltip.dart';
+import 'themed_dialog_shell.dart';
 
 /// 预约与财务共用患者选择，查询由原入口负责，点击后返回原患者对象。
 class PatientSelectionDialog extends StatefulWidget {
@@ -78,7 +80,11 @@ class _PatientSelectionDialogState extends State<PatientSelectionDialog> {
 
   double _rowHeight(BuildContext context) {
     final scaler = MediaQuery.textScalerOf(context);
-    return math.max(68, 30 + scaler.scale(14) * 1.5 + scaler.scale(11) * 1.5);
+    return math.max(
+        54,
+        20 +
+            (scaler.scale(13) * 1.35).ceilToDouble() +
+            (scaler.scale(11) * 1.35).ceilToDouble());
   }
 
   void _move(int direction) {
@@ -149,75 +155,36 @@ class _PatientSelectionDialogState extends State<PatientSelectionDialog> {
       clipBehavior: Clip.antiAlias,
       child: SizedBox(
         key: const ValueKey('patient-picker-panel'),
-        width: 780,
-        height: 670,
+        width: 640,
+        height: 520,
         child: LayoutBuilder(builder: (context, constraints) {
           final narrow = constraints.maxWidth < 480;
           final largeText = MediaQuery.textScalerOf(context).scale(14) > 21;
-          final showPhone = constraints.maxWidth >= 720 && !largeText;
+          final showPhone = constraints.maxWidth >= 600 && !largeText;
           final compact = constraints.maxHeight < 520 || narrow;
-          final side = narrow ? 14.0 : 25.0;
+          final side = narrow ? 12.0 : 16.0;
           return Focus(
             canRequestFocus: false,
             onKeyEvent: _handleKey,
             child: Column(children: [
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                    side, compact ? 14 : 19, side, compact ? 14 : 19),
-                child: Row(children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                        color: tokens.mutedBackground,
-                        borderRadius: BorderRadius.circular(13)),
-                    child: Icon(Icons.person_search_outlined,
-                        color: tokens.primaryAccent, size: 25),
-                  ),
-                  const SizedBox(width: 13),
-                  Expanded(
-                      child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                        Text('选择患者',
-                            style: TextStyle(
-                                fontSize: 19,
-                                fontWeight: FontWeight.w600,
-                                color: tokens.textPrimary)),
-                        if (!compact || !largeText) ...[
-                          const SizedBox(height: 5),
-                          Text(widget.subtitle,
-                              style: TextStyle(
-                                  fontSize: 12, color: tokens.textMuted)),
-                        ],
-                      ])),
-                  const SizedBox(width: 8),
-                  IconButton(
-                    constraints:
-                        const BoxConstraints.tightFor(width: 32, height: 32),
-                    padding: EdgeInsets.zero,
-                    tooltip: '关闭选择患者',
-                    onPressed: _close,
-                    style: IconButton.styleFrom(
-                        backgroundColor: tokens.mutedBackground,
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(9))),
-                    icon: Icon(Icons.close, size: 20, color: tokens.iconMuted),
-                  ),
-                ]),
+              ThemedDialogHeader(
+                icon: Icons.person_search_outlined,
+                title: '选择患者',
+                subtitle: widget.subtitle,
+                onClose: _close,
               ),
               Divider(height: 1, color: tokens.divider),
               Padding(
-                padding: EdgeInsets.fromLTRB(side, compact ? 14 : 19, side, 0),
+                padding: EdgeInsets.fromLTRB(side, 12, side, 0),
                 child: TextField(
                   focusNode: _searchFocus,
                   controller: _searchController,
                   autofocus: true,
-                  style: TextStyle(fontSize: 14, color: tokens.textPrimary),
+                  style: TextStyle(fontSize: 13, color: tokens.textPrimary),
                   decoration: InputDecoration(
                     hintText: '搜索姓名、拼音、病历号或电话',
                     hintStyle: TextStyle(
-                        color: tokens.textMuted, fontSize: narrow ? 11 : 14),
+                        color: tokens.textMuted, fontSize: narrow ? 11 : 13),
                     prefixIcon:
                         Icon(Icons.search, color: tokens.iconMuted, size: 21),
                     suffixIcon: _searchController.text.isNotEmpty
@@ -231,7 +198,7 @@ class _PatientSelectionDialogState extends State<PatientSelectionDialog> {
                     filled: true,
                     fillColor: tokens.inputBackground,
                     contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 14),
+                        horizontal: 12, vertical: 10),
                     border: _inputBorder(tokens.border),
                     enabledBorder: _inputBorder(tokens.border),
                     focusedBorder: _inputBorder(tokens.primaryAccent),
@@ -240,7 +207,7 @@ class _PatientSelectionDialogState extends State<PatientSelectionDialog> {
                 ),
               ),
               Padding(
-                padding: EdgeInsets.fromLTRB(side, 16, side, 12),
+                padding: EdgeInsets.fromLTRB(side, 12, side, 8),
                 child: Row(children: [
                   Expanded(
                       child: Text.rich(
@@ -271,7 +238,7 @@ class _PatientSelectionDialogState extends State<PatientSelectionDialog> {
                       color: tokens.tableHeaderBackground,
                       borderRadius: BorderRadius.circular(8)),
                   padding: EdgeInsets.symmetric(
-                      horizontal: narrow ? 6 : 20, vertical: 11),
+                      horizontal: narrow ? 6 : 12, vertical: 8),
                   child: DefaultTextStyle.merge(
                     style: TextStyle(
                         fontSize: narrow ? 10 : 11, color: tokens.textMuted),
@@ -307,8 +274,7 @@ class _PatientSelectionDialogState extends State<PatientSelectionDialog> {
               )),
               Divider(height: 1, color: tokens.divider),
               Padding(
-                padding: EdgeInsets.symmetric(
-                    horizontal: side, vertical: compact ? 10 : 14),
+                padding: EdgeInsets.symmetric(horizontal: side, vertical: 8),
                 child: Row(children: [
                   if (!compact && !largeText) ...[
                     Icon(Icons.keyboard_outlined,
@@ -395,6 +361,7 @@ class _PatientSelectionDialogState extends State<PatientSelectionDialog> {
                 : tokens.elevatedCardBackground,
         child: InkWell(
           key: ValueKey('patient-choice-${patient.id ?? 'index-$index'}'),
+          mouseCursor: SystemMouseCursors.click,
           canRequestFocus: false,
           onTap: () => _close(patient),
           onHover: (hovered) {
@@ -403,7 +370,7 @@ class _PatientSelectionDialogState extends State<PatientSelectionDialog> {
           },
           child: Container(
             padding:
-                EdgeInsets.symmetric(horizontal: narrow ? 6 : 20, vertical: 12),
+                EdgeInsets.symmetric(horizontal: narrow ? 6 : 12, vertical: 8),
             decoration: BoxDecoration(
                 border: Border(bottom: BorderSide(color: tokens.divider))),
             child: _columns(
@@ -429,26 +396,26 @@ class _PatientSelectionDialogState extends State<PatientSelectionDialog> {
                         mainAxisAlignment: MainAxisAlignment.center,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                      Tooltip(
+                      DesktopTooltip(
                           message: patient.name,
                           child: Text(patient.name,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                  fontSize: 14,
-                                  height: 1.5,
+                                  fontSize: 13,
+                                  height: 1.35,
                                   fontWeight: FontWeight.w500,
                                   color: selected
                                       ? tokens.primaryAccent
                                       : tokens.textPrimary))),
-                      const SizedBox(height: 5),
+                      const SizedBox(height: 3),
                       Text(
                           '${patient.gender.isEmpty ? '未设置性别' : patient.gender} · ${patient.age} 岁',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                               fontSize: 11,
-                              height: 1.5,
+                              height: 1.35,
                               color: tokens.textMuted)),
                     ])),
               ]),
@@ -472,7 +439,7 @@ class _PatientSelectionDialogState extends State<PatientSelectionDialog> {
     );
   }
 
-  Widget _value(String value, double fontSize) => Tooltip(
+  Widget _value(String value, double fontSize) => DesktopTooltip(
         message: value,
         child: Text(value,
             maxLines: 1,

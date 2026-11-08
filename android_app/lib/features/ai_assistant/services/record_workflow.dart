@@ -115,6 +115,9 @@ void lockSubmittedRecords(
   for (final head in draft.items.where(isRecordHead).toList()) {
     if (submittedFor(submitted, head) == null) continue;
     for (final item in recordItems(draft, head.groupKey ?? head.id)) {
+      if (item.skipped && item.blockReason == purchaseLineSkippedReason) {
+        continue;
+      }
       item.skipped = true;
       item.action = DraftAction.skip;
       item.blockReason = recordSubmittedReason;

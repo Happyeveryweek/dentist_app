@@ -20,8 +20,6 @@ class TreatmentItemsInput extends StatefulWidget {
 }
 
 class TreatmentItemsInputState extends State<TreatmentItemsInput> {
-  String? _selectedSuggestion;
-
   void _addTreatment(String treatment) {
     final trimmed = treatment.trim();
     if (trimmed.isEmpty) {
@@ -105,44 +103,140 @@ class TreatmentItemsInputState extends State<TreatmentItemsInput> {
   }
 
   Widget _buildSuggestionDropdown() {
-    return DropdownButtonFormField<String>(
-      initialValue: _selectedSuggestion,
-      isExpanded: true,
-      decoration: InputDecoration(
-        labelText: '选择已有项目',
-        filled: true,
-        fillColor: AppTheme.backgroundColor,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: Colors.grey.withValues(alpha: 0.2)),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: Colors.grey.withValues(alpha: 0.2)),
-        ),
-      ),
-      hint: const Text('暂无', overflow: TextOverflow.ellipsis),
-      items:
-          widget.suggestions
-              .map(
-                (item) => DropdownMenuItem<String>(
-                  value: item,
-                  child: Text(item, overflow: TextOverflow.ellipsis),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final theme = Theme.of(context);
+        return Theme(
+          data: theme.copyWith(
+            focusColor: theme.colorScheme.primary.withValues(alpha: .06),
+            hoverColor: theme.colorScheme.primary.withValues(alpha: .06),
+          ),
+          child: PopupMenuButton<String>(
+            tooltip: '选择已有项目',
+            enabled: widget.suggestions.isNotEmpty,
+            position: PopupMenuPosition.under,
+            color: theme.cardColor,
+            surfaceTintColor: Colors.transparent,
+            elevation: 6,
+            menuPadding: const EdgeInsets.all(6),
+            constraints: BoxConstraints(
+              minWidth: constraints.maxWidth,
+              maxWidth: constraints.maxWidth,
+              maxHeight: 280,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppTheme.borderRadius),
+              side: BorderSide(color: theme.dividerColor),
+            ),
+            onSelected: (value) => setState(() => _addTreatment(value)),
+            itemBuilder:
+                (context) =>
+                    widget.suggestions.map((item) {
+                      final selected = widget.selectedTreatments.contains(item);
+                      return PopupMenuItem<String>(
+                        value: item,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 2,
+                        ),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color:
+                                selected
+                                    ? AppTheme.primaryColor.withValues(
+                                      alpha: .07,
+                                    )
+                                    : Colors.transparent,
+                            borderRadius: BorderRadius.circular(
+                              AppTheme.smallBorderRadius,
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                selected
+                                    ? Icons.check_circle_rounded
+                                    : Icons.healing_outlined,
+                                size: 18,
+                                color:
+                                    selected
+                                        ? AppTheme.primaryColor
+                                        : AppTheme.secondaryText,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  item,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    color:
+                                        selected
+                                            ? AppTheme.primaryColor
+                                            : AppTheme.primaryText,
+                                    fontWeight:
+                                        selected
+                                            ? FontWeight.w600
+                                            : FontWeight.w400,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }).toList(),
+            child: InputDecorator(
+              decoration: InputDecoration(
+                labelText: '选择已有项目',
+                labelStyle: theme.textTheme.bodySmall,
+                filled: true,
+                fillColor: AppTheme.backgroundColor,
+                prefixIcon: const Icon(
+                  Icons.playlist_add_rounded,
+                  size: 20,
+                  color: AppTheme.primaryColor,
                 ),
-              )
-              .toList(),
-      onChanged:
-          widget.suggestions.isEmpty
-              ? null
-              : (value) {
-                if (value == null) {
-                  return;
-                }
-                setState(() {
-                  _selectedSuggestion = null;
-                  _addTreatment(value);
-                });
-              },
+                enabled: widget.suggestions.isNotEmpty,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(AppTheme.borderRadius),
+                  borderSide: BorderSide(
+                    color: Colors.grey.withValues(alpha: .2),
+                  ),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(AppTheme.borderRadius),
+                  borderSide: BorderSide(
+                    color: Colors.grey.withValues(alpha: .2),
+                  ),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      widget.suggestions.isEmpty ? '暂无可选项目' : '请选择治疗项目',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                  const Icon(
+                    Icons.expand_more_rounded,
+                    size: 20,
+                    color: AppTheme.secondaryText,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 

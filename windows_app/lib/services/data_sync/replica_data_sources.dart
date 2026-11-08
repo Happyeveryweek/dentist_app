@@ -104,6 +104,21 @@ class ReplicaFinancialDataSource extends SqliteFinancialDataSource {
   ReplicaFinancialDataSource(this.session) : super(session.cache);
   final PatientSyncSession session;
   @override
+  Future<Map<int, FinancialRecord>> getLatestRecordsForPatients(
+      List<int> patientIds) async {
+    final resolved = <int, int>{};
+    for (final id in patientIds.toSet()) {
+      resolved[id] = await session.resolvePatientId(id);
+    }
+    final records =
+        await super.getLatestRecordsForPatients(resolved.values.toList());
+    return {
+      for (final entry in resolved.entries)
+        if (records[entry.value] case final record?) entry.key: record
+    };
+  }
+
+  @override
   Future<FinancialRecord?> getFinancialRecordById(int id) async =>
       super.getFinancialRecordById(
           await session.resolveRowId('financial_records', id));

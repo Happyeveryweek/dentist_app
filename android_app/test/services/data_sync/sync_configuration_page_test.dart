@@ -86,6 +86,7 @@ Widget _page(_Configuration service, {SyncMysqlTarget? initial}) => MaterialApp(
 Future<void> _tap(WidgetTester tester, String text) async {
   final f = find.text(text).first;
   await tester.ensureVisible(f);
+  await tester.pumpAndSettle();
   await tester.tap(f);
   await tester.pumpAndSettle();
   // 等提示消失，避免遮挡下一次点击。
@@ -101,7 +102,7 @@ Future<void> _press(WidgetTester tester, String text) async {
 }
 
 FilledButton _saveButton(WidgetTester tester) =>
-    tester.widget<FilledButton>(find.widgetWithText(FilledButton, '保存并重启生效'));
+    tester.widget<FilledButton>(find.widgetWithText(FilledButton, '保存配置'));
 
 void main() {
   test('离线重连周期与 Windows 一致', () {
@@ -138,7 +139,7 @@ void main() {
     expect(service.testedTarget?.host, 'localhost');
     expect(service.testedTarget?.password, 'legacy');
     expect(_saveButton(tester).onPressed, isNotNull);
-    final db = find.widgetWithText(TextField, '数据库名');
+    final db = find.byKey(const ValueKey('sync-field-数据库名'));
     await tester.ensureVisible(db);
     await tester.enterText(db, 'other');
     await tester.pump();
@@ -165,7 +166,7 @@ void main() {
     await _tap(tester, '编辑');
     expect(find.text('stored-secret'), findsNothing);
     await _tap(tester, '测试连接');
-    await _tap(tester, '保存并重启生效');
+    await _tap(tester, '保存配置');
     expect(service.savedTarget?.password, 'stored-secret');
   });
 
@@ -182,7 +183,7 @@ void main() {
     service.rejectSave = false;
     await tester.pump(const Duration(seconds: 6));
     await tester.pumpAndSettle();
-    await _tap(tester, '保存并重启生效');
+    await _tap(tester, '保存配置');
     expect(find.byType(TextField), findsNothing);
     expect(find.textContaining('需要完整重启后生效'), findsOneWidget);
   });
@@ -194,12 +195,12 @@ void main() {
     await _tap(tester, '编辑');
     await _tap(tester, '独立 SQLite');
     await tester.enterText(
-      find.widgetWithText(TextField, '独立 SQLite 文件路径'),
+      find.byKey(const ValueKey('sync-field-独立 SQLite 文件路径')),
       'fixture.sqlite',
     );
     await _press(tester, '测试连接');
     expect(find.textContaining('文件与库身份检查通过'), findsOneWidget);
-    await _tap(tester, '保存并重启生效');
+    await _tap(tester, '保存配置');
     expect(service.savedStandalone, 'fixture.sqlite');
     expect(find.byType(TextField), findsNothing);
   });
@@ -212,7 +213,7 @@ void main() {
     await _tap(tester, '编辑');
     await _tap(tester, '独立 SQLite');
     await tester.enterText(
-      find.widgetWithText(TextField, '独立 SQLite 文件路径'),
+      find.byKey(const ValueKey('sync-field-独立 SQLite 文件路径')),
       'fixture.sqlite',
     );
     await _press(tester, '测试连接');
@@ -228,48 +229,30 @@ void main() {
   testWidgets('SQLite 字段只在 SQLite 模式显示', (tester) async {
     await tester.pumpWidget(_page(_Configuration()));
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(TextField, '独立 SQLite 文件路径'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('sync-field-独立 SQLite 文件路径')),
+      findsNothing,
+    );
     await _tap(tester, '独立 SQLite');
-    expect(find.widgetWithText(TextField, '独立 SQLite 文件路径'), findsOneWidget);
-    expect(find.widgetWithText(TextField, '主机地址'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('sync-field-独立 SQLite 文件路径')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('sync-field-主机地址')), findsNothing);
   });
 
-  testWidgets('断线重连单独保存', (tester) async {
+  testWidgets('断线重连选择后独立保存，不写入连接配置', (tester) async {
     final service = _Configuration(_saved);
     await tester.pumpWidget(_page(service));
     await tester.pumpAndSettle();
-    final readonly = tester.widget<SegmentedButton<int>>(
-      find.byType(SegmentedButton<int>),
-    );
-    expect(readonly.onSelectionChanged, isNull);
-    final selectedColor = readonly.style!.backgroundColor!.resolve({
-      WidgetState.selected,
-      WidgetState.disabled,
-    });
-    expect(
-      selectedColor,
-      isNot(readonly.style!.backgroundColor!.resolve({WidgetState.disabled})),
-    );
-    final edit = find.text('编辑').last;
-    await tester.ensureVisible(edit);
-    await tester.tap(edit);
+    expect(find.text('从主库重新下载完整副本'), findsNothing);
+    final control = find.byType(DropdownButton<int>);
+    expect(tester.widget<DropdownButton<int>>(control).value, 30);
+    tester.widget<DropdownButton<int>>(control).onChanged?.call(15);
     await tester.pumpAndSettle();
-    await _tap(tester, '15 秒');
-    await _tap(tester, '单独保存');
     expect(service.reconnectSaved, 15);
     expect(service.savedTarget, isNull);
-    final saved = tester.widget<SegmentedButton<int>>(
-      find.byType(SegmentedButton<int>),
-    );
-    expect(saved.selected, {15});
-    expect(saved.onSelectionChanged, isNull);
-    expect(
-      saved.style!.backgroundColor!.resolve({
-        WidgetState.selected,
-        WidgetState.disabled,
-      }),
-      selectedColor,
-    );
+    expect(tester.widget<DropdownButton<int>>(control).value, 15);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -299,7 +282,7 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
     await _tap(tester, '编辑');
-    await tester.enterText(find.widgetWithText(TextField, '数据库名'), 'x');
+    await tester.enterText(find.byKey(const ValueKey('sync-field-数据库名')), 'x');
     await tester.pump();
     final nav = tester.state<NavigatorState>(find.byType(Navigator));
     nav.maybePop();

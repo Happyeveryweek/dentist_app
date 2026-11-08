@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:path/path.dart' as path;
 import 'package:sqflite/sqflite.dart';
 import 'patient_sync_session.dart';
+import 'mysql_replica_path.dart';
 import 'sync_protocol.dart';
 import 'sync_runtime.dart';
 import 'sync_session_factory.dart';
@@ -57,8 +58,8 @@ Future<String> resolveMysqlReplicaDeviceId({
     return device;
   }
 
-  final file = File(
-      path.join(dataDirectory, 'mysql_cache', databaseUuid, 'cache_v1.sqlite'));
+  final file = File(await resolveMysqlReplicaPath(
+      dataDirectory: dataDirectory, databaseUuid: databaseUuid));
   if (!await file.exists()) return fallback();
   final db =
       await openDatabase(file.path, readOnly: true, singleInstance: false);
@@ -259,15 +260,14 @@ class SyncConfigurationService {
   /// then select it. Existing files are validated the same way as [selectStandalone].
   Future<void> selectStandaloneAllowCreate(String sqlitePath) async {
     final normalized = path.normalize(path.absolute(sqlitePath.trim()));
-    if (normalized.isEmpty ||
-        path.split(normalized).contains('mysql_cache')) {
-      throw SyncProtocolException(
-          'validation', '必须选择独立 SQLite，不能选择 MySQL 缓存');
+    if (normalized.isEmpty || path.split(normalized).contains('mysql_cache')) {
+      throw SyncProtocolException('validation', '必须选择独立 SQLite，不能选择 MySQL 缓存');
     }
     final file = File(normalized);
     if (!await file.exists()) {
       await file.parent.create(recursive: true);
-      final service = SqliteDatabaseService()..setCustomSqliteDbPath(normalized);
+      final service = SqliteDatabaseService()
+        ..setCustomSqliteDbPath(normalized);
       final db = await service.initSQLiteDatabase();
       await db.close();
     }
@@ -318,8 +318,8 @@ class SyncConfigurationService {
       throw SyncProtocolException('identity_mismatch', '原副本身份配置不完整，不能切换');
     }
     validateHexId(uuid, 'database_uuid');
-    final file =
-        File(path.join(directory, 'mysql_cache', uuid, 'cache_v1.sqlite'));
+    final file = File(await resolveMysqlReplicaPath(
+        dataDirectory: directory, databaseUuid: uuid));
     if (!await file.exists()) return;
     final db =
         await openDatabase(file.path, readOnly: true, singleInstance: false);

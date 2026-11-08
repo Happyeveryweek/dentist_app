@@ -8,6 +8,34 @@ enum AiSessionMode { query, patient, purchase }
 
 enum AiScope { patient, appointment, finance }
 
+bool isAppointmentBook(Set<AiScope> scopes) =>
+    scopes.length == 1 && scopes.contains(AiScope.appointment);
+
+bool validEntryScopes(Set<AiScope> scopes) =>
+    scopes.isNotEmpty &&
+    (!scopes.contains(AiScope.appointment) || isAppointmentBook(scopes));
+
+Set<AiScope> toggleEntryScope(Set<AiScope> current, AiScope scope) {
+  final next = {...current};
+  if (next.remove(scope)) return next;
+  if (scope == AiScope.appointment) {
+    next.clear();
+  } else {
+    next.remove(AiScope.appointment);
+  }
+  return next..add(scope);
+}
+
+String entryBookLabel(AiSessionMode mode, Set<AiScope> scopes) {
+  if (mode == AiSessionMode.query) return '只读查询';
+  if (mode == AiSessionMode.purchase) return '采购录入';
+  if (isAppointmentBook(scopes)) return '预约录入';
+  if (scopes.contains(AiScope.patient) && scopes.contains(AiScope.finance)) {
+    return '患者＋财务录入';
+  }
+  return scopes.contains(AiScope.finance) ? '财务录入' : '患者录入';
+}
+
 enum DraftAction { create, update, append, exists, choose, incomplete, skip }
 
 enum QueryKind { query, clarify, writeRefused, unresolved }
@@ -149,6 +177,7 @@ class PaperRow {
     this.address,
     this.phone,
     this.visitDate,
+    this.chargeDate,
     this.tooth,
     this.visitItem,
     this.receivableText,
@@ -170,6 +199,7 @@ class PaperRow {
     this.materialType,
     this.appointmentTime,
     this.extraId,
+    this.recordNumber,
   });
 
   final String imageId;
@@ -181,6 +211,9 @@ class PaperRow {
   final String? address;
   final String? phone;
   final String? visitDate;
+
+  /// 人工指定的本笔收费日期；未指定时沿用就诊日期。
+  final String? chargeDate;
   final ToothCross? tooth;
   final String? visitItem;
   final String? receivableText;
@@ -219,6 +252,7 @@ class PaperRow {
   /// 编辑表单“+ 添加牙位/收费/预约”生成的附加行标识（同一纸面行的额外条目）；
   /// 只在 applyPatientEdits 展开时出现，不写回识别行。
   final String? extraId;
+  final String? recordNumber;
 
   PaperRow copyWith({
     bool? strikeUncertain,
@@ -226,6 +260,7 @@ class PaperRow {
     String? strikeNote,
     String? name,
     String? visitDate,
+    String? chargeDate,
     String? phone,
     String? address,
     String? receivableText,
@@ -245,11 +280,13 @@ class PaperRow {
       rowIndex: rowIndex,
       rawText: rawText,
       name: clearName ? null : name ?? this.name,
+      recordNumber: recordNumber,
       gender: gender,
       ageText: ageText,
       address: address ?? this.address,
       phone: phone ?? this.phone,
       visitDate: visitDate ?? this.visitDate,
+      chargeDate: chargeDate ?? this.chargeDate,
       tooth: clearTooth ? null : tooth ?? this.tooth,
       visitItem: clearVisitItem ? null : visitItem ?? this.visitItem,
       receivableText:
@@ -475,6 +512,7 @@ class ScopedRows {
     this.outOfScope = 0,
     this.orphans = const [],
     this.voided = const [],
+    this.startError,
   });
 
   /// 被整行划掉（或用户选了忽略）而没有导入的行。
@@ -488,6 +526,7 @@ class ScopedRows {
   final List<PaperRow> included;
   final List<PaperRow> missingDate;
   final List<PaperRow> startChoices;
+  final String? startError;
 }
 
 /// 只写了收费项目的孤立行；previous 是纸面上紧挨的上一条（在范围内的）记录行，
@@ -1276,21 +1315,42 @@ ScopedRows applyVisitScope({
   required List<PaperRow> rows,
   required VisitScope scope,
   String? startName,
+  bool appointmentBook = false,
 }) {
+  final imageOrder = rows.map((row) => row.imageId).toSet().toList();
   final ordered = [...rows]..sort((a, b) {
-    final image = a.imageId.compareTo(b.imageId);
+    final image = imageOrder
+        .indexOf(a.imageId)
+        .compareTo(imageOrder.indexOf(b.imageId));
     if (image != 0) return image;
     return a.rowIndex.compareTo(b.rowIndex);
   });
   final (kept, voided) = dropVoidedRows(ordered, scope.strikeChoices);
-  final inherited = _inheritContinuations([
-    for (final row in kept)
-      clearHallucinatedVisitItem(normalizeReceivedCell(row)),
-  ]);
+  final inherited =
+      appointmentBook
+          ? kept
+          : inheritPatientContinuations([
+            for (final row in kept)
+              clearHallucinatedVisitItem(normalizeReceivedCell(row)),
+          ]);
   final start = blankToNull(startName);
   var working = inherited;
+  ScopedRows invalidStart(String message) => ScopedRows(
+    included: const [],
+    missingDate: const [],
+    startChoices: const [],
+    startError: message,
+  );
   if (start != null && scope.startImageId == null) {
-    final hits = working.where((row) => row.name == start).toList();
+    final hits =
+        working
+            .where(
+              (row) =>
+                  row.name == start &&
+                  (scope.startRowIndex == null ||
+                      row.rowIndex == scope.startRowIndex),
+            )
+            .toList();
     if (hits.length > 1) {
       return ScopedRows(
         included: const [],
@@ -1300,14 +1360,34 @@ ScopedRows applyVisitScope({
     }
     if (hits.length == 1) {
       working = _fromRow(working, hits.single);
+    } else if (hits.isEmpty) {
+      return invalidStart(
+        scope.startRowIndex == null
+            ? '未找到起始患者“$start”，本次未生成录入清单。请核对识别姓名，或改用“从第几行往下录入”。'
+            : '第 ${scope.startRowIndex} 行与姓名“$start”未同时匹配，本次未生成录入清单。请核对原图的行号和识别姓名。',
+      );
     }
-  } else if (scope.startImageId != null && scope.startRowIndex != null) {
-    final index = working.indexWhere(
-      (row) =>
-          row.imageId == scope.startImageId &&
-          row.rowIndex == scope.startRowIndex,
-    );
-    if (index >= 0) working = working.sublist(index);
+  } else if (scope.startRowIndex != null) {
+    final hits =
+        working
+            .where(
+              (row) =>
+                  (scope.startImageId == null ||
+                      row.imageId == scope.startImageId) &&
+                  row.rowIndex == scope.startRowIndex,
+            )
+            .toList();
+    if (hits.isEmpty) {
+      return invalidStart(
+        '第 ${scope.startRowIndex} 行没有可用的识别记录，可能为空行、作废行或超出范围。请核对原图后重新指定起点。',
+      );
+    }
+    if (hits.length > 1) {
+      return invalidStart(
+        '多张图片都有第 ${scope.startRowIndex} 行，无法确定起点。请改用唯一姓名，或只上传目标页面后指定行号。',
+      );
+    }
+    working = _fromRow(working, hits.single);
   }
   final included = <PaperRow>[];
   final missing = <PaperRow>[];
@@ -1319,6 +1399,21 @@ ScopedRows applyVisitScope({
   String? pendingPayment;
   for (var wi = 0; wi < working.length; wi++) {
     var row = working[wi];
+    if (appointmentBook) {
+      // 预约每行独立，不能借用上一行的患者或日期，也不处理收费续行。
+      final date = parseDateOnly(
+        row.appointmentDate,
+        defaultYear: scope.anchorDate.year,
+      );
+      if (date == null) {
+        missing.add(row);
+      } else if (_dateAllowed(date, scope)) {
+        included.add(row);
+      } else {
+        ignored += 1;
+      }
+      continue;
+    }
     if (pendingPayment != null) {
       // 上一“行”是写在本格金额上方的支付方式（顺序不固定），并到这一行。
       if (blankToNull(row.paymentMethod) == null) {
@@ -1478,7 +1573,8 @@ List<Map<String, Object?>> _strikeFields(Iterable<PaperRow> rows) => [
       },
 ];
 
-List<PaperRow> _inheritContinuations(List<PaperRow> rows) {
+/// 就诊本续行沿用前行姓名和日期；返回副本，不改写原始识别行。
+List<PaperRow> inheritPatientContinuations(List<PaperRow> rows) {
   final result = <PaperRow>[];
   PaperRow? previous;
   PaperRow? last;
@@ -2382,7 +2478,7 @@ EntryDraft buildPatientDraft({
     }
     if (scopes.contains(AiScope.finance)) {
       for (final row in group) {
-        final charge = _chargeItem(
+        final charge = buildChargeItem(
           row: row,
           number: ++chargeNo,
           groupKey: groupKey,
@@ -2397,7 +2493,7 @@ EntryDraft buildPatientDraft({
     }
     if (scopes.contains(AiScope.appointment)) {
       for (final row in group) {
-        final appointment = _appointmentItem(
+        final appointment = buildAppointmentItem(
           row: row,
           number: ++appointmentNo,
           groupKey: groupKey,
@@ -2903,7 +2999,7 @@ void _addTeeth({
   }
 }
 
-DraftItem? _chargeItem({
+DraftItem? buildChargeItem({
   required PaperRow row,
   required int number,
   required String groupKey,
@@ -2933,7 +3029,7 @@ DraftItem? _chargeItem({
       isUncertainField(row, 'paymentMethod')
           ? null
           : normalizePaperPaymentMethod(paymentRaw);
-  final date = parseDateOnly(row.visitDate);
+  final date = parseDateOnly(row.chargeDate ?? row.visitDate);
   final amountUnclear =
       isUncertainField(row, 'receivable') ||
       isUncertainField(row, 'received') ||
@@ -3078,7 +3174,7 @@ void _attachOrphanChargeLines(
   }
 }
 
-DraftItem? _appointmentItem({
+DraftItem? buildAppointmentItem({
   required PaperRow row,
   required int number,
   required String groupKey,
@@ -3241,6 +3337,16 @@ List<String> pendingChecks(DraftItem item) {
         checks.add('payment');
       }
     case 'appointment':
+      if (item.fields['appointmentBook'] == true &&
+          blankToNull(item.fields['item']?.toString()) == null) {
+        checks.add('appointmentItem');
+      }
+      if (item.fields['appointmentItemUncertain'] == true) {
+        checks.add('appointmentItem');
+      }
+      if (item.fields['appointmentToothUncertain'] == true) {
+        checks.add('appointmentTeeth');
+      }
       if (parseDateOnly(item.fields['date']?.toString()) == null ||
           (item.fields['dateNeedsConfirm'] == true &&
               resolution['date'] == null)) {
@@ -3269,6 +3375,8 @@ Map<String, Object?>? unattributedRowOf(DraftItem item) {
 }
 
 String checkMessage(DraftItem item, String check) {
+  if (check == 'appointmentItem') return '请编辑并填写预约项目';
+  if (check == 'appointmentTeeth') return '请编辑并核对预约牙位／划线内容';
   if (check.startsWith('unattributed:')) {
     final row = unattributedRowOf(item);
     final text = blankToNull(row?['text']?.toString());
@@ -3789,7 +3897,7 @@ void _forceCreate(DraftItem item) {
 /// 纸面行的稳定标识：来源图片 id + 行号。
 String paperRowRef(PaperRow row) => '${row.imageId}#${row.rowIndex}';
 
-final _sourceRefPattern = RegExp(r'(\S+) 第 (\d+) 行');
+final _sourceRefPattern = RegExp(r'([^\s、]+) 第 (\d+) 行');
 
 /// 从 DraftItem.source（“img 第 3 行、img 第 4 行”）解析行标识，保持原顺序。
 List<String> sourceRowRefs(String source) => [
@@ -3997,7 +4105,47 @@ DateTime? _partsDate(RegExpMatch match, int startGroup) {
 }
 
 String? visitStartName(String raw) {
-  return RegExp(r'从\s*(\S+?)\s*往下').firstMatch(raw.trim())?.group(1);
+  final row = _visitStartRowPattern.firstMatch(raw);
+  if (row != null) {
+    return blankToNull(row.group(2)?.replaceFirst(RegExp(r'开始$'), ''));
+  }
+  return RegExp(
+    r'从\s*([^\s，。；]+?)\s*(?:开始)?往下',
+  ).firstMatch(raw.trim())?.group(1);
+}
+
+final _visitStartRowPattern = RegExp(
+  r'(?:从\s*)?第\s*([0-9零〇一二两三四五六七八九十百]+)\s*行\s*(?:的?\s*([^\s，。；]+?)\s*)?(?:开始\s*)?(?:往下|以下|起|开始)',
+);
+
+/// 表头不计数，纸面空行和作废行占行号；支持常见中文行号。
+int? visitStartRow(String raw) {
+  final match = _visitStartRowPattern.firstMatch(raw);
+  final value = match?.group(1);
+  if (value == null) return null;
+  final number = int.tryParse(value);
+  if (number != null) return number;
+  const digits = {
+    '零': 0,
+    '〇': 0,
+    '一': 1,
+    '二': 2,
+    '两': 2,
+    '三': 3,
+    '四': 4,
+    '五': 5,
+    '六': 6,
+    '七': 7,
+    '八': 8,
+    '九': 9,
+  };
+  if (digits.containsKey(value)) return digits[value];
+  if (RegExp(r'^[一二两三四五六七八九]?十[一二三四五六七八九]?$').hasMatch(value)) {
+    final parts = value.split('十');
+    return (parts.first.isEmpty ? 1 : digits[parts.first]!) * 10 +
+        (parts.last.isEmpty ? 0 : digits[parts.last]!);
+  }
+  return 0; // 不可识别的行号保留为无效起点，不能扩大为整页。
 }
 
 void assignFinancialMasters(
@@ -4048,13 +4196,14 @@ String describeSyncResult({
   required String? receiptOutcome,
   required int localApplied,
 }) {
-  if (status == 'pending' || status == 'sending' || status == 'prepared') {
+  if (receiptOutcome == 'committed') return '主库已确认';
+  if (status == 'sending' || status == 'prepared') return '结果待核实';
+  if (status == 'pending' && localApplied == 1) {
     return '本地已保存／待同步';
   }
-  if (status == 'acknowledged' && receiptOutcome == 'committed' && !offline) {
+  if (status == 'acknowledged' && receiptOutcome == 'committed') {
     return '主库已确认';
   }
-  if (status == 'acknowledged' && offline) return '本地已保存／待同步';
   if (status == 'rejected' && localApplied == 0 && receiptOutcome == null) {
     return '写入失败';
   }

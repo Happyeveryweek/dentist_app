@@ -1,9 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import 'package:path/path.dart' as path;
 import '../../features/settings/widgets/data_settings_widgets.dart';
-import '../../features/settings/widgets/settings_section_header.dart';
 import '../../theme/theme_context_extensions.dart';
 import '../../widgets/success_toast.dart';
 import 'auto_sync_settings.dart';
@@ -12,7 +13,11 @@ import 'snapshot_budget_selector.dart';
 import 'sync_conflict_panel.dart';
 import 'sync_missing_rows_panel.dart';
 import 'sync_runtime.dart';
+import 'emergency_offline_panel.dart';
 import 'sync_protocol.dart';
+import 'sync_maintenance_widgets.dart';
+import 'sync_session_factory.dart';
+import 'sync_configuration.dart';
 
 class SyncMaintenancePage extends StatefulWidget {
   const SyncMaintenancePage({super.key, required this.session, this.extra});
@@ -34,7 +39,10 @@ class _SyncMaintenancePageState extends State<SyncMaintenancePage> {
   bool _refreshing = false;
   String _autoSync = '';
   ReplicaImageStats? _images;
-  int _replicaBytes = 0;
+  int? _replicaBytes;
+  bool _pathExpanded = false;
+  String? _sourceName;
+  final _handlingKey = GlobalKey();
   void _onSessionChanged() {
     _refresh();
   }
@@ -59,10 +67,29 @@ class _SyncMaintenancePageState extends State<SyncMaintenancePage> {
     AutoSyncSettings.load().then((v) {
       if (mounted) setState(() => _autoSync = v.label);
     });
+    _loadSourceName();
     _refresh(inspectPrimary: true);
   }
 
   bool _loading = true;
+  Future<void> _loadSourceName() async {
+    final directory = SyncSessionFactory.configDirectory;
+    if (directory == null) return;
+    try {
+      final raw = await SyncConfigurationStore(directory).read();
+      final mysql = raw?['mysql'];
+      final name = mysql is Map ? mysql['database'] : null;
+      if (raw?['mysql_database_uuid'] == widget.session.databaseUuid &&
+          name is String &&
+          name.trim().isNotEmpty &&
+          mounted) {
+        setState(() => _sourceName = name);
+      }
+    } catch (_) {
+      // 来源标签不可用时仍显示当前会话的真实副本文件及路径。
+    }
+  }
+
   bool _refreshAgain = false;
   int _rejectedDrafts = 0;
 
@@ -91,6 +118,9 @@ class _SyncMaintenancePageState extends State<SyncMaintenancePage> {
       _conflicts.isEmpty &&
       (widget.session.blockedMessage == null ||
           widget.session.blockedMessage == legacyMissingRowMessage);
+  // 初始化丢弃旧任务，仍核验当前登录会话，不沿用普通下载的任务保护。
+  bool get _canInitialize =>
+      !_busy && !_loading && !_refreshing && _sessionIssue == null;
   bool get _canRepair =>
       _ready &&
       !widget.session.offline &&
@@ -138,9 +168,9 @@ class _SyncMaintenancePageState extends State<SyncMaintenancePage> {
         }
         try {
           final file = File(session.cache.path);
-          _replicaBytes = file.existsSync() ? file.lengthSync() : 0;
+          _replicaBytes = file.existsSync() ? file.lengthSync() : null;
         } catch (_) {
-          _replicaBytes = 0;
+          _replicaBytes = null;
         }
         _lastSuccess = state.isEmpty
             ? '尚无记录'
@@ -155,16 +185,20 @@ class _SyncMaintenancePageState extends State<SyncMaintenancePage> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _run(Future<void> Function() action) async {
+  Future<void> _run(Future<void> Function() action,
+      {bool allowStatusError = false}) async {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      _assertCurrentSession();
+      if (_sessionIssue != null || !allowStatusError) _assertCurrentSession();
       await action();
     } catch (error) {
       _report = '操作未完成：$error';
     }
-    await _refresh();
+    if (!SyncRuntime.instance.configurationRequiresRestart &&
+        identical(SyncRuntime.instance.session, widget.session)) {
+      await _refresh();
+    }
     if (mounted) setState(() => _busy = false);
   }
 
@@ -188,9 +222,9 @@ class _SyncMaintenancePageState extends State<SyncMaintenancePage> {
       '主库 UUID：${widget.session.databaseUuid}',
       '设备 ID：${widget.session.deviceId}',
       '本机副本游标：${await _cursorText()}',
-      '待回传 ${tasks.length} 条，冲突 ${widget.session.openConflicts} 条，'
+      '待处理 ${tasks.length} 条，冲突 ${widget.session.openConflicts} 条，'
           '失败草稿 ${rejected.length} 条，未完成恢复 ${repairs.length} 个',
-      if (tasks.isNotEmpty) '— 待回传 —',
+      if (tasks.isNotEmpty) '— 未完成操作（按实际结果标注） —',
       for (final task in tasks) '· ${syncTaskSummary(task)}',
       if (rejected.isNotEmpty) '— 失败草稿 —',
       for (final task in rejected) '· ${syncTaskSummary(task)}',
@@ -307,13 +341,39 @@ class _SyncMaintenancePageState extends State<SyncMaintenancePage> {
     await _differences();
   }
 
+  Future<void> _initializeReplica() async {
+    final initialIssue = _sessionIssue;
+    if (initialIssue != null) {
+      throw SyncProtocolException('not_ready', initialIssue);
+    }
+    final approved = await showSyncMaintenanceConfirmation(context,
+        title: '初始化本机副本',
+        subtitle: '以当前 MySQL 数据重新建立这台电脑的副本。',
+        icon: Icons.restart_alt,
+        dangerous: true,
+        source: _sourceName ?? '当前配置的 MySQL 主库',
+        description: '本机未上传修改、冲突记录及编辑／恢复草稿将永久丢弃，不会上传至 MySQL。',
+        confirmLabel: '确认初始化',
+        notes: const [
+          '先下载并校验新副本，成功后清理旧文件；失败时保留原副本。',
+          '仅初始化当前电脑的 SQLite 副本，MySQL 主库不会被修改。',
+          '完成后需要关闭并重新启动应用。'
+        ]);
+    if (approved != true || !mounted) return;
+    final issue = _sessionIssue;
+    if (issue != null) throw SyncProtocolException('not_ready', issue);
+    final result = await widget.session.initializeReplica(confirmed: true);
+    _report = result.message;
+  }
+
   Future<void> _download() async {
-    final approved = await DeleteConfirmDialogManager.show(context,
+    final approved = await showSyncMaintenanceConfirmation(context,
         title: '重新下载 MySQL 专属副本',
-        message: '从 MySQL 重新下载全部数据（全量下载），替换本机副本。\n有待上传的修改或未处理的冲突时不能执行。',
-        confirmText: '确认重新下载',
-        variant: ConfirmDialogVariant.download,
-        note: '全量下载，耗时取决于数据量');
+        subtitle: '从当前 MySQL 主库获取完整数据。',
+        icon: Icons.cloud_download_outlined,
+        source: _sourceName ?? '当前配置的 MySQL 主库',
+        description: '须先处理本机待回传修改、冲突和未完成恢复。下载失败时保留原副本，副本位置和名称保持不变。',
+        confirmLabel: '确认重新下载');
     if (approved != true) return;
     _assertCurrentSession();
     await widget.session.downloadPrimarySnapshot();
@@ -326,121 +386,205 @@ class _SyncMaintenancePageState extends State<SyncMaintenancePage> {
   Widget _card(String title, IconData icon, List<Widget> children,
           {Widget? trailing}) =>
       DataSettingsCard(
+          padding: const EdgeInsets.all(SyncMaintenanceMetrics.panelPadding),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        DataSettingsHeading(title: title, icon: icon, trailing: trailing),
-        const SizedBox(height: DataSettingsMetrics.sectionGap),
-        ...children,
-      ]));
+            DataSettingsHeading(title: title, icon: icon, trailing: trailing),
+            const SizedBox(height: DataSettingsMetrics.sectionGap),
+            ...children,
+          ]));
 
-  Widget _metric(String label, String value) => Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-          color: context.tokens.mutedBackground,
-          borderRadius:
-              BorderRadius.circular(context.tokens.smallBorderRadius)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(label,
-            style: TextStyle(fontSize: 12, color: context.tokens.textMuted)),
-        const SizedBox(height: 8),
-        Text(value,
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-      ]));
-
-  Widget _statusCard(bool blocked) {
-    final String status;
-    if (_loading) {
-      status = '正在读取';
-    } else if (SyncRuntime.instance.configurationRequiresRestart) {
-      status = '等待重启';
-    } else if (_statusError != null) {
-      status = '状态不可用';
-    } else if (_sessionIssue != null) {
-      status = '暂不可操作';
-    } else if (blocked) {
-      status = '同步受阻';
-    } else {
-      status = widget.session.offline ? '离线使用中' : 'MySQL 在线';
+  (String, DataSettingsBadgeStatus) _status(bool blocked) {
+    if (_loading) return ('正在读取', DataSettingsBadgeStatus.neutral);
+    if (SyncRuntime.instance.configurationRequiresRestart) {
+      return ('等待重启', DataSettingsBadgeStatus.warning);
     }
-    return _card(
-        '同步状态',
-        Icons.sync_rounded,
-        [
-          LayoutBuilder(builder: (_, constraints) {
-            final count = _metric('待上传',
-                _loading || _statusError != null ? '待确认' : '$_pending 条');
-            final auto = _metric(
-                '自动同步',
-                _autoSync.isEmpty
-                    ? '待确认'
-                    : (_autoSync == '关闭' ? '已关闭' : '每 $_autoSync'));
-            final success = _metric('上次同步',
-                _loading || _statusError != null ? '待确认' : _lastSuccess);
-            if (constraints.maxWidth < DataSettingsMetrics.compactWidth) {
-              return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    success,
-                    const SizedBox(height: 12),
-                    auto,
-                    const SizedBox(height: 12),
-                    count,
-                  ]);
-            }
-            return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Expanded(child: success),
-              const SizedBox(width: 12),
-              Expanded(child: auto),
-              const SizedBox(width: 12),
-              Expanded(child: count),
-            ]);
-          }),
-          const SizedBox(height: 18),
-          DataSettingsNote(
-              _sessionIssue ??
-                  widget.session.blockedMessage ??
-                  (widget.session.offline
-                      ? '当前使用本机副本，连接恢复后可继续同步。'
-                      : '点「立即同步」马上执行一次增量同步：先上传本机未同步的修改，再拉取 MySQL 自上次同步以来的变化（不是全量下载）。如手动修改过 MySQL 数据，请点击“重新下载副本”。'),
-              warning:
-                  blocked || widget.session.offline || _sessionIssue != null),
-          if (_statusError != null) ...[
-            const SizedBox(height: 12),
-            DataSettingsNote(_statusError ?? '', warning: true),
-          ],
-          const SizedBox(height: 20),
-          Wrap(spacing: 12, runSpacing: 12, children: [
-            FilledButton.icon(
-                icon: const Icon(Icons.sync, size: 18),
-                label: const Text('立即同步'),
-                onPressed: !_ready || widget.session.repairPending
-                    ? null
-                    : () => _run(() async {
-                          final result = await widget.session.synchronize();
-                          _report = result.message;
-                        })),
-            OutlinedButton.icon(
-                icon: const Icon(Icons.refresh, size: 18),
-                onPressed: _busy || _refreshing || _sessionIssue != null
-                    ? null
-                    : () => _refresh(inspectPrimary: true),
-                label: const Text('刷新状态')),
+    if (_statusError != null) return ('状态不可用', DataSettingsBadgeStatus.error);
+    if (_sessionIssue != null) {
+      return ('暂不可操作', DataSettingsBadgeStatus.warning);
+    }
+    if (blocked) return ('同步受阻', DataSettingsBadgeStatus.error);
+    return widget.session.offline
+        ? ('离线使用中', DataSettingsBadgeStatus.warning)
+        : ('MySQL 在线', DataSettingsBadgeStatus.success);
+  }
+
+  Widget _pageHeading(bool blocked) {
+    final (status, tone) = _status(blocked);
+    final title =
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 8,
+          children: [
+            const Text('同步与本地副本',
+                style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600)),
+            DataSettingsBadge(status, status: tone),
           ]),
-        ],
-        trailing: DataSettingsBadge(status,
-            status: _loading
-                ? DataSettingsBadgeStatus.neutral
-                : SyncRuntime.instance.configurationRequiresRestart
-                    ? DataSettingsBadgeStatus.warning
-                    : _statusError != null
-                        ? DataSettingsBadgeStatus.error
-                        : _sessionIssue != null
-                            ? DataSettingsBadgeStatus.warning
-                            : blocked
-                                ? DataSettingsBadgeStatus.error
-                                : widget.session.offline
-                                    ? DataSettingsBadgeStatus.warning
-                                    : DataSettingsBadgeStatus.success));
+      const SizedBox(height: 6),
+      Text('连接主库，保持这台电脑的数据与诊所同步。',
+          style: TextStyle(fontSize: 13, color: context.tokens.textMuted)),
+    ]);
+    final actions = Wrap(spacing: 10, runSpacing: 10, children: [
+      SyncMaintenanceAction(
+          label: '刷新状态',
+          icon: Icons.refresh,
+          onPressed: _busy || _refreshing || _sessionIssue != null
+              ? null
+              : () => _refresh(inspectPrimary: true)),
+      SyncMaintenanceAction(
+          label: '立即同步',
+          icon: Icons.sync,
+          primary: true,
+          onPressed: !_ready || widget.session.repairPending
+              ? null
+              : () => _run(() async {
+                    final result = await widget.session.synchronize();
+                    _report = result.message;
+                  })),
+    ]);
+    return LayoutBuilder(builder: (context, constraints) {
+      final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+      if (constraints.maxWidth / scale <
+          SyncMaintenanceMetrics.operationsWidth) {
+        return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              title,
+              const SizedBox(height: 16),
+              Align(alignment: Alignment.centerRight, child: actions)
+            ]);
+      }
+      return Row(children: [
+        Expanded(child: title),
+        const SizedBox(width: 20),
+        actions
+      ]);
+    });
+  }
+
+  Widget _summary() {
+    final unknown = _loading || _statusError != null;
+    final date = DateTime.tryParse(_lastSuccess);
+    final time =
+        date == null ? _lastSuccess : DateFormat('HH:mm:ss').format(date);
+    final day =
+        date == null ? '尚无成功同步记录' : DateFormat('yyyy-MM-dd').format(date);
+    final metrics = [
+      SyncMaintenanceMetric(
+          label: '上次同步',
+          icon: Icons.schedule,
+          value: unknown ? '待确认' : time,
+          caption: unknown ? '正在核对副本状态' : day),
+      SyncMaintenanceMetric(
+          label: '待上传修改',
+          icon: Icons.upload_outlined,
+          value: unknown ? '待确认' : '$_pending 条',
+          caption: '尚未上传至 MySQL 的本机修改',
+          onTap: _showHandling),
+      SyncMaintenanceMetric(
+          label: '数据冲突',
+          icon: Icons.shield_outlined,
+          value: unknown ? '待确认' : '${_conflicts.length} 项',
+          caption: _conflicts.isEmpty ? '当前没有未解决的冲突' : '本机修改已保留，请核对处理',
+          color: _conflicts.isEmpty ? null : context.tokens.error,
+          onTap: _showHandling),
+      SyncMaintenanceMetric(
+          label: '本地副本',
+          icon: Icons.storage_outlined,
+          value: _replicaBytes == null ? '待确认' : _size(_replicaBytes ?? 0),
+          caption: '当前电脑 · 系统管理'),
+    ];
+    return DataSettingsCard(
+        key: const ValueKey('sync_overview'),
+        padding: EdgeInsets.zero,
+        child: LayoutBuilder(builder: (context, constraints) {
+          final width = constraints.maxWidth /
+              (MediaQuery.textScalerOf(context).scale(14) / 14);
+          final count = width >= SyncMaintenanceMetrics.metricsWidth
+              ? 4
+              : width >= 330
+                  ? 2
+                  : 1;
+          return Column(children: [
+            for (var index = 0; index < metrics.length; index += count) ...[
+              if (index > 0) Divider(height: 1, color: context.tokens.border),
+              IntrinsicHeight(
+                  child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                    for (var offset = 0;
+                        offset < count && index + offset < metrics.length;
+                        offset++) ...[
+                      if (offset > 0)
+                        VerticalDivider(
+                            width: 1,
+                            indent: 18,
+                            endIndent: 18,
+                            color: context.tokens.border),
+                      Expanded(child: metrics[index + offset]),
+                    ],
+                  ])),
+            ],
+          ]);
+        }));
+  }
+
+  bool get _hasHandling =>
+      widget.session.repairPending ||
+      widget.session.blockedMessage != null ||
+      _conflicts.isNotEmpty ||
+      _pending > 0 ||
+      _rejectedDrafts > 0;
+
+  void _showHandling() {
+    final target = _handlingKey.currentContext;
+    if (target == null) {
+      AppToastManager.showSuccess(context, message: '当前没有需要处理的本机修改或冲突');
+      return;
+    }
+    Scrollable.ensureVisible(target,
+        duration: const Duration(milliseconds: 250), alignment: .1);
+  }
+
+  Widget _notice(bool blocked) {
+    final message = _sessionIssue ??
+        _statusError ??
+        (widget.session.blockedMessage == legacyMissingRowMessage
+            ? '主库存在无业务行的版本索引，请在下方核对处理。'
+            : widget.session.blockedMessage) ??
+        (widget.session.offline
+            ? '主库暂时不可用，本地副本仍可读取。必要时可手动开启应急录入。'
+            : '有 ${_conflicts.length} 项数据冲突需要核对，本机修改已保留。');
+    return Container(
+        key: const ValueKey('sync_status_notice'),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+            color: blocked || _statusError != null
+                ? context.tokens.errorContainer.withValues(alpha: .45)
+                : context.tokens.warningContainer.withValues(alpha: .6),
+            borderRadius:
+                BorderRadius.circular(context.tokens.smallBorderRadius),
+            border: Border.all(color: context.tokens.border)),
+        child: LayoutBuilder(builder: (context, constraints) {
+          final note = DataSettingsNote(message, warning: true);
+          if (!_hasHandling) return note;
+          if (constraints.maxWidth < 500) {
+            return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  note,
+                  const SizedBox(height: 10),
+                  SyncMaintenanceAction(label: '查看详情', onPressed: _showHandling)
+                ]);
+          }
+          return Row(children: [
+            Expanded(child: note),
+            const SizedBox(width: 16),
+            SyncMaintenanceAction(label: '查看详情', onPressed: _showHandling)
+          ]);
+        }));
   }
 
   String _size(int bytes) => bytes >= 1024 * 1024
@@ -448,93 +592,325 @@ class _SyncMaintenancePageState extends State<SyncMaintenancePage> {
       : '${(bytes / 1024).toStringAsFixed(0)} KB';
 
   Future<void> _releaseOriginals() async {
+    final approved = await showSyncMaintenanceConfirmation(context,
+        title: '释放本机原图空间',
+        subtitle: '保留业务数据和缩略图，不影响 MySQL 主库。',
+        icon: Icons.photo_size_select_large,
+        confirmLabel: '释放原图',
+        description: '仅清理已同步的本机原图，保留未上传或有本机修改的图片。再次全屏查看已释放的原图时，需要联网取回。');
+    if (!approved || !mounted) return;
+    _assertCurrentSession();
     final released = await widget.session.releaseCachedOriginals();
     _report = released == 0
         ? '没有可释放的原图（未上传或有本机修改的图片会保留）。'
         : '已释放 $released 张原图的本机空间，查看时会联网取回。';
   }
 
-  Widget _autoSyncControl() {
-    final current =
-        AutoSyncInterval.values.where((v) => v.label == _autoSync).firstOrNull;
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(children: [
-        const Text('自动同步间隔'),
-        const SizedBox(width: 12),
-        DropdownButton<AutoSyncInterval>(
-            value: current,
-            hint: const Text('待确认'),
-            items: [
-              for (final v in AutoSyncInterval.values)
-                DropdownMenuItem(value: v, child: Text(v.label))
-            ],
-            onChanged: current == null
-                ? null
-                : (v) async {
-                    if (v == null || v == current) return;
-                    await AutoSyncSettings.save(v);
-                    AutoSyncSettings.apply(v);
-                    if (mounted) setState(() => _autoSync = v.label);
-                  }),
-      ]),
-      Text(
-          '增量同步：只处理上次同步以来的变化——先上传本机未同步的修改，再从 MySQL 拉取最新变化到本机，不会重新下载全部数据。如手动修改过 MySQL 数据，请点击“重新下载副本”。',
-          style: Theme.of(context).textTheme.bodySmall),
-    ]);
+  Widget _replicaCard() {
+    final images = _images;
+    final bytes = _replicaBytes;
+    final imageBytes = images?.cachedBytes;
+    final ratio = bytes != null && bytes > 0 && imageBytes != null
+        ? (imageBytes / bytes).clamp(0.0, 1.0)
+        : null;
+    final recordBytes = bytes == null || imageBytes == null
+        ? null
+        : (bytes - imageBytes).clamp(0, bytes);
+    return _card(
+        '本机专属副本',
+        Icons.storage_outlined,
+        [
+          Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                  color: context.tokens.mutedBackground,
+                  borderRadius:
+                      BorderRadius.circular(context.tokens.smallBorderRadius),
+                  border: Border.all(color: context.tokens.border)),
+              child: Row(children: [
+                Icon(Icons.insert_drive_file_outlined,
+                    size: 29, color: context.tokens.primaryAccent),
+                const SizedBox(width: 12),
+                Expanded(
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                      Text(path.basename(widget.session.cache.path),
+                          style: const TextStyle(
+                              fontSize: 13, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 4),
+                      Text(
+                          _sourceName == null
+                              ? '来自当前配置的 MySQL 主库'
+                              : '来自 MySQL 主库 · $_sourceName',
+                          style: TextStyle(
+                              fontSize: 11, color: context.tokens.textMuted)),
+                    ])),
+              ])),
+          const SizedBox(height: 18),
+          Wrap(spacing: 32, runSpacing: 12, children: [
+            _replicaFact(
+                '患者材料原图',
+                images == null
+                    ? '待确认'
+                    : '${images.cached} / ${images.total} 张已下载'),
+            _replicaFact(
+                '原图占用空间', imageBytes == null ? '待确认' : _size(imageBytes)),
+          ]),
+          if (ratio != null && recordBytes != null) ...[
+            const SizedBox(height: 14),
+            ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                    value: ratio,
+                    minHeight: 5,
+                    color: context.tokens.primaryAccent.withValues(alpha: .65),
+                    backgroundColor:
+                        context.tokens.primaryAccent.withValues(alpha: .16))),
+            const SizedBox(height: 8),
+            Text(
+                '原图 ${_size(imageBytes ?? 0)} · 业务数据与缩略图 ${_size(recordBytes)}',
+                style:
+                    TextStyle(fontSize: 11, color: context.tokens.textMuted)),
+          ],
+          const SizedBox(height: 12),
+          Text('未下载的原图可在全屏查看时联网取回。',
+              style: TextStyle(fontSize: 11, color: context.tokens.textMuted)),
+          Divider(height: 28, color: context.tokens.border),
+          Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 20,
+              runSpacing: 8,
+              children: [
+                TextButton(
+                    onPressed: () =>
+                        setState(() => _pathExpanded = !_pathExpanded),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      const Text('查看文件位置', style: TextStyle(fontSize: 12)),
+                      const SizedBox(width: 4),
+                      Icon(
+                          _pathExpanded ? Icons.expand_less : Icons.expand_more,
+                          size: 16)
+                    ])),
+                TextButton.icon(
+                    onPressed: () async {
+                      await Clipboard.setData(
+                          ClipboardData(text: widget.session.cache.path));
+                      if (mounted) {
+                        AppToastManager.showSuccess(context,
+                            message: '完整副本路径已复制');
+                      }
+                    },
+                    icon: const Icon(Icons.copy_outlined, size: 15),
+                    label: const Text('复制路径',
+                        maxLines: 1,
+                        softWrap: false,
+                        style: TextStyle(fontSize: 12))),
+              ]),
+          if (_pathExpanded)
+            Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                    color: context.tokens.mutedBackground,
+                    borderRadius: BorderRadius.circular(
+                        context.tokens.smallBorderRadius)),
+                child: SelectableText(widget.session.cache.path,
+                    style: TextStyle(
+                        fontSize: 12,
+                        height: 1.7,
+                        color: context.tokens.textMuted))),
+        ],
+        trailing: const DataSettingsBadge('系统管理'));
   }
 
-  List<Widget> _settingsCards() => [
-        _card('在线自动同步', Icons.sync, [_autoSyncControl()]),
-        const SizedBox(height: DataSettingsMetrics.sectionGap),
-        _card('完整快照数据预算', Icons.photo_library_outlined,
-            [const SnapshotBudgetSelector()]),
-      ];
-
-  Widget _replicaCard() => _card('本地副本', Icons.shield_outlined, [
-        Wrap(spacing: 24, runSpacing: 6, children: [
-          Text('大小：${_size(_replicaBytes)}'),
-          if (_images != null)
-            Text(
-                '原图：本机已有 ${_images!.cached} / ${_images!.total} 张（${_size(_images!.cachedBytes)}），其余全屏查看时联网取回'),
-        ]),
-        const SizedBox(height: 12),
-        Row(children: [
-          Icon(Icons.insert_drive_file_outlined,
-              color: context.tokens.primaryAccent, size: 22),
-          const SizedBox(width: 12),
-          Expanded(
-              child: Text(path.basename(widget.session.cache.path),
-                  style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w500))),
-          const DataSettingsBadge('系统管理'),
-        ]),
-        const SizedBox(height: 16),
-        const DataSettingsNote('用于日常读取和离线使用，保留本机待回传记录；与独立 SQLite 分开管理。'),
-        DataSettingsDetails(
-            title: '查看文件位置',
-            child: SelectableText(widget.session.cache.path,
-                style:
-                    TextStyle(fontSize: 12, color: context.tokens.textMuted))),
-        Divider(height: 32, color: context.tokens.divider),
-        const DataSettingsNote('重新下载会获取 MySQL 的完整数据。存在待回传任务或未完成恢复时，不能覆盖本机副本。'),
-        const SizedBox(height: 16),
-        Align(
-            alignment: Alignment.centerLeft,
-            child: Wrap(spacing: 12, runSpacing: 12, children: [
-              OutlinedButton.icon(
-                  icon: const Icon(Icons.photo_size_select_large, size: 18),
-                  onPressed: _ready && (_images?.cached ?? 0) > 0
-                      ? () => _run(_releaseOriginals)
-                      : null,
-                  label: const Text('释放原图空间')),
-              OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                      foregroundColor: context.tokens.error),
-                  icon: const Icon(Icons.cloud_download_outlined, size: 18),
-                  onPressed: _canDownload ? () => _run(_download) : null,
-                  label: const Text('重新下载副本')),
-            ])),
+  Widget _replicaFact(String label, String value) =>
+      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(label,
+            style: TextStyle(fontSize: 12, color: context.tokens.textMuted)),
+        const SizedBox(height: 5),
+        Text(value,
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
       ]);
+
+  Future<void> _explainSync() => showSyncMaintenanceConfirmation(context,
+          title: '选择合适的同步方式',
+          subtitle: '日常同步与副本维护的区别',
+          icon: Icons.sync,
+          confirmLabel: '知道了',
+          showCancel: false,
+          description: '立即同步／自动同步：先上传本机未同步的修改，再拉取 MySQL 自上次同步以来的变化，不会重新下载全部数据。',
+          notes: const [
+            '重新下载副本：获取主库完整数据。须先处理待回传修改、冲突及未完成恢复，继续使用原副本位置。',
+            '初始化本机副本：明确丢弃本机未上传修改后，按主库重建全新副本，完成后必须完整重启。',
+          ]).then((_) {});
+
+  Widget _settingsPanel() {
+    final current = AutoSyncInterval.values
+        .where((value) => value.label == _autoSync)
+        .firstOrNull;
+    return _card(
+        '同步设置',
+        Icons.tune_outlined,
+        [
+          LayoutBuilder(builder: (context, constraints) {
+            final label =
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('在线自动同步',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
+              const SizedBox(height: 4),
+              Text('定期上传本机修改，拉取主库最新变化。',
+                  style:
+                      TextStyle(fontSize: 12, color: context.tokens.textMuted)),
+            ]);
+            final selector = Container(
+                padding: const EdgeInsets.symmetric(horizontal: 11),
+                decoration: BoxDecoration(
+                    color: context.tokens.mutedBackground,
+                    border: Border.all(color: context.tokens.border),
+                    borderRadius: BorderRadius.circular(9)),
+                child: DropdownButtonHideUnderline(
+                    child: DropdownButton<AutoSyncInterval>(
+                        value: current,
+                        hint: const Text('待确认'),
+                        isDense: true,
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            fontSize: 12, color: context.tokens.textPrimary),
+                        items: [
+                          for (final value in AutoSyncInterval.values)
+                            DropdownMenuItem(
+                                value: value,
+                                child: Text(value == AutoSyncInterval.off
+                                    ? '关闭'
+                                    : '每 ${value.label}'))
+                        ],
+                        onChanged: _busy ||
+                                _sessionIssue != null ||
+                                current == null
+                            ? null
+                            : (value) async {
+                                if (value == null || value == current) return;
+                                try {
+                                  await AutoSyncSettings.save(value);
+                                  if (mounted) {
+                                    setState(() => _autoSync = value.label);
+                                  }
+                                } catch (_) {
+                                  if (mounted) {
+                                    setState(() => _report = '自动同步设置保存失败，请重试。');
+                                  }
+                                }
+                              })));
+            if (constraints.maxWidth /
+                    (MediaQuery.textScalerOf(context).scale(14) / 14) <
+                360) {
+              return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [label, const SizedBox(height: 12), selector]);
+            }
+            return Row(children: [
+              Expanded(child: label),
+              const SizedBox(width: 12),
+              selector
+            ]);
+          }),
+          Divider(height: 34, color: context.tokens.border),
+          const Text('完整下载的数据预算',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
+          const SizedBox(height: 12),
+          SnapshotBudgetSelector(enabled: !_busy && _sessionIssue == null),
+        ],
+        trailing: TextButton(
+            onPressed: _explainSync,
+            child: const Text('了解同步方式',
+                maxLines: 1, softWrap: false, style: TextStyle(fontSize: 12))));
+  }
+
+  Widget _contentPanels() => LayoutBuilder(builder: (context, constraints) {
+        final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+        if (constraints.maxWidth / scale < SyncMaintenanceMetrics.wideWidth) {
+          return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _replicaCard(),
+                const SizedBox(height: 20),
+                _settingsPanel()
+              ]);
+        }
+        return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(
+              flex: 115,
+              child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                      minHeight: SyncMaintenanceMetrics.desktopPanelMinHeight),
+                  child: _replicaCard())),
+          const SizedBox(width: 20),
+          Expanded(
+              flex: 100,
+              child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                      minHeight: SyncMaintenanceMetrics.desktopPanelMinHeight),
+                  child: _settingsPanel())),
+        ]);
+      });
+
+  Widget _maintenance() {
+    final cards = [
+      SyncMaintenanceOperation(
+          title: '释放原图空间',
+          icon: Icons.photo_size_select_large,
+          description: '保留业务数据、缩略图及未上传图片。再次查看已释放的原图时，需要联网。',
+          actionLabel: '释放原图空间',
+          onPressed: _ready && (_images?.cached ?? 0) > 0
+              ? () => _run(_releaseOriginals)
+              : null),
+      SyncMaintenanceOperation(
+          title: '重新下载副本',
+          icon: Icons.cloud_download_outlined,
+          description: '重新获取 MySQL 完整数据。须先处理待回传任务、冲突及未完成恢复。',
+          actionLabel: '重新下载',
+          onPressed: _canDownload ? () => _run(_download) : null),
+      SyncMaintenanceOperation(
+          title: '初始化本机副本',
+          icon: Icons.restart_alt,
+          dangerous: true,
+          description: '丢弃本机未上传修改与冲突，按主库重建。完成后需关闭并重新启动应用。',
+          actionLabel: '初始化副本',
+          onPressed: _canInitialize
+              ? () => _run(_initializeReplica, allowStatusError: true)
+              : null),
+    ];
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const Text('副本维护',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+      const SizedBox(height: 4),
+      Text('按需维护这台电脑的副本，不修改 MySQL 主库。',
+          style: TextStyle(fontSize: 12, color: context.tokens.textMuted)),
+      const SizedBox(height: 13),
+      LayoutBuilder(builder: (context, constraints) {
+        final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+        if (constraints.maxWidth / scale <
+            SyncMaintenanceMetrics.operationsWidth) {
+          return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var index = 0; index < cards.length; index++) ...[
+                  if (index > 0) const SizedBox(height: 12),
+                  cards[index]
+                ],
+              ]);
+        }
+        return IntrinsicHeight(
+            child:
+                Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (var index = 0; index < cards.length; index++) ...[
+            if (index > 0) const SizedBox(width: 16),
+            Expanded(child: cards[index])
+          ],
+        ]));
+      }),
+    ]);
+  }
 
   Widget _exceptionCard(bool blocked) => _card(
       '整批恢复（高级）',
@@ -557,7 +933,8 @@ class _SyncMaintenancePageState extends State<SyncMaintenancePage> {
                         TextStyle(fontSize: 14, fontWeight: FontWeight.w500))),
           ]),
           const SizedBox(height: 12),
-          const DataSettingsNote('待回传任务不等于冲突。普通断网产生的任务，可在恢复连接后继续同步。'),
+          const DataSettingsNote(
+              '只有明确开启应急录入才会产生离线待回传。在线请求结果不明时先核对，主库已保存的操作只更新副本。'),
         ],
         if (blocked || _rejectedDrafts > 0) ...[
           if (_rejectedDrafts > 0) ...[
@@ -680,89 +1057,77 @@ class _SyncMaintenancePageState extends State<SyncMaintenancePage> {
         session.blockedMessage != null &&
             session.blockedMessage != legacyMissingRowMessage;
     return Scaffold(
-      appBar: AppBar(title: const Text('同步与本地副本')),
-      body: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-            constraints:
-                const BoxConstraints(maxWidth: DataSettingsMetrics.maxWidth),
-            child: ListView(
-                padding: const EdgeInsets.all(DataSettingsMetrics.padding),
-                children: [
-                  SettingsSectionHeader(
-                      title: '同步与本地副本',
-                      icon: Icons.sync_rounded,
-                      color: context.tokens.primaryAccent),
-                  const SizedBox(height: 12),
-                  if (_busy) ...[
-                    const LinearProgressIndicator(),
-                    const SizedBox(height: 16)
-                  ],
-                  LayoutBuilder(builder: (context, constraints) {
-                    final left = Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _statusCard(blocked),
-                          const SizedBox(
-                              height: DataSettingsMetrics.sectionGap),
-                          _replicaCard(),
-                        ]);
-                    final right = Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _conflictCard(),
-                          const SizedBox(
-                              height: DataSettingsMetrics.sectionGap),
-                          ..._settingsCards(),
-                        ]);
-                    if (constraints.maxWidth < 900) {
-                      return Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            _statusCard(blocked),
-                            const SizedBox(
-                                height: DataSettingsMetrics.sectionGap),
-                            _conflictCard(),
-                            const SizedBox(
-                                height: DataSettingsMetrics.sectionGap),
-                            _replicaCard(),
-                            const SizedBox(
-                                height: DataSettingsMetrics.sectionGap),
-                            ..._settingsCards(),
-                          ]);
-                    }
-                    return Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(flex: 10, child: left),
-                          const SizedBox(width: 16),
-                          Expanded(flex: 14, child: right),
-                        ]);
-                  }),
-                  if (_report.isNotEmpty) ...[
-                    const SizedBox(height: DataSettingsMetrics.sectionGap),
-                    _card('操作结果', Icons.task_alt_rounded, [
-                      SelectableText(_report,
+      appBar: AppBar(
+          title: Text('系统设置 / 同步与本地副本',
+              style: TextStyle(fontSize: 13, color: context.tokens.textMuted))),
+      body: SingleChildScrollView(
+        child: Center(
+            child: ConstrainedBox(
+          constraints:
+              const BoxConstraints(maxWidth: SyncMaintenanceMetrics.maxWidth),
+          child: Padding(
+              padding: const EdgeInsets.all(DataSettingsMetrics.padding),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _pageHeading(blocked),
+                    const SizedBox(height: 22),
+                    _summary(),
+                    const SizedBox(height: 20),
+                    if (_busy) ...[
+                      const LinearProgressIndicator(),
+                      const SizedBox(height: 8),
+                      Text('正在处理，请稍候…',
                           style: TextStyle(
-                              fontSize: 13,
-                              color: context.colors.onSurfaceVariant))
-                    ]),
-                  ],
-                  const SizedBox(height: DataSettingsMetrics.sectionGap),
-                  ExpansionTile(
-                      key: const ValueKey('sync_technical_info'),
-                      tilePadding: EdgeInsets.zero,
-                      title: const Text('技术信息（排查用）',
-                          style: TextStyle(fontSize: 13.5)),
-                      initiallyExpanded: session.repairPending,
-                      children: [
-                        _exceptionCard(blocked || _conflicts.isNotEmpty),
-                        const SizedBox(height: DataSettingsMetrics.sectionGap),
-                        _diagnostics(),
+                              fontSize: 12, color: context.tokens.textMuted)),
+                      const SizedBox(height: 16),
+                    ],
+                    if (blocked ||
+                        session.offline ||
+                        _statusError != null ||
+                        _sessionIssue != null ||
+                        _conflicts.isNotEmpty ||
+                        session.blockedMessage == legacyMissingRowMessage) ...[
+                      _notice(blocked),
+                      const SizedBox(height: 20),
+                    ],
+                    _contentPanels(),
+                    const SizedBox(height: 24),
+                    _maintenance(),
+                    const SizedBox(height: 20),
+                    EmergencyOfflinePanel(session: session, compact: true),
+                    if (_hasHandling) ...[
+                      const SizedBox(height: 20),
+                      Container(key: _handlingKey, child: _conflictCard()),
+                    ],
+                    if (_report.isNotEmpty) ...[
+                      const SizedBox(height: 20),
+                      _card('操作结果', Icons.task_alt_rounded, [
+                        SelectableText(_report,
+                            style: TextStyle(
+                                fontSize: 13,
+                                color: context.tokens.textPrimary)),
                       ]),
-                  const SizedBox(height: DataSettingsMetrics.sectionGap),
-                  if (widget.extra != null) widget.extra as Widget,
-                ])),
+                    ],
+                    const SizedBox(height: 16),
+                    ExpansionTile(
+                        key: const ValueKey('sync_technical_info'),
+                        tilePadding: EdgeInsets.zero,
+                        title: Text('技术信息（排查用）',
+                            style: TextStyle(
+                                fontSize: 12, color: context.tokens.textMuted)),
+                        initiallyExpanded: session.repairPending,
+                        children: [
+                          _exceptionCard(blocked || _conflicts.isNotEmpty),
+                          const SizedBox(height: 20),
+                          _diagnostics(),
+                        ]),
+                    if (widget.extra != null) ...[
+                      const SizedBox(height: 20),
+                      widget.extra as Widget,
+                    ],
+                  ])),
+        )),
       ),
     );
   }

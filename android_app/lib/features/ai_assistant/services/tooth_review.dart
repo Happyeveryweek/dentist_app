@@ -24,7 +24,7 @@ List<PaperRow> confirmToothRows(List<PaperRow> rows, Set<String> refs) => [
       row,
 ];
 
-/// 调整页保存：按行写入四个象限（键 topLeft 等），并去掉这一行的确认提示。
+/// 调整页保存：按行写入象限及可编辑的横线内容，并去掉这一行的确认提示。
 List<PaperRow> applyToothEdits(
   List<PaperRow> rows,
   Map<String, Map<String, String>> edits,
@@ -32,11 +32,14 @@ List<PaperRow> applyToothEdits(
   for (final row in rows)
     if (edits[paperRowRef(row)] case final edit?)
       row.copyWith(
+        visitItem: edit['note'],
+        clearVisitItem: edit['note'] == '',
         tooth: (row.tooth ?? const ToothCross()).copyWith(
           topLeft: edit['topLeft'] ?? row.tooth?.topLeft ?? '',
           topRight: edit['topRight'] ?? row.tooth?.topRight ?? '',
           bottomLeft: edit['bottomLeft'] ?? row.tooth?.bottomLeft ?? '',
           bottomRight: edit['bottomRight'] ?? row.tooth?.bottomRight ?? '',
+          note: edit['note'],
           uncertain: false,
           clearCheck: true,
         ),

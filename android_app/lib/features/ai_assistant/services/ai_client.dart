@@ -34,6 +34,7 @@ class AiClient {
     required String apiKey,
     required String baseUrl,
     required Map<String, Object?> body,
+    String? reasoningEffort,
   }) async {
     final key = apiKey.trim();
     if (key.isEmpty) {
@@ -42,7 +43,9 @@ class AiClient {
     final chat = usesChatCompletions(baseUrl);
     final uri = chat ? chatCompletionsUri(baseUrl) : responsesUri(baseUrl);
     final payload =
-        chat ? buildChatBody(body, uri: uri) : adaptRequestBody(uri, body);
+        chat
+            ? buildChatBody(body, uri: uri, reasoningEffort: reasoningEffort)
+            : adaptRequestBody(uri, body, reasoningEffort: reasoningEffort);
     final encoded = jsonEncode(payload);
     final headers = {
       'Content-Type': 'application/json',
@@ -95,11 +98,17 @@ class AiClient {
     required String baseUrl,
     required Map<String, Object?> body,
     bool thinking = true,
+    String? reasoningEffort,
     void Function(String delta)? onReasoning,
     void Function(String delta)? onContent,
   }) async {
     if (!usesChatCompletions(baseUrl)) {
-      return respond(apiKey: apiKey, baseUrl: baseUrl, body: body);
+      return respond(
+        apiKey: apiKey,
+        baseUrl: baseUrl,
+        body: body,
+        reasoningEffort: reasoningEffort,
+      );
     }
     final key = apiKey.trim();
     if (key.isEmpty) {
@@ -111,6 +120,7 @@ class AiClient {
       uri: uri,
       thinking: thinking,
       stream: true,
+      reasoningEffort: reasoningEffort,
     );
     final timeout = aiTimeoutFor(baseUrl, this.timeout);
     final headers = {
@@ -252,7 +262,9 @@ class AiClient {
         } on SocketException catch (error) {
           lastError = error;
           if (attempt == 0 && _isTransientDisconnect(error)) {
-            debugPrint('[AI] stream socket abort, retry once: ${error.message}');
+            debugPrint(
+              '[AI] stream socket abort, retry once: ${error.message}',
+            );
             continue;
           }
           throw AiCallException(_networkFailureMessage(error, uri));

@@ -56,7 +56,8 @@ class ThemedDialogHeader extends StatelessWidget {
   final IconData icon;
   final String title;
   final String? subtitle;
-  final String badge;
+  final String? badge;
+  final List<Widget> actions;
   final VoidCallback? onClose;
   final bool closeEnabled;
 
@@ -65,7 +66,8 @@ class ThemedDialogHeader extends StatelessWidget {
     required this.icon,
     required this.title,
     this.subtitle,
-    required this.badge,
+    this.badge,
+    this.actions = const [],
     this.onClose,
     this.closeEnabled = true,
   }) : super(key: key);
@@ -114,21 +116,23 @@ class ThemedDialogHeader extends StatelessWidget {
               ],
             ),
           ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            decoration: BoxDecoration(
-              color: colors.onPrimary.withValues(alpha: 0.22),
-              borderRadius: BorderRadius.circular(999),
-            ),
-            child: Text(
-              badge,
-              style: TextStyle(
-                color: colors.onPrimary,
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
+          if (badge != null)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: colors.onPrimary.withValues(alpha: 0.22),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                badge ?? '',
+                style: TextStyle(
+                  color: colors.onPrimary,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
-          ),
+          ...actions,
           IconButton(
             onPressed: !closeEnabled
                 ? null
@@ -357,6 +361,7 @@ class ThemedPatientIdentityCard extends StatelessWidget {
   final String? firstVisitLabel;
   final String? gender;
   final Widget? trailing;
+  final VoidCallback? onNameTap;
 
   const ThemedPatientIdentityCard({
     Key? key,
@@ -365,6 +370,7 @@ class ThemedPatientIdentityCard extends StatelessWidget {
     this.firstVisitLabel,
     this.gender,
     this.trailing,
+    this.onNameTap,
   }) : super(key: key);
 
   @override
@@ -415,14 +421,34 @@ class ThemedPatientIdentityCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  name,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: context.colors.onSurface,
+                if (onNameTap != null)
+                  Tooltip(
+                    message: '查看患者详情',
+                    child: TextButton(
+                      onPressed: onNameTap,
+                      style: TextButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        minimumSize: const Size(0, 28),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        foregroundColor: tokens.primaryAccent,
+                        textStyle: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          decoration: TextDecoration.underline,
+                        ),
+                      ),
+                      child: Text(name),
+                    ),
+                  )
+                else
+                  Text(
+                    name,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: context.colors.onSurface,
+                    ),
                   ),
-                ),
                 const SizedBox(height: 4),
                 Wrap(
                   spacing: 8,
@@ -478,6 +504,7 @@ class ThemedDialogLabeledField extends StatelessWidget {
   final String? labelHint;
   final Widget child;
   final EdgeInsetsGeometry fieldPadding;
+  final bool showLabel;
 
   const ThemedDialogLabeledField({
     Key? key,
@@ -487,6 +514,7 @@ class ThemedDialogLabeledField extends StatelessWidget {
     this.labelHint,
     required this.child,
     this.fieldPadding = EdgeInsets.zero,
+    this.showLabel = true,
   }) : super(key: key);
 
   static InputDecoration decoration(
@@ -521,46 +549,48 @@ class ThemedDialogLabeledField extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            if (icon != null) ...[
-              Icon(icon, size: 15, color: tokens.primaryAccent),
-              const SizedBox(width: 5),
-            ],
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                height: 1.1,
-                color: context.colors.onSurface,
-              ),
-            ),
-            if (requiredField) ...[
-              const SizedBox(width: 3),
+        if (showLabel) ...[
+          Row(
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 15, color: tokens.primaryAccent),
+                const SizedBox(width: 5),
+              ],
               Text(
-                '*',
+                label,
                 style: TextStyle(
-                  color: tokens.error,
                   fontSize: 12,
-                  fontWeight: FontWeight.bold,
+                  fontWeight: FontWeight.w600,
+                  height: 1.1,
+                  color: context.colors.onSurface,
                 ),
               ),
-            ],
-            if (labelHint != null) ...[
-              const Spacer(),
-              Text(
-                labelHint!,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
-                  color: tokens.textMuted,
+              if (requiredField) ...[
+                const SizedBox(width: 3),
+                Text(
+                  '*',
+                  style: TextStyle(
+                    color: tokens.error,
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
-              ),
+              ],
+              if (labelHint != null) ...[
+                const Spacer(),
+                Text(
+                  labelHint!,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    color: tokens.textMuted,
+                  ),
+                ),
+              ],
             ],
-          ],
-        ),
-        const SizedBox(height: 5),
+          ),
+          const SizedBox(height: 5),
+        ],
         Container(
           width: double.infinity,
           padding: fieldPadding,

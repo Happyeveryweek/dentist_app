@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../../theme/app_theme.dart';
+import '../../../widgets/equal_height_search_row.dart';
 
 /// 采购搜索栏组件
 /// 职责：显示采购记录的搜索栏
@@ -24,7 +26,7 @@ class PurchaseSearchBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 12),
-      child: Row(
+      child: EqualHeightSearchRow(
         children: [
           Expanded(
             child: TextField(
@@ -59,13 +61,15 @@ class PurchaseSearchBar extends StatelessWidget {
             message: '采购统计图表',
             child: Material(
               color: Colors.green.shade50,
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: BorderRadius.circular(AppTheme.smallBorderRadius),
               child: InkWell(
                 onTap: onShowStatistics,
-                borderRadius: BorderRadius.circular(20),
+                borderRadius: BorderRadius.circular(AppTheme.smallBorderRadius),
                 child: Container(
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(20),
+                    borderRadius: BorderRadius.circular(
+                      AppTheme.smallBorderRadius,
+                    ),
                     border: Border.all(color: Colors.green.shade200),
                   ),
                   padding: const EdgeInsets.symmetric(

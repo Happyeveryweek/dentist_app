@@ -4,6 +4,8 @@ import 'package:sqflite/sqflite.dart';
 
 import '../ai_rules.dart';
 import 'record_workflow.dart';
+import 'patient_row_duplicates.dart';
+import 'appointment_book.dart';
 
 String? _money(Object? value) {
   final number = value is num ? value : num.tryParse('$value');
@@ -47,7 +49,20 @@ Future<void> checkDraftDuplicates(
   EntryDraft draft, {
   Set<String> savedLabels = const {},
   Map<String, int> patientIds = const {},
+  List<PaperRow>? paperRows,
+  Map<String, String> rowApprovals = const {},
 }) async {
+  if (draft.mode == AiSessionMode.patient && paperRows != null) {
+    await checkPatientRowDuplicates(
+      database,
+      draft,
+      paperRows,
+      approvals: rowApprovals,
+      savedLabels: savedLabels,
+      patientIds: patientIds,
+    );
+    return;
+  }
   final groups = {
     for (final item in draft.items)
       if (item.kind == 'patient') item.groupKey ?? item.id: item,
@@ -101,6 +116,11 @@ WHERE fr.patient_id = ? AND substr(fi.charge_date, 1, 10) = ? ORDER BY fi.id
         }
       }
     } else if (item.kind == 'appointment') {
+      if (isAppointmentBook(draft.scopes) &&
+          (head?.action != DraftAction.exists ||
+              pendingChecks(item).isNotEmpty)) {
+        continue;
+      }
       final date = _day(item.fields['date']);
       final content = draftAppointmentContentKey(item);
       final (hour, minute) = draftAppointmentTime(item);
@@ -116,14 +136,19 @@ WHERE fr.patient_id = ? AND substr(fi.charge_date, 1, 10) = ? ORDER BY fi.id
             orderBy: 'id',
           )) {
             final when = appointmentWhen(row);
+            final book = isAppointmentBook(draft.scopes);
+            final storedContent = appointmentContentKey(
+              '${row['treatment_type'] ?? ''}',
+            );
             if (when != null &&
                 _day(when.toIso8601String()) == date &&
-                when.hour == hour &&
-                when.minute == minute &&
-                appointmentContentKey('${row['treatment_type'] ?? ''}') ==
-                    content) {
+                (book && item.fields['timeManual'] != true ||
+                    when.hour == hour && when.minute == minute) &&
+                (book
+                    ? appointmentBookContentMatches(content, storedContent)
+                    : storedContent == content)) {
               hits.add(
-                '已有预约 ${row['id']}：$date $time，${item.fields['item'] ?? ''}，状态 ${row['status'] ?? '未填写'}',
+                '已有预约 ${row['id']}：$date ${when.hour.toString().padLeft(2, '0')}:${when.minute.toString().padLeft(2, '0')}，${(jsonDecode(storedContent) as List).first.join('、')}，牙位 ${(jsonDecode(storedContent) as List).last}，状态 ${row['status'] ?? '未填写'}',
               );
             }
           }
@@ -173,7 +198,21 @@ WHERE fr.patient_id = ? AND substr(fi.charge_date, 1, 10) = ? ORDER BY fi.id
   for (final entry in candidates.entries) {
     final item = entry.key;
     final (key, hits) = entry.value;
-    for (final other in seen[key] ?? <DraftItem>[]) {
+    final others =
+        isAppointmentBook(draft.scopes) && item.kind == 'appointment'
+            ? candidates.keys.where(
+              (other) =>
+                  other.kind == 'appointment' &&
+                  other.fields['patientId'] == item.fields['patientId'] &&
+                  item.fields['patientId'] is int &&
+                  _day(other.fields['date']) == _day(item.fields['date']) &&
+                  appointmentBookContentMatches(
+                    draftAppointmentContentKey(item),
+                    draftAppointmentContentKey(other),
+                  ),
+            )
+            : seen[key] ?? <DraftItem>[];
+    for (final other in others) {
       if (!identical(other, item)) {
         hits.add('本批 ${other.label}：${other.source}，内容一致');
       }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'patient_sync_session.dart';
 import 'replica_data_sources.dart';
+import 'write_entry_guard.dart';
 
 /// Each dialog keeps its own edit baseline across background pulls.
 mixin ReplicaFormMixin<T extends StatefulWidget> on State<T> {
@@ -31,10 +32,12 @@ mixin ReplicaFormMixin<T extends StatefulWidget> on State<T> {
 
   Future<void> runReplicaEdit(Future<void> Function() action) async {
     if (_waitingForSave) return;
+    if (!allowWriteEntry(context)) return;
     _waitingForSave = true;
     try {
       final snapshot = await _editSnapshot;
       if (!mounted) return;
+      if (!allowWriteEntry(context)) return;
       if (_editError != null) throw StateError('编辑基准读取失败，请重新打开表单');
       if (snapshot == null) {
         await action();

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:dentist_app/services/data_sync/write_entry_guard.dart';
 import 'package:provider/provider.dart';
 import 'dart:typed_data';
 import 'dart:io';
@@ -561,6 +562,7 @@ class _UserDialogState extends State<UserDialog> {
 
   /// 保存用户
   Future<void> _saveUser() async {
+    if (!allowWriteEntry(context, onlineOnly: true)) return;
     final formState = _formKey.currentState;
     if (formState == null || !formState.validate()) {
       return;

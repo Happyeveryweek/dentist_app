@@ -1,10 +1,12 @@
 import 'package:dentist_app/utils/refresh_with_sync.dart';
+import 'package:dentist_app/services/data_sync/write_entry_guard.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../models/material.dart';
 import '../../../providers/material_provider.dart';
 import '../../../theme/app_theme.dart';
+import '../../../widgets/equal_height_search_row.dart';
 import '../../../widgets/toast_manager.dart';
 import '../services/material_catalog.dart';
 import '../widgets/material_detail_sheet.dart';
@@ -194,6 +196,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
   }
 
   Future<bool> _deleteMaterial(DentalMaterial material) async {
+    if (!allowWriteEntry(context)) return false;
     final materialId = material.id;
     if (materialId == null) {
       SuccessToastManager.showError(context, message: '无法删除无 ID 的材料');
@@ -231,7 +234,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: Row(
+            child: EqualHeightSearchRow(
               children: [
                 Expanded(
                   child: TextField(
@@ -273,13 +276,19 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
                   message: '材料统计',
                   child: Material(
                     color: const Color(0xFFD97706).withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(20),
+                    borderRadius: BorderRadius.circular(
+                      AppTheme.smallBorderRadius,
+                    ),
                     child: InkWell(
                       onTap: () => _showMaterialsStatistics(),
-                      borderRadius: BorderRadius.circular(20),
+                      borderRadius: BorderRadius.circular(
+                        AppTheme.smallBorderRadius,
+                      ),
                       child: Container(
                         decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(20),
+                          borderRadius: BorderRadius.circular(
+                            AppTheme.smallBorderRadius,
+                          ),
                           border: Border.all(
                             color: const Color(
                               0xFFD97706,

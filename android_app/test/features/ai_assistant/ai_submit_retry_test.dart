@@ -449,16 +449,19 @@ void medicalRecordNumberTests() {
   test('AI 新患者：病历号 max+1 依次递增；中断重试沿用原号', () async {
     final (session, root) = await _open();
     try {
-      await session.cache.insert('patients', {
-        'name': '老患者',
-        'age': 50,
-        'gender': '男',
-        'phone': '[]',
-        'medical_record_number': 41,
-        'first_visit_date': '2026-01-01',
-        'created_at': '2026-01-01T00:00:00',
-        'updated_at': '2026-01-01T00:00:00',
-      });
+      await session.saveAggregate(
+        type: CommandType.patientSave,
+        fields: {
+          'name': '老患者',
+          'age': 50,
+          'gender': '男',
+          'phone': '[]',
+          'medical_record_number': 41,
+          'first_visit_date': '2026-01-01',
+          'created_at': '2026-01-01T00:00:00',
+          'updated_at': '2026-01-01T00:00:00',
+        },
+      );
       final doc = _doc(
         _draft([..._newRecord('g1', '病历甲', 1), ..._newRecord('g2', '病历乙', 2)]),
       );
@@ -469,7 +472,7 @@ void medicalRecordNumberTests() {
         crashBefore: '收费 22',
         saved: (json) => stored = json,
       );
-      expect(lines1.first, '患者 1：本地已保存／待同步。新增患者；病历号 42');
+      expect(lines1.first, '患者 1：主库已确认。新增患者；病历号 42');
       expect(
         lines1.any((l) => l.startsWith('患者 2：') && l.endsWith('病历号 43')),
         isTrue,

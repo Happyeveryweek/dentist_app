@@ -1,17 +1,18 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
-import 'dart:ui' as ui;
 
 import '../../../models/material.dart' as material_models;
 import '../../../providers/material_provider.dart';
 import '../../../providers/purchase_provider.dart';
-import '../../../widgets/dental_icons.dart';
+import '../../../theme/theme_context_extensions.dart';
 import '../../../utils/log_manager.dart';
+import '../../../widgets/desktop_tooltip.dart';
+import '../../../widgets/themed_dialog_shell.dart';
 
-/// 材料选择对话框
+/// 采购表单使用的材料选择对话框。
 class MaterialSelectionDialog {
-  /// 显示材料选择对话框
   static Future<material_models.MaterialInfo?> show(
       BuildContext context) async {
     final materialProvider =
@@ -19,8 +20,6 @@ class MaterialSelectionDialog {
     final purchaseProvider =
         Provider.of<PurchaseProvider>(context, listen: false);
     List<material_models.MaterialInfo> materials = [];
-    final materialSearchController = TextEditingController();
-
     try {
       materials = await materialProvider.getAllMaterialsInDataSource(
         purchaseProvider.dataSourceType,
@@ -28,212 +27,235 @@ class MaterialSelectionDialog {
     } catch (e) {
       LogManager.e('MaterialSelectionDialog', '加载材料数据失败', error: e);
     }
-
     if (!context.mounted) return null;
-    final result = await showDialog<material_models.MaterialInfo>(
+    return showDialog<material_models.MaterialInfo>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          final tokens = context.tokens;
-          final colors = context.colors;
-          void listener() {
-            setDialogState(() {});
-          }
+      builder: (_) => _MaterialSelectionPanel(materials: materials),
+    );
+  }
+}
 
-          materialSearchController.addListener(listener);
+class _MaterialSelectionPanel extends StatefulWidget {
+  const _MaterialSelectionPanel({required this.materials});
+  final List<material_models.MaterialInfo> materials;
 
-          final filteredMaterials = materials.where((material) {
-            final query = materialSearchController.text.toLowerCase();
-            if (query.isEmpty) return true;
-            return material.materialName.toLowerCase().contains(query) ||
-                (material.materialCode?.toLowerCase().contains(query) ?? false);
-          }).toList();
+  @override
+  State<_MaterialSelectionPanel> createState() =>
+      _MaterialSelectionPanelState();
+}
 
-          return Dialog(
-            backgroundColor: Colors.transparent,
-            insetPadding: const EdgeInsets.all(20),
-            child: BackdropFilter(
-              filter: ui.ImageFilter.blur(sigmaX: 2, sigmaY: 2),
-              child: Container(
-                width: 500,
-                height: 600,
-                decoration: BoxDecoration(
-                  color: tokens.cardBackground.withValues(alpha: 0.9),
-                  borderRadius: BorderRadius.circular(20),
-                  boxShadow: [
-                    BoxShadow(
-                      color: tokens.shadow.withValues(alpha: 0.1),
-                      blurRadius: 30,
-                      spreadRadius: 5,
-                    ),
-                  ],
-                ),
-                child: Column(
-                  children: [
-                    // 标题栏
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 20, vertical: 15),
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            tokens.primaryAccent,
-                            tokens.primaryAccent.withValues(alpha: 0.7),
-                          ],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        borderRadius: const BorderRadius.only(
-                          topLeft: Radius.circular(20),
-                          topRight: Radius.circular(20),
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            '选择材料',
-                            style: TextStyle(
-                              color: tokens.cardBackground,
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          IconButton(
-                            onPressed: () => Navigator.of(context).pop(),
-                            icon:
-                                Icon(Icons.close, color: tokens.cardBackground),
-                          ),
-                        ],
-                      ),
-                    ),
+class _MaterialSelectionPanelState extends State<_MaterialSelectionPanel> {
+  final _search = TextEditingController();
+  final _scroll = ScrollController();
 
-                    // 搜索框
-                    Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: TextField(
-                        controller: materialSearchController,
-                        decoration: InputDecoration(
-                          hintText: '搜索材料 (名称/编码)',
-                          prefixIcon:
-                              Icon(Icons.search, color: tokens.iconMuted),
-                          suffixIcon: materialSearchController.text.isNotEmpty
-                              ? IconButton(
-                                  icon: Icon(Icons.clear,
-                                      color: tokens.iconMuted),
-                                  onPressed: () {
-                                    materialSearchController.clear();
-                                  },
-                                )
-                              : null,
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide: BorderSide.none,
-                          ),
-                          filled: true,
-                          fillColor: tokens.cardBackground,
-                          contentPadding:
-                              const EdgeInsets.symmetric(vertical: 10),
-                        ),
-                      ),
-                    ),
+  void _searchChanged() {
+    setState(() {});
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
 
-                    // 材料列表
-                    Expanded(
-                      child: ListView.builder(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        itemCount: filteredMaterials.length,
-                        itemBuilder: (context, index) {
-                          final material = filteredMaterials[index];
-                          return Card(
-                            margin: const EdgeInsets.only(bottom: 10),
-                            elevation: 2,
-                            shadowColor: tokens.shadow.withValues(alpha: 0.1),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: InkWell(
-                              mouseCursor: SystemMouseCursors.click,
-                              borderRadius: BorderRadius.circular(12),
-                              onTap: () {
-                                Navigator.of(context).pop(material);
-                              },
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 16, vertical: 14),
-                                child: Row(
-                                  children: [
-                                    CircleAvatar(
-                                      backgroundColor: tokens.primaryAccent,
-                                      foregroundColor: tokens.cardBackground,
-                                      child: const Icon(DentalIcons.pills,
-                                          size: 20),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            material.materialName,
-                                            style: const TextStyle(
-                                                fontWeight: FontWeight.bold),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          Text(
-                                              '编码: ${material.materialCode ?? 'N/A'}'),
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Text(
-                                      '¥${material.defaultPrice.toStringAsFixed(2)}',
-                                      style: TextStyle(
-                                        color: tokens.success,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          );
+  @override
+  void dispose() {
+    _search.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final query = _search.text.toLowerCase();
+    final materials = widget.materials
+        .where((material) =>
+            material.materialName.toLowerCase().contains(query) ||
+            (material.materialCode?.toLowerCase().contains(query) ?? false))
+        .toList();
+    final scaler = MediaQuery.textScalerOf(context);
+    final rowHeight = math.max(
+        50.0,
+        19 +
+            (scaler.scale(13) * 1.3).ceilToDouble() +
+            (scaler.scale(11) * 1.3).ceilToDouble());
+    return Dialog(
+      alignment: Alignment.center,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      backgroundColor: tokens.elevatedCardBackground,
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      clipBehavior: Clip.antiAlias,
+      child: SizedBox(
+        key: const ValueKey('purchase-material-picker-panel'),
+        width: 480,
+        height: 440,
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const ThemedDialogHeader(
+            icon: Icons.inventory_2_outlined,
+            title: '选择材料',
+            subtitle: '选择后带入采购明细',
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+            child: TextField(
+              controller: _search,
+              autofocus: true,
+              style: TextStyle(fontSize: 13, color: tokens.textPrimary),
+              onChanged: (_) => _searchChanged(),
+              decoration: InputDecoration(
+                hintText: '搜索材料名称或编码',
+                hintStyle: TextStyle(fontSize: 13, color: tokens.textMuted),
+                prefixIcon:
+                    Icon(Icons.search, size: 20, color: tokens.iconMuted),
+                suffixIcon: query.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: '清空搜索',
+                        icon: Icon(Icons.close,
+                            size: 18, color: tokens.iconMuted),
+                        onPressed: () {
+                          _search.clear();
+                          _searchChanged();
                         },
                       ),
-                    ),
-
-                    // 底部操作栏
-                    Padding(
-                      padding: const EdgeInsets.all(16.0),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          TextButton(
-                            onPressed: () => Navigator.of(context).pop(),
-                            style: TextButton.styleFrom(
-                              foregroundColor: colors.onSurfaceVariant,
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 20, vertical: 10),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
-                                side: BorderSide(color: tokens.divider),
-                              ),
-                            ),
-                            child: const Text('取消'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+                isDense: true,
+                filled: true,
+                fillColor: tokens.inputBackground,
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                border: _border(tokens.border),
+                enabledBorder: _border(tokens.border),
+                focusedBorder: _border(tokens.primaryAccent),
               ),
             ),
-          );
-        },
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text(
+                '${materials.length} 项材料${query.isEmpty ? '' : ' · 搜索结果'}',
+                style: TextStyle(fontSize: 11, color: tokens.textMuted)),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                  color: tokens.tableHeaderBackground,
+                  borderRadius: BorderRadius.circular(8)),
+              child: DefaultTextStyle.merge(
+                style: TextStyle(fontSize: 11, color: tokens.textMuted),
+                child: _columns(const Text('材料'), const Text('单位'),
+                    const Text('参考单价', textAlign: TextAlign.right)),
+              ),
+            ),
+          ),
+          Expanded(
+            child: materials.isEmpty
+                ? Center(
+                    child: Text(query.isEmpty ? '暂无材料' : '未找到匹配的材料',
+                        style:
+                            TextStyle(fontSize: 13, color: tokens.textMuted)))
+                : Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Scrollbar(
+                        controller: _scroll,
+                        child: ListView.builder(
+                          controller: _scroll,
+                          itemExtent: rowHeight,
+                          itemCount: materials.length,
+                          itemBuilder: (_, index) =>
+                              _materialRow(materials[index], index),
+                        )),
+                  ),
+          ),
+          Divider(height: 1, color: tokens.divider),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Row(children: [
+              Expanded(
+                  child: Text('点击材料行直接带入',
+                      style: TextStyle(fontSize: 11, color: tokens.textMuted))),
+              const SizedBox(width: 8),
+              OutlinedButton(
+                onPressed: () => Navigator.of(context).pop(),
+                style: OutlinedButton.styleFrom(
+                    foregroundColor: tokens.textMuted,
+                    side: BorderSide(color: tokens.border),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8)),
+                    minimumSize: const Size(64, 32),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                child: const Text('取消', style: TextStyle(fontSize: 11)),
+              ),
+            ]),
+          ),
+        ]),
       ),
     );
-    materialSearchController.dispose();
-    return result;
+  }
+
+  OutlineInputBorder _border(Color color) => OutlineInputBorder(
+      borderRadius: BorderRadius.circular(9),
+      borderSide: BorderSide(color: color));
+
+  Widget _columns(Widget name, Widget unit, Widget price) => Row(children: [
+        Expanded(child: name),
+        const SizedBox(width: 10),
+        SizedBox(width: 48, child: unit),
+        const SizedBox(width: 10),
+        SizedBox(width: 82, child: price),
+      ]);
+
+  Widget _materialRow(material_models.MaterialInfo material, int index) {
+    final tokens = context.tokens;
+    return Material(
+      color: tokens.elevatedCardBackground,
+      child: InkWell(
+        key: ValueKey(
+            'purchase-material-choice-${material.id ?? 'index-$index'}'),
+        mouseCursor: SystemMouseCursors.click,
+        hoverColor: tokens.listItemHoverBackground,
+        onTap: () => Navigator.of(context).pop(material),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: tokens.divider))),
+          child: _columns(
+            Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  DesktopTooltip(
+                      message: material.materialName,
+                      child: Text(material.materialName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: 13,
+                              height: 1.3,
+                              fontWeight: FontWeight.w500,
+                              color: tokens.textPrimary))),
+                  const SizedBox(height: 2),
+                  Text(material.materialCode ?? '未设置编码',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: 11, height: 1.3, color: tokens.textMuted)),
+                ]),
+            Text(
+                material.unit?.isNotEmpty == true ? material.unit ?? '' : '未设置',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11, color: tokens.textMuted)),
+            FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerRight,
+                child: Text('¥${material.defaultPrice.toStringAsFixed(2)}',
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: tokens.textPrimary))),
+          ),
+        ),
+      ),
+    );
   }
 }

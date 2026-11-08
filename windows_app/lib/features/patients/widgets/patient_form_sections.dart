@@ -166,7 +166,7 @@ class PatientFormContactSection extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                flex: 2,
+                flex: 1,
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
@@ -285,6 +285,7 @@ class PatientFormTreatmentSection extends StatelessWidget {
       child: PatientFormTextField(
         controller: treatmentItemsController,
         labelText: '治疗项目',
+        showLabel: false,
         hintText: '填写患者需要的治疗项目',
         enabled: canEditBasicInfo,
         maxLines: 2,

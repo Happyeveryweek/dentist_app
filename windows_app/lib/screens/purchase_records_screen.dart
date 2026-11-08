@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../widgets/brand/brand_color_icon.dart';
+import '../widgets/brand/brand_module_icon.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 
@@ -348,25 +350,13 @@ class _PurchaseRecordsScreenState extends State<PurchaseRecordsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
     return Scaffold(
       appBar: AppBar(
-        title: Row(
+        title: const Row(
           children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                gradient: context.tokens.primaryHeaderGradient,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(
-                DentalIcons.shoppingCart,
-                color: colors.onPrimary,
-                size: 24,
-              ),
-            ),
-            const SizedBox(width: 12),
-            const Text(
+            BrandModuleIcon.header(kind: BrandColorIconKind.purchase),
+            SizedBox(width: 12),
+            Text(
               '采购管理',
               style: TextStyle(
                 fontWeight: FontWeight.bold,

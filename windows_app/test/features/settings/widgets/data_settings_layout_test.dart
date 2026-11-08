@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:async';
 
 import 'package:dentist_app_windows/features/settings/widgets/auto_backup_settings.dart';
 import 'package:dentist_app_windows/features/settings/widgets/about_section.dart';
@@ -188,6 +189,7 @@ void main() {
   Widget backup(
           {WindowsThemeVariant variant = WindowsThemeVariant.purplePinkGray,
           VoidCallback? onBackup,
+          Future<String?> Function(bool)? onBrowse,
           bool busy = false}) =>
       ChangeNotifierProvider<SettingsProvider>.value(
         value: settings,
@@ -199,7 +201,7 @@ void main() {
                   child: BackupSettingsPanel(
                     backupPathController: first,
                     backupPath2Controller: second,
-                    onSelectDirectory: (_) {},
+                    onSelectDirectory: onBrowse ?? (_) async => null,
                     onBackup: onBackup ?? () {},
                     onOpenLogs: () {},
                     isBackingUp: busy,
@@ -410,6 +412,45 @@ void main() {
     expect(find.text('未设置'), findsOneWidget);
   });
 
+  testWidgets('浏览目录保留编辑弹窗，回填后保存才生效', (tester) async {
+    window(tester, 1280);
+    final picked = Completer<String?>();
+    await pump(tester, backup(onBrowse: (_) => picked.future));
+    await tapVisible(
+        tester, find.byKey(const ValueKey('edit-backup-directory-2')));
+    await tester.enterText(find.byType(TextFormField), 'F:/typed-path');
+    await tester.tap(find.text('浏览'));
+    await tester.pump();
+    expect(find.text('更改备份目录 2'), findsOneWidget);
+    expect(find.text('选择中…'), findsOneWidget);
+    expect(settings.backupPath2, 'E:/backup');
+    picked.complete('F:/picked-path');
+    await tester.pumpAndSettle();
+    expect(find.text('更改备份目录 2'), findsOneWidget);
+    expect(find.text('F:/picked-path'), findsOneWidget);
+    expect(settings.backupPath2, 'E:/backup');
+    await tester.tap(find.text('保存目录'));
+    await tester.pumpAndSettle();
+    expect(settings.backupPath2, 'F:/picked-path');
+    expect(settings.backupPath, 'D:/backup');
+  });
+
+  testWidgets('取消目录浏览保留手动输入，取消编辑不保存', (tester) async {
+    window(tester, 1280);
+    await pump(tester, backup(onBrowse: (_) async => null));
+    await tapVisible(
+        tester, find.byKey(const ValueKey('edit-backup-directory-2')));
+    await tester.enterText(find.byType(TextFormField), 'F:/typed-path');
+    await tester.tap(find.text('浏览'));
+    await tester.pumpAndSettle();
+    expect(find.text('更改备份目录 2'), findsOneWidget);
+    expect(find.text('F:/typed-path'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(settings.backupPath2, 'E:/backup');
+    expect(second.text, 'E:/backup');
+  });
+
   testWidgets('自动备份关闭时禁用周期，未确认对象时禁止启动与备份', (tester) async {
     window(tester, 1280);
     await pump(tester, backup());
@@ -573,8 +614,7 @@ void main() {
         ));
     expect(tester.takeException(), isNull);
     expect(find.byType(AboutSummaryCard), findsOneWidget);
-    expect(find.byKey(const ValueKey('settings-theme-card')),
-        findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-theme-card')), findsOneWidget);
   });
 
   testWidgets('关于在窄窗口改为单列且操作保持可用', (tester) async {

@@ -46,38 +46,90 @@ class _SnapshotBudgetSelectorState extends State<SnapshotBudgetSelector> {
 
   @override
   Widget build(BuildContext context) {
-    final muted = Theme.of(context).textTheme.bodySmall?.color;
+    final colors = Theme.of(context).colorScheme;
     final value = _value;
+    final message = _message;
     return Column(
       key: const ValueKey('snapshot_budget_selector'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          '完整快照总量在预算内时连同原图一起下载；超出时只下载缩略图，原图在全屏查看时联网取回。',
-          style: TextStyle(fontSize: 12, color: muted),
-        ),
-        const SizedBox(height: 12),
         if (value == null)
           const Text('读取中…', style: TextStyle(fontSize: 12))
         else
-          SegmentedButton<SnapshotBudget>(
-            showSelectedIcon: false,
-            segments: [
-              for (final v in SnapshotBudget.values)
-                ButtonSegment(
-                  value: v,
-                  label: Text(v.label, style: const TextStyle(fontSize: 12)),
-                ),
-            ],
-            selected: {value},
-            style: const ButtonStyle(visualDensity: VisualDensity.compact),
-            onSelectionChanged:
-                widget.enabled && !_saving ? (s) => _select(s.single) : null,
+          Container(
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: colors.surfaceContainerLowest,
+              border: Border.all(
+                color: colors.outlineVariant.withValues(alpha: .5),
+              ),
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
+                final columns = constraints.maxWidth / scale < 260 ? 3 : 5;
+                final width =
+                    (constraints.maxWidth - (columns - 1) * 4) / columns;
+                return Wrap(
+                  spacing: 4,
+                  runSpacing: 4,
+                  children: [
+                    for (final budget in SnapshotBudget.values)
+                      SizedBox(
+                        width: width,
+                        child: TextButton(
+                          onPressed:
+                              widget.enabled && !_saving
+                                  ? () => _select(budget)
+                                  : null,
+                          style: TextButton.styleFrom(
+                            backgroundColor:
+                                value == budget
+                                    ? colors.surface
+                                    : Colors.transparent,
+                            foregroundColor:
+                                value == budget
+                                    ? colors.primary
+                                    : colors.onSurfaceVariant,
+                            disabledForegroundColor: colors.onSurface
+                                .withValues(alpha: .38),
+                            minimumSize: const Size(0, 34),
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                          ),
+                          child: Text(
+                            budget.label,
+                            maxLines: 1,
+                            softWrap: false,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
           ),
-        if (_message != null) ...[
+        const SizedBox(height: 12),
+        Text(
+          '预算内连同原图一起下载；超出预算时保留缩略图，查看原图时再联网取回。',
+          style: TextStyle(
+            fontSize: 12,
+            height: 1.7,
+            color: colors.onSurfaceVariant,
+          ),
+        ),
+        if (message != null) ...[
           const SizedBox(height: 8),
-          Text(_message!, style: TextStyle(fontSize: 12, color: muted)),
+          Text(
+            message,
+            style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant),
+          ),
         ],
       ],
     );

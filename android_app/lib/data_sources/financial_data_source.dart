@@ -15,6 +15,9 @@ abstract class FinancialDataSource {
   Future<bool> updateFinancialRecord(FinancialRecord record);
   Future<bool> deleteFinancialRecord(int id);
   Future<List<FinancialItem>> getFinancialItemsByRecordId(int recordId);
+  Future<Map<int, List<FinancialItem>>> getFinancialItemsByRecordIds(
+    List<int> recordIds,
+  );
   Future<int> createFinancialItem(FinancialItem item);
   Future<bool> updateFinancialItem(FinancialItem item);
   Future<bool> deleteFinancialItem(int id);
@@ -106,6 +109,28 @@ class SqliteFinancialDataSource implements FinancialDataSource {
       [recordId],
     );
     return result.map((e) => FinancialItem.fromMap(e)).toList();
+  }
+
+  @override
+  Future<Map<int, List<FinancialItem>>> getFinancialItemsByRecordIds(
+    List<int> recordIds,
+  ) async {
+    final ids = recordIds.toSet().toList();
+    final result = {for (final id in ids) id: <FinancialItem>[]};
+    const batchSize = 500;
+    for (var offset = 0; offset < ids.length; offset += batchSize) {
+      final batch = ids.skip(offset).take(batchSize).toList();
+      final placeholders = List.filled(batch.length, '?').join(',');
+      final rows = await _database.rawQuery(
+        'SELECT * FROM financial_items WHERE financial_record_id IN ($placeholders) ORDER BY id',
+        batch,
+      );
+      for (final row in rows) {
+        final item = FinancialItem.fromMap(row);
+        result[item.financialRecordId]?.add(item);
+      }
+    }
+    return result;
   }
 
   @override
@@ -392,6 +417,31 @@ class MySqlFinancialDataSource implements FinancialDataSource {
       final map = _convertMySqlRow(row);
       return FinancialItem.fromMap(map);
     }).toList();
+  }
+
+  @override
+  Future<Map<int, List<FinancialItem>>> getFinancialItemsByRecordIds(
+    List<int> recordIds,
+  ) async {
+    final ids = recordIds.toSet().toList();
+    final result = {for (final id in ids) id: <FinancialItem>[]};
+    if (ids.isEmpty) return result;
+    final connection = _getConnection();
+    if (connection == null) throw Exception('MySQL连接不可用');
+    const batchSize = 500;
+    for (var offset = 0; offset < ids.length; offset += batchSize) {
+      final batch = ids.skip(offset).take(batchSize).toList();
+      final placeholders = List.filled(batch.length, '?').join(',');
+      final rows = await connection.query(
+        'SELECT * FROM financial_items WHERE financial_record_id IN ($placeholders) ORDER BY id',
+        batch,
+      );
+      for (final row in rows) {
+        final item = FinancialItem.fromMap(_convertMySqlRow(row));
+        result[item.financialRecordId]?.add(item);
+      }
+    }
+    return result;
   }
 
   @override

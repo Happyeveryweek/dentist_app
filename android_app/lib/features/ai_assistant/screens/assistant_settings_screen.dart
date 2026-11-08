@@ -8,8 +8,8 @@ import '../widgets/assistant_avatar.dart';
 import '../widgets/assistant_chrome.dart';
 import '../widgets/assistant_visual.dart';
 
-/// AI 配置：选服务商 → Key → 测试/保存 → 高级（地址、模型）。
-/// 保存后只读，点“编辑”才能改；必须用当前填写的值测试连接成功才能保存。
+/// AI 配置：服务商、Key、模型和推理强度；高级区只保留服务地址。
+/// 保存后只读，点“编辑”才能改；更换配置须测试成功，删除星号后保存可清除 Key。
 /// 头像不受编辑锁限制，点一下立即生效。
 class AssistantSettingsScreen extends StatefulWidget {
   const AssistantSettingsScreen({
@@ -31,10 +31,13 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen> {
   final _model = TextEditingController();
   final _key = TextEditingController();
   AiProvider _provider = AiProvider.deepseek;
+  String? _reasoningEffort;
   bool _editing = false;
   bool _advanced = false;
   bool _busy = false;
   bool _storageOpen = false;
+  static const _savedKeyMask = '********';
+  bool _keyEdited = false;
 
   /// 最近一次测试成功时的取值；当前值与它不同就不能保存。
   String? _tested;
@@ -77,7 +80,8 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen> {
     final preset = aiPresetOf(_provider);
     _base.text = config?.baseUrl ?? preset.baseUrl;
     _model.text = config?.modelId ?? preset.modelId;
-    _key.clear();
+    _reasoningEffort = config?.reasoningEffort;
+    _restoreKeyField();
     _tested = null;
   }
 
@@ -97,15 +101,26 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen> {
   }
 
   String? get _effectiveKey {
-    final typed = _key.text.trim();
-    if (typed.isNotEmpty) return typed;
-    final saved = _savedKey(_provider)?.trim();
-    return saved == null || saved.isEmpty ? null : saved;
+    final keepsMask = _hasStoredKey && _key.text == _savedKeyMask;
+    final value =
+        (_keyEdited && !keepsMask ? _key.text : _savedKey(_provider))?.trim();
+    return value == null || value.isEmpty ? null : value;
+  }
+
+  bool get _hasStoredKey =>
+      _savedKey(_provider) != null || _savedHint(_provider) != null;
+
+  bool get _clearRequested =>
+      _hasStoredKey && _keyEdited && _key.text.trim().isEmpty;
+
+  void _restoreKeyField() {
+    _keyEdited = false;
+    _key.text = _hasStoredKey ? _savedKeyMask : '';
   }
 
   String get _signature =>
       '${_provider.name}|${_base.text.trim()}|${_model.text.trim()}|'
-      '${_effectiveKey?.hashCode}';
+      '${_reasoningEffort ?? 'default'}|${_effectiveKey?.hashCode}';
 
   bool get _dirty {
     if (!_editing) return false;
@@ -123,7 +138,11 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen> {
                 aiPresetOf(_provider).modelId);
     return _base.text.trim() != savedBase ||
         _model.text.trim() != savedModel ||
-        _key.text.trim().isNotEmpty;
+        _reasoningEffort !=
+            (config.provider == _provider
+                ? config.reasoningEffort
+                : config.others[_provider]?.reasoningEffort) ||
+        _keyEdited;
   }
 
   void _choose(AiProvider provider) {
@@ -143,7 +162,11 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen> {
       _provider = provider;
       _base.text = remembered?.$1 ?? preset.baseUrl;
       _model.text = remembered?.$2 ?? preset.modelId;
-      _key.clear();
+      _reasoningEffort =
+          config?.provider == provider
+              ? config?.reasoningEffort
+              : config?.others[provider]?.reasoningEffort;
+      _restoreKeyField();
       _advanced = provider == AiProvider.custom;
     });
   }
@@ -165,6 +188,7 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen> {
       apiKey: key,
       baseUrl: _base.text.trim(),
       modelId: _model.text.trim(),
+      reasoningEffort: _reasoningEffort,
     );
     if (!mounted) return;
     final ok = label.startsWith('连接成功');
@@ -180,6 +204,10 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen> {
   }
 
   Future<void> _save() async {
+    if (_clearRequested) {
+      await _clear();
+      return;
+    }
     final key = _effectiveKey;
     if (key == null || _tested != _signature) return;
     setState(() => _busy = true);
@@ -187,6 +215,7 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen> {
       apiKey: key,
       baseUrl: _base.text.trim(),
       modelId: _model.text.trim(),
+      reasoningEffort: _reasoningEffort,
     );
     if (!mounted) return;
     setState(() {
@@ -222,6 +251,7 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen> {
         final preset = aiPresetOf(_provider);
         _base.text = preset.baseUrl;
         _model.text = preset.modelId;
+        _reasoningEffort = null;
       } else if (config.provider != _provider &&
           config.others[_provider] == null) {
         // 清的是非当前选用：留在编辑态，输入框已空。
@@ -230,6 +260,7 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen> {
         _advanced = false;
         _restore();
       }
+      _restoreKeyField();
     });
     SuccessToastManager.show(context, message: result);
   }
@@ -288,16 +319,17 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen> {
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(18, 16, 18, 24),
                   children: [
-                    Row(
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        const Expanded(
-                          child: Text(
-                            '连接你的 AI 服务',
-                            style: TextStyle(
-                              fontSize: 20,
-                              fontWeight: FontWeight.w600,
-                              color: AssistantVisual.ink,
-                            ),
+                        const Text(
+                          '连接你的 AI 服务',
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w600,
+                            color: AssistantVisual.ink,
                           ),
                         ),
                         _statusChip(),
@@ -363,7 +395,7 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen> {
           selected: {_provider},
           showSelectedIcon: false,
           onSelectionChanged:
-              _editing ? (picked) => _choose(picked.single) : null,
+              _editing && !_busy ? (picked) => _choose(picked.single) : null,
           style: ButtonStyle(
             visualDensity: VisualDensity.compact,
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -393,84 +425,142 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen> {
         if (_editing)
           _input(
             _key,
-            hint: hasSaved ? '已保存 ····$hint，留空沿用' : '输入后加密保存',
+            hint: '输入新的 API Key',
             obscure: true,
+            onChanged: (_) => setState(() => _keyEdited = true),
+            onTap: () {
+              if (!_keyEdited && _hasStoredKey) {
+                _key.selection = TextSelection(
+                  baseOffset: 0,
+                  extentOffset: _key.text.length,
+                );
+              }
+            },
           )
         else
           _value(hint == null ? '未保存' : '已保存 ····$hint'),
+        if (_editing && _hasStoredKey)
+          const Padding(
+            padding: EdgeInsets.only(top: 6),
+            child: Text(
+              '保留星号沿用原 Key；输入新 Key 可替换；删除全部内容后保存可清除。',
+              style: _helpStyle,
+            ),
+          ),
         if (_editing && hint != null && !hasSaved)
           const Padding(
             padding: EdgeInsets.only(top: 6),
             child: Text('配置尚未解锁，请重新登录；旧配置需先在原设备转换。', style: _helpStyle),
           ),
         const SizedBox(height: 14),
+        _label('默认模型'),
+        const SizedBox(height: 8),
+        _editing ? _input(_model, hint: '填写支持图片输入的模型标识') : _value(_model.text),
+        const SizedBox(height: 14),
+        _label('推理强度'),
+        const SizedBox(height: 8),
+        if (_editing)
+          DropdownButtonFormField<String>(
+            key: ValueKey('reasoning-${_provider.name}'),
+            initialValue: _reasoningEffort ?? '',
+            isExpanded: true,
+            decoration: const InputDecoration(
+              border: OutlineInputBorder(),
+              contentPadding: EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 10,
+              ),
+            ),
+            items: [
+              DropdownMenuItem(
+                value: '',
+                child: Text(aiReasoningDefaultLabel(_provider)),
+              ),
+              for (final effort in aiReasoningEffortsFor(_provider))
+                DropdownMenuItem(
+                  value: effort,
+                  child: Text(aiReasoningLabel(effort)),
+                ),
+            ],
+            onChanged:
+                _busy
+                    ? null
+                    : (value) => setState(() {
+                      _reasoningEffort = value == '' ? null : value;
+                    }),
+          )
+        else
+          _value(
+            _reasoningEffort == null
+                ? aiReasoningDefaultLabel(_provider)
+                : aiReasoningLabel(_reasoningEffort ?? ''),
+          ),
+        const SizedBox(height: 6),
+        Text(
+          _provider == AiProvider.minimax
+              ? '该服务商默认模型必须开启思考，可调整深度。模型或强度修改后需重新测试。'
+              : '用于识别、牙位复核和查询；具体档位由所填模型支持，修改后需重新测试。',
+          style: _helpStyle,
+        ),
+        const SizedBox(height: 14),
         if (_editing) ...[
-          Row(
-            children: [
-              if (widget.controller.config != null) ...[
-                Expanded(
-                  child: AssistantSecondaryButton(
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final buttons = <Widget>[
+                if (widget.controller.config != null)
+                  AssistantSecondaryButton(
                     label: '取消',
                     expanded: true,
                     onPressed: _busy ? null : _cancel,
                   ),
-                ),
-                const SizedBox(width: 8),
-              ],
-              Expanded(
-                child: AssistantSecondaryButton(
+                AssistantSecondaryButton(
                   label: _busy ? '请稍候' : (tested ? '已测试 ✓' : '测试连接'),
                   expanded: true,
                   onPressed: _busy ? null : _probe,
                 ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: AssistantPrimaryButton(
+                AssistantPrimaryButton(
                   label: '保存',
-                  onPressed: _busy || !tested ? null : _save,
+                  onPressed:
+                      _busy || (!tested && !_clearRequested) ? null : _save,
                 ),
-              ),
-            ],
+              ];
+              final vertical =
+                  constraints.maxWidth <
+                  MediaQuery.textScalerOf(context).scale(240);
+              return vertical
+                  ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = 0; i < buttons.length; i++) ...[
+                        if (i > 0) const SizedBox(height: 8),
+                        buttons[i],
+                      ],
+                    ],
+                  )
+                  : Row(
+                    children: [
+                      for (var i = 0; i < buttons.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 8),
+                        Expanded(child: buttons[i]),
+                      ],
+                    ],
+                  );
+            },
           ),
-          if (hasSaved) ...[
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                onPressed: _busy ? null : _clear,
-                style: TextButton.styleFrom(
-                  foregroundColor: const Color(0xFFC62828),
-                  visualDensity: VisualDensity.compact,
-                ),
-                child: const Text('清除此服务商 Key'),
-              ),
-            ),
-          ],
           if (!tested)
-            const Padding(
-              padding: EdgeInsets.only(top: 6),
-              child: Text('先用当前填写的内容测试连接，成功后才能保存。', style: _helpStyle),
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                _clearRequested
+                    ? '保存将清除当前服务商的 Key，其他服务商不受影响。'
+                    : '先用当前填写的内容测试连接，成功后才能保存。',
+                style: _helpStyle,
+              ),
             ),
         ] else
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              if (hasSaved)
-                TextButton(
-                  onPressed: _busy ? null : _clear,
-                  style: TextButton.styleFrom(
-                    foregroundColor: const Color(0xFFC62828),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  child: const Text('清除'),
-                ),
-              AssistantSecondaryButton(
-                label: '编辑',
-                icon: Icons.edit_outlined,
-                onPressed: () => setState(() => _editing = true),
-              ),
-            ],
+          AssistantPrimaryButton(
+            label: '编辑配置',
+            onPressed: _busy ? null : () => setState(() => _editing = true),
           ),
         const SizedBox(height: 6),
         InkWell(
@@ -479,7 +569,7 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen> {
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Row(
               children: [
-                const Text('高级：服务地址、模型标识', style: _helpStyle),
+                const Text('高级：服务地址', style: _helpStyle),
                 const Spacer(),
                 Icon(
                   _advanced ? Icons.expand_less : Icons.expand_more,
@@ -496,23 +586,6 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen> {
           _editing
               ? _input(_base, hint: 'https://…（OpenAI 兼容地址）')
               : _value(_base.text),
-          const SizedBox(height: 12),
-          _label('模型标识'),
-          const SizedBox(height: 8),
-          _editing ? _input(_model, hint: '支持图片输入的模型') : _value(_model.text),
-          if (_provider == AiProvider.minimax)
-            const Padding(
-              padding: EdgeInsets.only(top: 6),
-              child: Text('思考深度 medium；识别等待上限 5 分钟。', style: _helpStyle),
-            ),
-          if (_provider == AiProvider.doubao)
-            const Padding(
-              padding: EdgeInsets.only(top: 6),
-              child: Text(
-                '默认关思考求快；识别等待上限 5 分钟。Key 在方舟「API Key 管理」创建。',
-                style: _helpStyle,
-              ),
-            ),
         ],
       ],
     );
@@ -557,6 +630,7 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen> {
               '各服务商 API Key 密文：按服务商分别加密写入 MySQL / SQLite\n'
               '切换服务商保存时不会覆盖其他服务商的 Key\n'
               '同账号其他设备同步后可读取已保存的各服务商 Key\n'
+              '推理强度：按账号、数据库和服务商保存在当前手机\n'
               '解密方式：登录当前账号后自动解锁\n'
               '管理员重置密码或旧客户端改密后，可能需要重新配置 Key',
               style: _helpStyle,
@@ -590,9 +664,14 @@ class _AssistantSettingsScreenState extends State<AssistantSettingsScreen> {
     TextEditingController controller, {
     required String hint,
     bool obscure = false,
+    ValueChanged<String>? onChanged,
+    VoidCallback? onTap,
   }) {
     return TextField(
       controller: controller,
+      enabled: !_busy,
+      onChanged: onChanged,
+      onTap: onTap,
       obscureText: obscure,
       obscuringCharacter: '*',
       style: const TextStyle(fontSize: 13, color: AssistantVisual.ink),

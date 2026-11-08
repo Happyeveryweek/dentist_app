@@ -499,7 +499,8 @@ class PatientProvider extends ChangeNotifier {
             .add(await session.resolvePatientId(resolveDisplayedPatientId(id)));
       }
       return [
-        for (final patient in _patientsFromRows(await session.listPatients()))
+        for (final patient in _patientsFromRows(
+            await session.readPatientsByIds(wanted.toList())))
           if (wanted.contains(patient.id)) patient,
       ];
     }

@@ -4,6 +4,7 @@ import 'package:path/path.dart' as path;
 import 'package:sqflite/sqflite.dart';
 import '../../models/database_models.dart';
 import 'patient_sync_session.dart';
+import 'mysql_replica_path.dart';
 import 'sync_protocol.dart';
 import 'sync_runtime.dart';
 import 'sync_session_factory.dart';
@@ -70,7 +71,10 @@ Future<String> resolveMysqlReplicaDeviceId({
   }
 
   final file = File(
-    path.join(dataDirectory, 'mysql_cache', databaseUuid, 'cache_v1.sqlite'),
+    await resolveMysqlReplicaPath(
+      dataDirectory: dataDirectory,
+      databaseUuid: databaseUuid,
+    ),
   );
   if (!await file.exists()) return fallback();
   final db = await openDatabase(
@@ -301,12 +305,8 @@ class SyncConfigurationService {
   /// then select it. Existing files are validated the same way as [selectStandalone].
   Future<void> selectStandaloneAllowCreate(String sqlitePath) async {
     final normalized = path.normalize(path.absolute(sqlitePath.trim()));
-    if (normalized.isEmpty ||
-        path.split(normalized).contains('mysql_cache')) {
-      throw SyncProtocolException(
-        'validation',
-        '必须选择独立 SQLite，不能选择 MySQL 缓存',
-      );
+    if (normalized.isEmpty || path.split(normalized).contains('mysql_cache')) {
+      throw SyncProtocolException('validation', '必须选择独立 SQLite，不能选择 MySQL 缓存');
     }
     final file = File(normalized);
     if (!await file.exists()) {
@@ -366,7 +366,10 @@ class SyncConfigurationService {
     }
     validateHexId(uuid, 'database_uuid');
     final file = File(
-      path.join(directory, 'mysql_cache', uuid, 'cache_v1.sqlite'),
+      await resolveMysqlReplicaPath(
+        dataDirectory: directory,
+        databaseUuid: uuid,
+      ),
     );
     if (!await file.exists()) return;
     final db = await openDatabase(

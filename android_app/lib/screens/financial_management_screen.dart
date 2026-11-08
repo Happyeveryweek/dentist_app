@@ -1,4 +1,5 @@
 import '../features/financial/widgets/finance_ui_style.dart';
+import 'package:dentist_app/services/data_sync/write_entry_guard.dart';
 import 'package:dentist_app/utils/refresh_with_sync.dart';
 import 'dart:async';
 
@@ -250,15 +251,10 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
           );
 
       // 加载明细项
-      final itemsMap = <int, List<FinancialItem>>{};
-      for (final record in records) {
-        if (!mounted || requestVersion != _requestVersion) return;
-        final recordId = record.id;
-        if (recordId != null) {
-          itemsMap[recordId] = await financialProvider
-              .getFinancialItemsByRecordId(recordId);
-        }
-      }
+      if (!mounted || requestVersion != _requestVersion) return;
+      final itemsMap = await financialProvider.getFinancialItemsByRecordIds(
+        records.map((record) => record.id).whereType<int>().toList(),
+      );
 
       if (!mounted || requestVersion != _requestVersion) return;
       setState(() {
@@ -475,15 +471,12 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
             endDate: _endDate,
           );
 
-      final itemsMap = Map<int, List<FinancialItem>>.from(_recordItemsMap);
-      for (final record in records) {
-        if (!mounted) return;
-        final recordId = record.id;
-        if (recordId != null) {
-          itemsMap[recordId] = await financialProvider
-              .getFinancialItemsByRecordId(recordId);
-        }
-      }
+      if (!mounted) return;
+      final pageItems = await financialProvider.getFinancialItemsByRecordIds(
+        records.map((record) => record.id).whereType<int>().toList(),
+      );
+      final itemsMap = Map<int, List<FinancialItem>>.from(_recordItemsMap)
+        ..addAll(pageItems);
 
       if (mounted) {
         setState(() {
@@ -545,15 +538,10 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
         endDate: _endDate,
       );
 
-      final itemsMap = <int, List<FinancialItem>>{};
-      for (final record in records) {
-        if (!mounted) return;
-        final recordId = record.id;
-        if (recordId != null) {
-          itemsMap[recordId] = await financialProvider
-              .getFinancialItemsByRecordId(recordId);
-        }
-      }
+      if (!mounted || requestVersion != _requestVersion) return;
+      final itemsMap = await financialProvider.getFinancialItemsByRecordIds(
+        records.map((record) => record.id).whereType<int>().toList(),
+      );
 
       if (!mounted || requestVersion != _requestVersion) return;
       setState(() {
@@ -827,6 +815,7 @@ class _FinancialManagementScreenState extends State<FinancialManagementScreen> {
 
   /// 删除财务记录
   Future<void> _deleteFinancialRecord(FinancialRecord record) async {
+    if (!allowWriteEntry(context)) return;
     final recordId = record.id;
     if (recordId == null) {
       if (mounted) {

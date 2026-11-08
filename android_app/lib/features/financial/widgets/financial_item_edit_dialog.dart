@@ -1,4 +1,5 @@
 import '../../../theme/app_theme.dart';
+import 'package:dentist_app/services/data_sync/write_entry_guard.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../../models/financial_item.dart';
@@ -113,6 +114,7 @@ class FinancialItemEditDialogState extends State<FinancialItemEditDialog> {
   }
 
   void _save() {
+    if (!allowWriteEntry(context)) return;
     final formState = _formKey.currentState;
     if (formState == null || !formState.validate()) {
       return;

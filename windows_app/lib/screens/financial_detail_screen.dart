@@ -11,9 +11,9 @@ import '../providers/financial_provider.dart';
 import '../providers/patient_provider.dart';
 import '../providers/user_provider.dart';
 import '../widgets/success_toast.dart';
-import '../widgets/modern_date_picker.dart';
 import '../utils/permission_utils.dart';
 import '../features/financial/helpers/financial_payment_method_helper.dart';
+import '../features/financial/helpers/financial_item_input.dart';
 import '../features/financial/widgets/financial_patient_info_section.dart';
 import '../features/financial/widgets/financial_detail_stats_section.dart';
 import '../features/financial/widgets/financial_detail_table_header.dart';
@@ -22,6 +22,7 @@ import '../features/financial/widgets/financial_detail_editing_item_row.dart';
 import '../features/financial/widgets/financial_record_edit_dialog.dart';
 import '../features/financial/services/financial_detail_service.dart';
 import '../utils/log_manager.dart';
+import 'patient_detail_screen.dart';
 
 class FinancialDetailScreen extends StatefulWidget {
   final Patient patient;
@@ -216,7 +217,6 @@ class _FinancialDetailScreenState extends State<FinancialDetailScreen> {
         icon: Icons.visibility_rounded,
         title: '财务详情',
         subtitle: '${widget.patient.name} · 汇总与收费历史',
-        badge: '查看',
         onClose: () => Navigator.of(context).pop(_hasDataChanged),
       ),
       body: _buildBody(),
@@ -315,6 +315,7 @@ class _FinancialDetailScreenState extends State<FinancialDetailScreen> {
           FinancialPatientInfoSection(
             patient: widget.patient,
             notes: _getPatientNotes(),
+            onPatientTap: _openPatientDetail,
           ),
           const SizedBox(height: 12),
           FinancialDetailStatsSection(
@@ -404,6 +405,18 @@ class _FinancialDetailScreenState extends State<FinancialDetailScreen> {
         ],
       ),
     );
+  }
+
+  Future<void> _openPatientDetail() async {
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => PatientDetailScreen(patient: widget.patient),
+      ),
+    );
+    if (changed == true && mounted) {
+      _hasDataChanged = true;
+      await _loadPatientRecords();
+    }
   }
 
   Future<void> _editCurrentFinancialRecord() async {
@@ -511,7 +524,7 @@ class _FinancialDetailScreenState extends State<FinancialDetailScreen> {
       _editChargeDate = DateTime.now();
       _editChargeDateController.text =
           DateFormat('yyyy-MM-dd').format(_editChargeDate);
-      _editItemNameController.text = '综合收费';
+      _editItemNameController.text = FinancialItemInput.defaultName;
       _editPaymentMethod = FinancialPaymentMethodHelper.defaultPaymentMethod;
       _editItemPriceController.text = '0';
       _editProcessingFeeController.text = '0';
@@ -653,8 +666,10 @@ class _FinancialDetailScreenState extends State<FinancialDetailScreen> {
   // 保存当前编辑的收费项
   Future<void> _saveEditingItem() async {
     // 验证表单
-    if (_editItemNameController.text.trim().isEmpty) {
-      AppToastManager.showError(context, message: '请输入收费项目名称');
+    final itemError =
+        FinancialItemInput.validateName(_editItemNameController.text);
+    if (itemError != null) {
+      AppToastManager.showError(context, message: itemError);
       return;
     }
 
@@ -692,17 +707,13 @@ class _FinancialDetailScreenState extends State<FinancialDetailScreen> {
           paymentMethod: FinancialPaymentMethodHelper.toStorageValue(
             _editPaymentMethod,
           ),
-          itemPrice: double.tryParse(
-                  _editItemPriceController.text.replaceAll('¥', '').trim()) ??
-              0.0,
-          processingFee: double.tryParse(_editProcessingFeeController.text
-                  .replaceAll('¥', '')
-                  .trim()) ??
-              0.0,
+          itemPrice:
+              FinancialItemInput.parseAmount(_editItemPriceController.text),
+          processingFee:
+              FinancialItemInput.parseAmount(_editProcessingFeeController.text),
           quantity: 1,
-          totalPrice: double.tryParse(
-                  _editTotalPriceController.text.replaceAll('¥', '').trim()) ??
-              0.0,
+          totalPrice:
+              FinancialItemInput.parseAmount(_editTotalPriceController.text),
           chargeDate: _editChargeDate,
           createdAt: DateTime.now(),
           updatedAt: DateTime.now(),
@@ -741,15 +752,12 @@ class _FinancialDetailScreenState extends State<FinancialDetailScreen> {
         final newPaymentMethod = FinancialPaymentMethodHelper.toStorageValue(
           _editPaymentMethod,
         );
-        final newItemPrice = double.tryParse(
-                _editItemPriceController.text.replaceAll('¥', '').trim()) ??
-            0.0;
-        final newProcessingFee = double.tryParse(
-                _editProcessingFeeController.text.replaceAll('¥', '').trim()) ??
-            0.0;
-        final newTotalPrice = double.tryParse(
-                _editTotalPriceController.text.replaceAll('¥', '').trim()) ??
-            0.0;
+        final newItemPrice =
+            FinancialItemInput.parseAmount(_editItemPriceController.text);
+        final newProcessingFee =
+            FinancialItemInput.parseAmount(_editProcessingFeeController.text);
+        final newTotalPrice =
+            FinancialItemInput.parseAmount(_editTotalPriceController.text);
 
         // 检查是否有任何变化
         final hasChanges = originalItem.itemName != newItemName ||
@@ -918,23 +926,7 @@ class _FinancialDetailScreenState extends State<FinancialDetailScreen> {
             processingFeeController: _editProcessingFeeController,
             totalPriceController: _editTotalPriceController,
             chargeDate: _editChargeDate,
-            onDateSelect: () async {
-              final date = await ModernDatePickerDialog.show(
-                context,
-                initialDate: _editChargeDate,
-                firstDate: DateTime(2020),
-                lastDate: DateTime.now().add(const Duration(days: 365)),
-                title: '选择收费日期',
-              );
-              if (date != null) {
-                setState(() {
-                  _editChargeDate = date;
-                  _editChargeDateController.text =
-                      DateFormat('yyyy-MM-dd').format(date);
-                });
-              }
-              return date;
-            },
+            onDateChanged: (date) => setState(() => _editChargeDate = date),
             onPaymentMethodChanged: (value) {
               if (value == null) return;
               setState(() {
@@ -964,23 +956,7 @@ class _FinancialDetailScreenState extends State<FinancialDetailScreen> {
             processingFeeController: _editProcessingFeeController,
             totalPriceController: _editTotalPriceController,
             chargeDate: _editChargeDate,
-            onDateSelect: () async {
-              final date = await ModernDatePickerDialog.show(
-                context,
-                initialDate: _editChargeDate,
-                firstDate: DateTime(2020),
-                lastDate: DateTime.now().add(const Duration(days: 365)),
-                title: '选择收费日期',
-              );
-              if (date != null) {
-                setState(() {
-                  _editChargeDate = date;
-                  _editChargeDateController.text =
-                      DateFormat('yyyy-MM-dd').format(date);
-                });
-              }
-              return date;
-            },
+            onDateChanged: (date) => setState(() => _editChargeDate = date),
             onPaymentMethodChanged: (value) {
               if (value == null) return;
               setState(() {

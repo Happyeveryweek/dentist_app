@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../../theme/theme_context_extensions.dart';
 import '../../../providers/settings_provider.dart';
 import '../../../widgets/success_toast.dart';
+import '../../../widgets/themed_dialog_shell.dart';
 import 'data_settings_widgets.dart';
 
 class BackupPathInputs extends StatelessWidget {
@@ -16,42 +17,18 @@ class BackupPathInputs extends StatelessWidget {
   });
   final TextEditingController backupPathController;
   final TextEditingController backupPath2Controller;
-  final ValueChanged<bool> onSelectDirectory;
+  final Future<String?> Function(bool) onSelectDirectory;
   final bool enabled;
 
   Future<void> _edit(BuildContext context, bool second) async {
     final controller = second ? backupPath2Controller : backupPathController;
-    var edited = controller.text;
     final result = await showDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text('更改备份目录 ${second ? 2 : 1}'),
-        content: SizedBox(
-          width: 480,
-          child: TextFormField(
-            initialValue: edited,
-            autofocus: true,
-            onChanged: (value) => edited = value,
-            decoration: const InputDecoration(
-                labelText: '目录路径', hintText: '可手动输入或浏览选择'),
-          ),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('取消')),
-          OutlinedButton.icon(
-            onPressed: () {
-              Navigator.pop(dialogContext);
-              onSelectDirectory(second);
-            },
-            icon: const Icon(Icons.folder_open, size: 16),
-            label: const Text('浏览'),
-          ),
-          FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, edited.trim()),
-              child: const Text('保存目录')),
-        ],
+      barrierDismissible: false,
+      builder: (dialogContext) => _BackupDirectoryDialog(
+        initialPath: controller.text,
+        second: second,
+        onBrowse: () => onSelectDirectory(second),
       ),
     );
     if (result == null || !context.mounted) return;
@@ -126,4 +103,95 @@ class BackupPathInputs extends StatelessWidget {
       _directory(context, true, settings.backupPath2),
     ]);
   }
+}
+
+class _BackupDirectoryDialog extends StatefulWidget {
+  const _BackupDirectoryDialog({
+    required this.initialPath,
+    required this.second,
+    required this.onBrowse,
+  });
+
+  final String initialPath;
+  final bool second;
+  final Future<String?> Function() onBrowse;
+
+  @override
+  State<_BackupDirectoryDialog> createState() => _BackupDirectoryDialogState();
+}
+
+class _BackupDirectoryDialogState extends State<_BackupDirectoryDialog> {
+  late final TextEditingController _controller =
+      TextEditingController(text: widget.initialPath);
+  bool _browsing = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _browse() async {
+    setState(() => _browsing = true);
+    try {
+      final selected = await widget.onBrowse();
+      if (mounted && selected != null) _controller.text = selected;
+    } catch (_) {
+      if (mounted) AppToastManager.showError(context, message: '目录选择失败，请重试。');
+    } finally {
+      if (mounted) setState(() => _browsing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ThemedDialogShell(
+        width: 560,
+        header: ThemedDialogHeader(
+          icon: Icons.folder_open_rounded,
+          title: '更改备份目录 ${widget.second ? 2 : 1}',
+          subtitle: widget.second ? '额外副本保存位置' : '主要备份保存位置',
+          closeEnabled: !_browsing,
+        ),
+        body: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextFormField(
+                controller: _controller,
+                autofocus: true,
+                enabled: !_browsing,
+                style: Theme.of(context).textTheme.bodySmall,
+                decoration: InputDecoration(
+                  labelText: '目录路径',
+                  hintText: '可手动输入或浏览选择',
+                  hintStyle: Theme.of(context).textTheme.bodySmall,
+                  prefixIcon: const Icon(Icons.folder_outlined, size: 18),
+                ),
+              ),
+              const SizedBox(height: 12),
+              const DataSettingsNote('选择目录后点击“保存目录”生效；留空可移除此保存位置。'),
+            ],
+          ),
+        ),
+        footer: ThemedDialogFooter(
+          cancelEnabled: !_browsing,
+          primaryEnabled: !_browsing,
+          primaryLabel: '保存目录',
+          onPrimary: () => Navigator.pop(context, _controller.text.trim()),
+          leadingActions: [
+            OutlinedButton.icon(
+              onPressed: _browsing ? null : _browse,
+              icon: _browsing
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.folder_open, size: 16),
+              label: Text(_browsing ? '选择中…' : '浏览'),
+            ),
+          ],
+        ),
+      );
 }

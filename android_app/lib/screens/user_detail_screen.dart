@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:dentist_app/services/data_sync/write_entry_guard.dart';
 import 'package:intl/intl.dart';
 import '../models/user.dart';
 import '../theme/app_theme.dart';
@@ -171,6 +172,7 @@ class UserDetailScreen extends StatelessWidget {
   }
 
   Future<void> _confirmDeleteUser(BuildContext context) async {
+    if (!allowWriteEntry(context, onlineOnly: true)) return;
     final userId = user.id;
     if (userId == null) {
       if (context.mounted) {

@@ -1,4 +1,5 @@
 import '../ai_rules.dart';
+import 'appointment_book.dart';
 
 class RecognitionDocument {
   const RecognitionDocument({
@@ -25,7 +26,11 @@ class RecognitionParseException implements Exception {
   String toString() => message;
 }
 
-RecognitionDocument parseRecognition(Map<String, Object?> json) {
+RecognitionDocument parseRecognition(
+  Map<String, Object?> json, {
+  bool appointmentBook = false,
+  bool patientFinanceBook = false,
+}) {
   if (json.containsKey('sql') || json.containsKey('statement')) {
     throw RecognitionParseException('识别结果包含不允许的指令，已丢弃。');
   }
@@ -54,19 +59,25 @@ RecognitionDocument parseRecognition(Map<String, Object?> json) {
         rowIndex: rowIndex,
         rawText: _text(row['rawText']) ?? '',
         name: _text(row['name']),
+        recordNumber: appointmentBook ? _text(row['recordNumber']) : null,
         gender: _text(row['gender']),
         ageText: _age(_text(row['ageText'])),
         address: _text(row['address']),
         phone: _text(row['phone']),
-        visitDate: _text(row['visitDate']),
+        visitDate: _text(
+          row[appointmentBook ? 'appointmentDate' : 'visitDate'],
+        ),
+        chargeDate: _text(row['chargeDate']),
         tooth: _tooth(row['tooth']),
         visitItem: _text(row['visitItem']),
         receivableText: _text(row['receivableText']),
         receivedText: _text(row['receivedText']),
         chargeItem: _text(row['chargeItem']),
         paymentMethod: _text(row['paymentMethod']),
-        appointmentDate: _text(row['appointmentDate']),
-        appointmentItem: _text(row['appointmentItem']),
+        appointmentDate:
+            patientFinanceBook ? null : _text(row['appointmentDate']),
+        appointmentItem:
+            patientFinanceBook ? null : _text(row['appointmentItem']),
         materialName: _text(row['materialName']),
         specification: _text(row['specification']),
         quantityText: _text(row['quantityText']),
@@ -82,7 +93,12 @@ RecognitionDocument parseRecognition(Map<String, Object?> json) {
     );
   }
   return RecognitionDocument(
-    rows: rows,
+    rows:
+        appointmentBook
+            ? rows
+                .where((row) => row.voided || appointmentRowHasContent(row))
+                .toList()
+            : rows,
     purchaseDate: _text(json['purchaseDate']),
     supplier: _text(json['supplier']),
     sheets: [

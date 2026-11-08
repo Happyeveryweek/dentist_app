@@ -14,6 +14,8 @@ import 'package:dentist_app_windows/providers/purchase_provider.dart';
 import 'package:dentist_app_windows/providers/settings_provider.dart';
 import 'package:dentist_app_windows/providers/user_provider.dart';
 import 'package:dentist_app_windows/screens/home_screen.dart';
+import 'package:dentist_app_windows/widgets/brand/brand_color_icon.dart';
+import 'package:dentist_app_windows/widgets/brand/brand_module_icon.dart';
 import 'package:dentist_app_windows/screens/modern_dashboard_screen.dart';
 import 'package:dentist_app_windows/services/data_sync/patient_sync_session.dart';
 import 'package:dentist_app_windows/services/data_sync/replica_data_sources.dart';
@@ -39,6 +41,15 @@ class _Appointments extends AppointmentProvider {
 }
 
 class _Session extends Fake implements PatientSyncSession {
+  @override
+  bool get emergencyOfflineEnabled => false;
+  @override
+  int get emergencyPendingCount => 0;
+  @override
+  bool get replicaRefreshPending => false;
+  @override
+  void revokeWriteAuthentication() {}
+
   _Session(this.onClose);
   final VoidCallback onClose;
   @override
@@ -123,6 +134,14 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(seconds: 2));
     expect(tester.takeException(), isNull);
+    final navigation = find.byWidgetPredicate(
+        (widget) => widget is BrandModuleIcon && !widget.isHeader);
+    expect(navigation, findsOneWidget);
+    expect(tester.getSize(navigation), const Size(34, 34));
+    expect(
+        tester.getSize(find.descendant(
+            of: navigation, matching: find.byType(BrandColorIcon))),
+        const Size(32, 32));
 
     // 权限缩减或旧索引越界时，build 只能选择可见页面，不能通知 AppState。
     appState.activePageIndex = 8;

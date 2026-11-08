@@ -1,5 +1,5 @@
 import 'package:dentist_app/utils/refresh_with_sync.dart';
-import 'dart:async';
+import 'package:dentist_app/services/data_sync/write_entry_guard.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
@@ -17,7 +17,7 @@ import 'dart:convert';
 import 'package:dentist_app/widgets/toast_manager.dart';
 import 'package:dentist_app/widgets/confirm_dialogs.dart';
 import '../utils/app_logger.dart';
-import 'package:dentist_app/utils/pinyin_util.dart'; // 添加拼音工具类
+import 'package:dentist_app/utils/patient_search.dart';
 import 'package:dentist_app/utils/permission_utils.dart'; // 添加权限工具类导入
 import 'package:dentist_app/widgets/home_tab_scope.dart';
 
@@ -53,7 +53,6 @@ class _AppointmentsScreenState extends State<AppointmentsScreen>
 
   TabController? _tabController;
   final TextEditingController _searchController = TextEditingController();
-  Timer? _searchDebounce;
   final ScrollController _allScrollController = ScrollController();
   final ScrollController _todayScrollController = ScrollController();
   bool _showScrollToTop = false;
@@ -233,7 +232,6 @@ class _AppointmentsScreenState extends State<AppointmentsScreen>
   }
 
   void _clearAllAppointmentFilters() {
-    _searchDebounce?.cancel();
     setState(() {
       _searchQuery = '';
       _searchController.clear();
@@ -317,7 +315,6 @@ class _AppointmentsScreenState extends State<AppointmentsScreen>
   @override
   void dispose() {
     widget.openRequest?.removeListener(_onOpenRequest);
-    _searchDebounce?.cancel();
     _allScrollController.removeListener(_onAllScroll);
     _todayScrollController.removeListener(_onTodayScroll);
     _allScrollController.dispose();
@@ -327,20 +324,7 @@ class _AppointmentsScreenState extends State<AppointmentsScreen>
     super.dispose();
   }
 
-  void _scheduleSearch(String value) {
-    _searchDebounce?.cancel();
-    _searchDebounce = Timer(const Duration(milliseconds: 400), () {
-      if (!mounted) return;
-      setState(() {
-        _searchQuery = value.trim();
-        _allPage = 1;
-        _todayPage = 1;
-      });
-    });
-  }
-
   void _submitSearch(String value) {
-    _searchDebounce?.cancel();
     setState(() {
       _searchQuery = value.trim();
       _allPage = 1;
@@ -539,30 +523,8 @@ class _AppointmentsScreenState extends State<AppointmentsScreen>
     final treatmentType = appointment.treatmentType ?? '';
     final query = _searchQuery.toLowerCase();
 
-    // 支持多种搜索方式
-    bool nameMatch = patientName.toLowerCase().contains(query);
-    bool treatmentMatch = treatmentType.toLowerCase().contains(query);
-
-    // 拼音搜索支持
-    bool pinyinMatch = false;
-    bool initialsMatch = false;
-
-    if (patientName.isNotEmpty) {
-      try {
-        // 获取完整拼音（无空格）
-        final pinyin =
-            PinyinUtil.toPinyin(patientName, separator: '').toLowerCase();
-        // 获取拼音首字母
-        final initials = PinyinUtil.getInitials(patientName).toLowerCase();
-
-        pinyinMatch = pinyin.contains(query);
-        initialsMatch = initials.contains(query);
-      } catch (e) {
-        AppLogger.info('拼音搜索错误: $e');
-      }
-    }
-
-    return nameMatch || treatmentMatch || pinyinMatch || initialsMatch;
+    return PatientSearch.matchesName(patientName, query) ||
+        treatmentType.toLowerCase().contains(query);
   }
 
   List<Appointment> get _selectedDayAppointments {
@@ -652,14 +614,11 @@ class _AppointmentsScreenState extends State<AppointmentsScreen>
         todayAppointments: _pageSlice(_filteredTodayAppointments, _todayPage),
         searchController: _searchController,
         searchQuery: _searchQuery,
-        onSearchChanged: (value) {
-          _scheduleSearch(value);
-        },
+        onSearchChanged: _submitSearch,
         onSearchSubmitted: (value) {
           _submitSearch(value);
         },
         onClearSearch: () {
-          _searchDebounce?.cancel();
           setState(() {
             _searchQuery = '';
             _searchController.clear();
@@ -793,6 +752,7 @@ class _AppointmentsScreenState extends State<AppointmentsScreen>
   }
 
   Future<void> _deleteAppointment(Appointment appointment) async {
+    if (!allowWriteEntry(context)) return;
     final appointmentId = appointment.id;
     if (appointmentId == null) {
       if (!mounted) return;

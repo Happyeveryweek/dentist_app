@@ -228,6 +228,7 @@ void main() async {
     SyncRuntime.instance.requiresConfiguredSession = true;
     SyncSessionFactory.configurationWarning =
         '所选数据源无法打开。请检查数据源配置；原数据库和副本保留，不会自动切换旧库。';
+    SyncRuntime.instance.failSessionInitialization();
   }
 
   final appState = AppState();
@@ -381,6 +382,7 @@ Future<void> _bootstrapDataSource(
     SyncRuntime.instance.requiresConfiguredSession = true;
     SyncSessionFactory.configurationWarning =
         '所选数据源无法打开。请检查数据源配置；原数据库和副本保留，不会自动切换旧库。';
+    SyncRuntime.instance.failSessionInitialization();
   }
 
   if (!SyncSessionFactory.diagnosticRequired &&
@@ -393,6 +395,7 @@ Future<void> _bootstrapDataSource(
       SyncRuntime.instance.requiresConfiguredSession = true;
       SyncSessionFactory.configurationWarning =
           '所选数据源初始化失败。请检查数据源配置；未切换到默认 SQLite，也未创建应急数据库。';
+      SyncRuntime.instance.failSessionInitialization();
     }
   }
 

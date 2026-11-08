@@ -1,4 +1,5 @@
 import '../desktop_picker.dart';
+import '../desktop_tooltip.dart';
 import 'package:flutter/material.dart';
 import 'package:dentist_app_windows/theme/theme_context_extensions.dart';
 
@@ -153,7 +154,7 @@ class SoftStatsIconBtn extends StatelessWidget {
     }
     return Padding(
       padding: const EdgeInsets.only(left: 6),
-      child: Tooltip(message: tooltip!, child: child),
+      child: DesktopTooltip(message: tooltip!, child: child),
     );
   }
 }

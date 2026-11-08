@@ -26,7 +26,7 @@ class BackupSettingsPanel extends StatefulWidget {
   });
   final TextEditingController backupPathController;
   final TextEditingController backupPath2Controller;
-  final ValueChanged<bool> onSelectDirectory;
+  final Future<String?> Function(bool) onSelectDirectory;
   final VoidCallback onBackup;
   final VoidCallback onOpenLogs;
   final bool isBackingUp;

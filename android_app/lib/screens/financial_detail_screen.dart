@@ -1,4 +1,5 @@
 import 'package:dentist_app/utils/refresh_with_sync.dart';
+import 'package:dentist_app/services/data_sync/write_entry_guard.dart';
 import '../services/data_sync/replica_data_sources.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -287,6 +288,7 @@ class _FinancialDetailScreenState extends State<FinancialDetailScreen> {
 
   /// 删除整个财务记录
   void _deleteRecord(BuildContext context) async {
+    if (!allowWriteEntry(context)) return;
     final patientName =
         (_patient?.name ?? widget.record.patientName ?? '').trim();
     final financialInfo =
@@ -410,6 +412,7 @@ class _FinancialDetailScreenState extends State<FinancialDetailScreen> {
 
   /// 确认删除收费项目
   Future<void> _confirmDeleteItem(FinancialItem item) async {
+    if (!allowWriteEntry(context)) return;
     final itemId = item.id;
     if (itemId == null) {
       if (mounted) {

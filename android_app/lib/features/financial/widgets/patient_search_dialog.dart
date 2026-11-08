@@ -1,7 +1,7 @@
 import 'finance_ui_style.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:lpinyin/lpinyin.dart';
+import 'package:dentist_app/utils/patient_search.dart';
 import 'package:dentist_app/providers/patient_provider.dart';
 import 'package:dentist_app/models/database_models.dart';
 import '../../../utils/app_logger.dart';
@@ -84,14 +84,10 @@ class _PatientSearchDialogState extends State<PatientSearchDialog> {
           return bDate.compareTo(aDate);
         });
       } else {
-        final qLower = query.toLowerCase();
         _filteredPatients =
             _allPatients.where((patient) {
-                final name = patient.name.toLowerCase();
-                final id = (patient.id ?? 0).toString();
-                return name.contains(qLower) ||
-                    id.contains(query) ||
-                    _containsPinyinInitials(name, qLower);
+                return PatientSearch.matchesPatient(patient, query) ||
+                    (patient.id?.toString().contains(query.trim()) ?? false);
               }).toList()
               ..sort((a, b) {
                 final aDate = a.updatedAt;
@@ -100,36 +96,6 @@ class _PatientSearchDialogState extends State<PatientSearchDialog> {
               });
       }
     });
-  }
-
-  /// 检查是否包含拼音首字母
-  bool _containsPinyinInitials(String name, String query) {
-    if (query.isEmpty || name.isEmpty) return false;
-
-    try {
-      // 获取姓名的拼音首字母
-      final nameInitials = PinyinHelper.getShortPinyin(name).toLowerCase();
-      // 获取姓名的完整拼音（无空格）
-      final namePinyin =
-          PinyinHelper.getPinyinE(
-            name,
-            separator: '',
-            format: PinyinFormat.WITHOUT_TONE,
-          ).toLowerCase();
-
-      final queryLower = query.toLowerCase();
-
-      // 支持多种搜索方式：
-      // 1. 拼音首字母匹配 (例如: "zs" 匹配 "张三")
-      // 2. 完整拼音匹配 (例如: "zhangsan" 匹配 "张三")
-      // 3. 部分拼音匹配 (例如: "zhang" 匹配 "张三")
-      return nameInitials.contains(queryLower) ||
-          namePinyin.contains(queryLower) ||
-          name.toLowerCase().contains(queryLower);
-    } catch (e) {
-      // 如果拼音转换失败，回退到简单的字符匹配
-      return name.toLowerCase().contains(query.toLowerCase());
-    }
   }
 
   @override

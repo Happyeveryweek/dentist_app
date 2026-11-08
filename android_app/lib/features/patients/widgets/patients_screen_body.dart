@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:dentist_app/theme/app_theme.dart';
 import 'package:dentist_app/models/database_models.dart';
-import 'package:dentist_app/widgets/list_pagination_bar.dart';
 import 'patient_search_filter_bar.dart';
 import 'patient_empty_state.dart';
 import 'patient_list_card.dart';
@@ -40,6 +39,7 @@ class PatientsScreenBody extends StatelessWidget {
   final void Function(String field, bool ascending) onApplySort;
   final void Function(Patient) onEditPatient;
   final void Function(Patient) onDeletePatient;
+  final VoidCallback? onShowStatistics;
 
   const PatientsScreenBody({
     super.key,
@@ -69,6 +69,7 @@ class PatientsScreenBody extends StatelessWidget {
     required this.onApplySort,
     required this.onEditPatient,
     required this.onDeletePatient,
+    this.onShowStatistics,
   });
 
   @override
@@ -84,11 +85,23 @@ class PatientsScreenBody extends StatelessWidget {
           title: '患者管理',
           accent: AppTheme.pagePatient,
           subtitle: meta,
-          trailing: UnifiedHeaderActionButton(
-            icon: Icons.add_rounded,
-            accent: AppTheme.pagePatient,
-            onPressed: onAddPatient,
-            tooltip: '新增患者',
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              UnifiedHeaderActionButton(
+                icon: Icons.bar_chart_rounded,
+                accent: AppTheme.pagePatient,
+                onPressed: onShowStatistics,
+                tooltip: '患者统计',
+              ),
+              const SizedBox(width: 8),
+              UnifiedHeaderActionButton(
+                icon: Icons.add_rounded,
+                accent: AppTheme.pagePatient,
+                onPressed: onAddPatient,
+                tooltip: '新增患者',
+              ),
+            ],
           ),
         ),
         const SizedBox(height: 8),
@@ -141,14 +154,6 @@ class PatientsScreenBody extends StatelessWidget {
             ),
           ),
         Expanded(child: _buildListArea()),
-        if (!isLoading && totalPatientsInDatabase > 0)
-          ListPaginationBar(
-            totalCount: totalPatientsInDatabase,
-            currentPage: currentPage,
-            totalPages: totalPages,
-            unitLabel: '人',
-            accentColor: AppTheme.pagePatient,
-          ),
       ],
     );
   }

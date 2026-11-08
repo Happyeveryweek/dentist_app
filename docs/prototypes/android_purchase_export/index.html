@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>采购记录 · 导出选项设计</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="prototype.js" defer></script>
+</head>
+<body>
+  <header class="preview-header">
+    <div><p class="eyebrow">ANDROID · PURCHASE</p><h1>采购记录<span>导出选项</span></h1><p class="intro">沿用采购管理的绿色与白色卡片，收敛为轻量的底部选择面板。</p></div>
+    <div class="preview-controls">
+      <div class="width-switch" role="group" aria-label="预览宽度">
+        <button type="button" data-width="320" aria-pressed="false">320</button>
+        <button type="button" data-width="390" aria-pressed="true">390</button>
+        <button type="button" data-width="430" aria-pressed="false">430</button>
+      </div>
+      <label class="large-text"><input id="large-text" type="checkbox">大字体</label>
+      <button type="button" class="reset-button" id="reset">恢复默认</button>
+    </div>
+  </header>
+
+  <main class="design-stage">
+    <section class="device-column" aria-label="可交互手机预览">
+      <p class="stage-caption"><span>01</span>导出内容选择 <small>可点击勾选，体验取消与导出</small></p>
+      <div class="app-screen" id="app-screen" data-phone-screen>
+        <header class="app-bar">
+          <button type="button" class="icon-button back-button" aria-label="返回采购列表"><span class="mi" aria-hidden="true">chevron_left</span></button>
+          <h2>采购详情 #46</h2>
+          <button type="button" class="icon-button outlined green" id="open-export" aria-label="导出为图片"><span class="mi" aria-hidden="true">image</span></button>
+        </header>
+        <div class="app-content">
+          <section class="card record-card">
+            <div class="record-title"><span class="section-icon"><span class="mi" aria-hidden="true">shopping_cart</span></span><div><h3>采购记录 #46</h3><p>创建 2026-10-28 09:30</p></div><span class="record-badge">采购单</span></div>
+            <div class="record-chips"><span><span class="mi" aria-hidden="true">calendar_today</span>2026-10-28</span><span><span class="mi" aria-hidden="true">business</span>康健齿科耗材</span></div>
+            <p class="record-note">备注<span>20261028采购单</span></p>
+          </section>
+          <section class="card summary-card"><h3><span class="mi" aria-hidden="true">assessment</span>采购汇总</h3><div class="summary-grid"><div><small>总数量</small><strong class="blue">8</strong></div><div><small>总金额</small><strong class="green">¥0</strong></div><div><small>项目数</small><strong>3<span>项</span></strong></div></div></section>
+          <section class="card items-card"><h3><span class="mi" aria-hidden="true">list_alt</span>采购项目<span>3 项</span></h3><div id="sample-items"></div></section>
+        </div>
+
+        <div class="overlay" id="overlay">
+          <button type="button" class="scrim" id="scrim" tabindex="-1" aria-label="关闭导出选项"></button>
+          <section class="export-sheet" id="export-sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" aria-describedby="sheet-description" tabindex="-1">
+            <div class="sheet-handle" aria-hidden="true"></div>
+            <header class="sheet-header">
+              <span class="title-icon"><span class="mi" aria-hidden="true">image</span></span>
+              <div><h2 id="sheet-title">导出采购记录</h2><p>采购记录 #46<span>·</span>2026-10-28</p></div>
+              <button type="button" class="icon-button close-sheet" id="close-export" aria-label="关闭导出选项"><span class="mi" aria-hidden="true">close</span></button>
+            </header>
+            <div class="sheet-body">
+              <p class="section-label" id="sheet-description">选择要包含在图片中的内容</p>
+              <form id="export-options">
+                <label class="option-card">
+                  <span class="option-icon"><span class="mi" aria-hidden="true">description</span></span>
+                  <span class="option-copy"><strong>采购记录基本信息</strong><small>记录 ID、日期、供应商、备注等</small></span>
+                  <input type="checkbox" name="purchaseRecord" aria-label="采购记录基本信息">
+                </label>
+                <label class="option-card selected">
+                  <span class="option-icon"><span class="mi" aria-hidden="true">assessment</span></span>
+                  <span class="option-copy"><strong>采购汇总统计</strong><small>总数量、总金额、项目数等</small></span>
+                  <input type="checkbox" name="purchaseSummary" aria-label="采购汇总统计" checked>
+                </label>
+                <label class="option-card selected">
+                  <span class="option-icon"><span class="mi" aria-hidden="true">list_alt</span></span>
+                  <span class="option-copy"><strong>采购项目明细</strong><small>材料名称、数量、单价、总价等</small></span>
+                  <input type="checkbox" name="purchaseDetails" aria-label="采购项目明细" checked>
+                </label>
+              </form>
+            </div>
+            <footer class="sheet-footer">
+              <p class="selection-summary" aria-live="polite"><span class="mi" aria-hidden="true">check_circle</span><span id="selected-count">已选择 2 项内容</span></p>
+              <div class="footer-buttons"><button type="button" class="button secondary" id="cancel-export">取消</button><button type="button" class="button primary" id="confirm-export"><span class="mi" aria-hidden="true">image</span>导出图片</button></div>
+            </footer>
+          </section>
+        </div>
+        <div class="toast" id="toast" role="status" hidden></div>
+      </div>
+    </section>
+
+    <aside class="design-notes">
+      <p class="eyebrow">DESIGN NOTES</p><h2>和采购页面，保持一致。</h2>
+      <p class="notes-intro">将操作重点留给三项内容，不再让大块标题色抢占空间。</p>
+      <section class="note-row"><span class="note-number">01</span><div><h3>轻量的白色标题区</h3><p>小面积采购绿标识用途，补充当前采购单编号和日期，关闭入口始终可见。</p></div></section>
+      <section class="note-row"><span class="note-number">02</span><div><h3>整行可选的内容卡片</h3><p>选中后使用浅绿色底与绿色描边。标题、说明、勾选状态各有层次，点击整张卡片即可切换。</p></div></section>
+      <section class="note-row"><span class="note-number">03</span><div><h3>固定底部操作</h3><p>取消使用白底描边，导出使用采购绿；按钮等宽等高，内容较多时只滚动中间区域。</p></div></section>
+      <section class="default-note"><h3>沿用现有选项</h3><p>默认选择「采购汇总统计」「采购项目明细」，基本信息默认不选。保持三项独立多选。</p><div class="palette"><span class="swatch accent"></span><span class="swatch soft"></span><span class="swatch page"></span><small>采购管理现有配色</small></div></section>
+      <section class="demo-result" id="demo-result" hidden><span class="mi" aria-hidden="true">check_circle</span><div><h3>导出演示</h3><p id="demo-result-text"></p><small>仅展示所选内容，不生成文件或访问业务数据。</small></div></section>
+      <p class="scope-note">HTML 交互设计稿 · 示例数据<br>仅确认 UI，尚未修改 Android 代码。</p>
+    </aside>
+  </main>
+</body>
+</html>

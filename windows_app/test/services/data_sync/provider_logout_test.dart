@@ -21,6 +21,15 @@ class UnavailableLegacyDatabase {
 }
 
 class LoginSession extends Fake implements PatientSyncSession {
+  @override
+  bool get emergencyOfflineEnabled => false;
+  @override
+  int get emergencyPendingCount => 0;
+  @override
+  bool get replicaRefreshPending => false;
+  @override
+  void revokeWriteAuthentication() {}
+
   final listeners = <void Function()>{};
   bool closed = false;
   @override

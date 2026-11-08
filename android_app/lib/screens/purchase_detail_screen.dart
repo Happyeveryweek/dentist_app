@@ -1,4 +1,5 @@
 import '../services/data_sync/replica_data_sources.dart';
+import 'package:dentist_app/services/data_sync/write_entry_guard.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/purchase_record.dart';
@@ -311,6 +312,7 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
   }
 
   void _deletePurchaseItem(BuildContext context, PurchaseItem item) async {
+    if (!allowWriteEntry(context)) return;
     final itemId = item.id;
     if (itemId == null) {
       SuccessToastManager.showError(context, message: '项目ID无效');
@@ -370,6 +372,7 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
   }
 
   void _deletePurchaseRecord(BuildContext context) async {
+    if (!allowWriteEntry(context)) return;
     final confirmed = await ModernDeleteDialogManager.showPurchaseDelete(
       context,
       purchaseInfo: '采购记录 #${_purchaseRecord.id}',
@@ -403,9 +406,10 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
   }
 
   Future<void> _showExportOptions(BuildContext context) async {
-    final result = await showDialog<Map<String, bool>>(
-      context: context,
-      builder: (context) => const PurchaseExportOptionsDialog(),
+    final result = await PurchaseExportOptionsDialog.show(
+      context,
+      recordId: _recordId,
+      purchaseDate: _purchaseRecord.purchaseDate,
     );
 
     if (result != null) {

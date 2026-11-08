@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import '../../utils/patient_search.dart';
 import 'dart:typed_data';
 import '../../utils/datetime_formatter.dart';
 
@@ -10,6 +11,7 @@ import 'replica_row_codec.dart';
 import 'local_outbox_store.dart';
 import 'mysql_command_executor.dart';
 import 'mysql_primary_store.dart';
+import 'mysql_replica_initializer.dart';
 import 'primary_snapshot_reads.dart';
 import 'primary_store.dart';
 import 'reconnecting_primary_store.dart';
@@ -19,8 +21,10 @@ import 'snapshot_budget_settings.dart';
 import 'sync_runtime.dart';
 import 'sync_table_registry.dart';
 import 'local_command_transaction.dart';
+import 'sync_authorization.dart';
 
 part 'aggregate_sync_session.dart';
+part 'online_write_policy.dart';
 part 'sync_maintenance_session.dart';
 part 'sync_conflict_resolution.dart';
 part 'sync_missing_rows.dart';
@@ -85,6 +89,18 @@ class PatientSyncSession implements SyncSession {
   }
 
   bool offline;
+  int? _emergencyActorUserId;
+  int _emergencyPendingCount = 0;
+  bool _replicaRefreshPending = false;
+  final Set<String> _confirmedPendingOperations = {};
+  bool get emergencyOfflineEnabled =>
+      !_closed && _emergencyActorUserId == actorUserId && _authenticated;
+  int get emergencyPendingCount => _emergencyPendingCount;
+  bool get replicaRefreshPending => _replicaRefreshPending;
+  Future<void> checkEmergencyAvailable() => _checkEmergencyAvailable();
+  Future<void> enableEmergencyOffline() => _enableEmergencyOffline();
+  void disableEmergencyOffline() => _disableEmergencyOffline();
+  void revokeWriteAuthentication() => _revokeWriteAuthentication();
   bool _closed = false;
   bool _authenticated = false;
   Future<void>? _probePending;
@@ -113,6 +129,10 @@ class PatientSyncSession implements SyncSession {
   bool get readyForRead => snapshotComplete;
   bool get authenticatedForMaintenance =>
       _authenticated && !_authenticationMismatch;
+
+  Future<ReplicaInitializationResult> initializeReplica({
+    required bool confirmed,
+  }) => const MysqlReplicaInitializer().initialize(this, confirmed: confirmed);
 
   Future<void> downloadPrimarySnapshot() =>
       SyncRuntime.instance.enqueue(() async {
@@ -464,45 +484,21 @@ class PatientSyncSession implements SyncSession {
       if (table is! String || temporary is! int || serverId is! int) continue;
       priorIds['local:$deviceId:$table:$temporary'] = serverId;
     }
-    final contexts = await cache.query(
-      'app_local_edit_contexts',
-      orderBy: 'rowid',
-    );
-    for (final context in contexts) {
-      final root = context['root_ref'];
-      final raw = context['base_versions_json'];
-      if (root is! String || raw is! String) continue;
-      final ref = RowRef.parse(root);
-      final decoded = jsonDecode(raw);
-      if (decoded is Map && decoded['revision'] is int) {
-        baselines[ref.id] = decoded['revision'] as int;
-      }
-    }
     final repairs = await cache.query(
       'app_local_repairs',
       where: "phase != 'completed'",
     );
     repairPending = repairs.isNotEmpty;
-    if (snapshotComplete && !repairPending) {
-      await cache.transaction((txn) async {
-        await txn.execute('PRAGMA defer_foreign_keys = ON');
-        final unfinished = await txn.query(
-          'app_local_outbox',
-          where:
-              "status IN ('prepared', 'sending', 'pending') AND local_applied = 0",
-          orderBy: 'local_seq',
-        );
-        for (final task in unfinished) {
-          await _applyLocalCommand(txn, _restoreCommand(task));
-          await txn.update(
-            'app_local_outbox',
-            {'local_applied': 1},
-            where: 'operation_id = ?',
-            whereArgs: [task['operation_id']],
-          );
-        }
-      });
-    }
+    // 未确认的在线请求不能在启动时先应用到副本业务表。
+    await cache.update('app_local_outbox', {
+      'status': 'rejected',
+      'error_code': 'not_dispatched',
+    }, where: "status = 'prepared' AND local_applied = 0");
+    await _refreshEmergencyCount();
+    _replicaRefreshPending =
+        _replicaRefreshPending ||
+        await _hasUnappliedReceipt() ||
+        await _hasUnconvergedReceipt();
   }
 
   Future<int> cursor() async {
@@ -533,8 +529,8 @@ class PatientSyncSession implements SyncSession {
     Map<String, Object?> fields, {
     List<Map<String, Object?>> appointments = const [],
   }) async {
-    _requireWritable();
-    if (offline || await _queueBusy()) {
+    final stageOffline = await _prepareWrite();
+    if (stageOffline) {
       return _offlineMutation(
         mutation: MutationKind.create,
         fields: fields,
@@ -558,13 +554,7 @@ class PatientSyncSession implements SyncSession {
       rethrow;
     } catch (error) {
       if (!isSyncConnectionFailure(error)) rethrow;
-      await _keepInputAfterDisconnect(
-        mutation: MutationKind.create,
-        fields: fields,
-        patientId: localId,
-      );
-      markOffline('与主库的连接已断开，本次患者输入已保留在本机');
-      return localId;
+      throw _unknownCommit(error);
     }
     await _convergeAfterCommit();
     return committed;
@@ -606,14 +596,14 @@ class PatientSyncSession implements SyncSession {
     List<Map<String, Object?>> appointments = const [],
     int? expectedRevision,
   }) async {
-    _requireWritable();
+    final stageOffline = await _prepareWrite();
     final resolved = await resolvePatientId(patientId);
     final expected = await _formRevision(
       'patients',
       resolved,
       expectedRevision ?? await _baselineRevision(resolved),
     );
-    if (offline || await _queueBusy()) {
+    if (stageOffline) {
       await _offlineMutation(
         mutation: MutationKind.update,
         fields: fields,
@@ -636,14 +626,7 @@ class PatientSyncSession implements SyncSession {
       rethrow;
     } catch (error) {
       if (!isSyncConnectionFailure(error)) rethrow;
-      await _keepInputAfterDisconnect(
-        mutation: MutationKind.update,
-        fields: fields,
-        patientId: resolved,
-        expectedRevision: expected,
-      );
-      markOffline('与主库的连接已断开，本次患者输入已保留在本机');
-      return;
+      throw _unknownCommit(error);
     }
     await _convergeAfterCommit();
   }
@@ -653,10 +636,10 @@ class PatientSyncSession implements SyncSession {
   }
 
   Future<void> _deletePatientNow(int patientId) async {
-    _requireWritable();
+    final stageOffline = await _prepareWrite();
     final resolved = await resolvePatientId(patientId);
     final expected = await _localRevision(resolved);
-    if (offline || await _queueBusy()) {
+    if (stageOffline) {
       await _offlineMutation(
         mutation: MutationKind.delete,
         fields: const {},
@@ -676,23 +659,27 @@ class PatientSyncSession implements SyncSession {
       rethrow;
     } catch (error) {
       if (!isSyncConnectionFailure(error)) rethrow;
-      await _keepInputAfterDisconnect(
-        mutation: MutationKind.delete,
-        fields: const {},
-        patientId: resolved,
-        expectedRevision: expected,
-      );
-      markOffline('与主库的连接已断开，本次患者删除已保留在本机队列');
-      return;
+      throw _unknownCommit(error);
     }
     await _convergeAfterCommit();
   }
 
   Future<void> _convergeAfterCommit() async {
+    if (await _hasUnappliedReceipt()) {
+      _replicaRefreshPending = true;
+      return;
+    }
     try {
       await converge();
+      _replicaRefreshPending = false;
     } catch (error) {
-      if (!isSyncConnectionFailure(error)) rethrow;
+      _replicaRefreshPending = true;
+      if (!isSyncConnectionFailure(error)) {
+        degradedNotice = '主库已保存，本地副本更新失败，请到同步页核对后继续';
+        _notifyStateChanged();
+        return;
+      }
+      _replicaRefreshPending = true;
       // 回执已确认；镜像失败不能再为同一输入创建第二条写入命令。
       markOffline('主库已确认提交，本地镜像待连接恢复后更新');
     }
@@ -712,6 +699,9 @@ class PatientSyncSession implements SyncSession {
 
   Future<void> captureEditBaseline(int patientId) async {
     _requireSnapshot();
+    if (_replicaRefreshPending) {
+      throw SyncProtocolException('not_ready', '主库已保存，本地副本尚未更新，请先同步后重新打开编辑页面');
+    }
     final resolved = await resolvePatientId(patientId);
     final revision = await _localRevision(resolved);
     final row = await readPatient(resolved);
@@ -806,7 +796,7 @@ class PatientSyncSession implements SyncSession {
     Map<String, Object?> fields, {
     int? expectedRevision,
   }) async {
-    _requireWritable();
+    final stageOffline = await _prepareWrite();
     final id =
         appointmentId == null
             ? await _allocateIdFor('appointments')
@@ -826,7 +816,7 @@ class PatientSyncSession implements SyncSession {
               id,
               expectedRevision ?? await _tableRevision('appointments', id),
             );
-    if (offline || await _queueBusy()) {
+    if (stageOffline) {
       return _offlineMutation(
         mutation: mutation,
         fields: values,
@@ -846,15 +836,7 @@ class PatientSyncSession implements SyncSession {
       );
     } catch (error) {
       if (!isSyncConnectionFailure(error)) rethrow;
-      await _keepInputAfterDisconnect(
-        mutation: mutation,
-        fields: values,
-        patientId: id,
-        expectedRevision: expected,
-        rootTable: 'appointments',
-      );
-      markOffline('与主库连接已断开，预约输入已保留在本机，尽量暂停录入');
-      return id;
+      throw _unknownCommit(error);
     }
     await _convergeAfterCommit();
     return committed;
@@ -867,6 +849,8 @@ class PatientSyncSession implements SyncSession {
 
   Future<int> _resolveId(String table, int id) async {
     if (id >= 0) return id;
+    final confirmed = priorIds[_ref(table, id)];
+    if (confirmed != null) return confirmed;
     final rows = await cache.query(
       'app_local_id_map',
       where: 'table_name = ? AND temporary_id = ?',
@@ -954,9 +938,12 @@ class PatientSyncSession implements SyncSession {
     if (needle.isEmpty) return rows;
     return [
       for (final row in rows)
-        if (_rowText(row, 'name').contains(needle) ||
-            _rowText(row, 'name_pinyin').contains(needle) ||
-            _rowText(row, 'name_initials').contains(needle) ||
+        if (PatientSearch.matchesName(
+              _rowText(row, 'name'),
+              needle,
+              pinyin: _rowText(row, 'name_pinyin'),
+              initials: _rowText(row, 'name_initials'),
+            ) ||
             _rowText(row, 'phone').contains(needle) ||
             _rowText(row, 'medical_record_number').contains(needle) ||
             _rowText(row, 'address').contains(needle))
@@ -986,6 +973,8 @@ class PatientSyncSession implements SyncSession {
   }
 
   Future<int> resolvePatientId(int id) async {
+    final confirmed = priorIds[_ref('patients', id)];
+    if (confirmed != null) return confirmed;
     var current = id;
     final seen = <int>{};
     while (current < 0 && seen.add(current)) {
@@ -1028,6 +1017,8 @@ class PatientSyncSession implements SyncSession {
   }
 
   Future<SyncRunResult> recoverAfterAuthentication(int userId) async {
+    _emergencyActorUserId = null;
+    baselines.clear();
     if (!snapshotComplete) {
       return SyncRunResult(ok: false, message: '首次快照未完成，不能同步或离线录入');
     }
@@ -1085,9 +1076,18 @@ class PatientSyncSession implements SyncSession {
       markOffline('主库仍不可用，将按所选周期再次尝试');
       return SyncRunResult(ok: false, message: degradedNotice ?? '主库连接不可用');
     }
+    _emergencyActorUserId = null;
+    offline = false;
     // 冲突任务搁置，同一行的后续任务等待，其他任务照常提交。
     await _replayParking(await pendingTasks());
+    if (await _hasUnappliedReceipt()) {
+      _replicaRefreshPending = true;
+      _notifyStateChanged();
+      return SyncRunResult(ok: false, message: '主库已保存，本地副本待更新，请检查本地副本后重试');
+    }
     final pulled = await converge();
+    _replicaRefreshPending = false;
+    await _refreshEmergencyCount();
     offline = false;
     degradedNotice = null;
     openConflicts = await openConflictCount();
@@ -1310,6 +1310,7 @@ class PatientSyncSession implements SyncSession {
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
+    _emergencyActorUserId = null;
     _stateListeners.clear();
     await cache.close();
     final primary = store;
@@ -1333,6 +1334,10 @@ class PatientSyncSession implements SyncSession {
 
   void _requireWritable() {
     _requireSnapshot();
+    final current = SyncRuntime.instance.session;
+    if (current != null && !identical(current, this)) {
+      throw SyncProtocolException('identity_mismatch', '当前主库会话已变化，请重新打开页面');
+    }
     if (actorUserId == unboundActorUserId) {
       throw SyncProtocolException('permission_denied', '请先登录应用账号');
     }
@@ -1343,7 +1348,7 @@ class PatientSyncSession implements SyncSession {
       throw SyncProtocolException('not_ready', '有未完成的整批恢复，已暂停患者写入');
     }
     if (blockedMessage != null) {
-      throw SyncProtocolException('version_conflict', blockedMessage!);
+      throw SyncProtocolException('not_ready', blockedMessage!);
     }
   }
 
@@ -1384,6 +1389,7 @@ class PatientSyncSession implements SyncSession {
                   : CommandType.appointmentSave)
               : null,
     );
+    await _checkOnlineDependencies(command);
     await _insertOutbox(command, status: 'sending', localApplied: 0);
     final cursorBefore = await cursor();
     try {
@@ -1429,7 +1435,7 @@ class PatientSyncSession implements SyncSession {
                 patientId != null
             ? await _memberRefs(patientId)
             : const <String>[];
-    return cache.transaction((txn) async {
+    final saved = await cache.transaction((txn) async {
       await txn.execute('PRAGMA defer_foreign_keys = ON');
       final id = patientId ?? await _allocateNamed(txn, rootTable);
       final root = _ref(rootTable, id);
@@ -1476,6 +1482,7 @@ class PatientSyncSession implements SyncSession {
                     : CommandType.appointmentSave)
                 : null,
       );
+      await _authorizeEmergency(command, db: txn);
       await _persistCommand(txn, command, 'pending', 1);
       await _applyLocalCommand(txn, command);
       for (final dependency in dependencies) {
@@ -1486,6 +1493,9 @@ class PatientSyncSession implements SyncSession {
       }
       return id;
     });
+    await _refreshEmergencyCount();
+    _notifyStateChanged();
+    return saved;
   }
 
   Future<void> _applyLocalCommand(Transaction txn, SyncCommand command) async {
@@ -1532,52 +1542,6 @@ class PatientSyncSession implements SyncSession {
     }
   }
 
-  Future<void> _keepInputAfterDisconnect({
-    required MutationKind mutation,
-    required Map<String, Object?> fields,
-    required int patientId,
-    int? expectedRevision,
-    String rootTable = 'patients',
-  }) async {
-    // Serialized writes ensure at most one sending command for this root. Never
-    // select a different root or allocate a new operation after an unknown commit.
-    await cache.transaction((txn) async {
-      final rows = await txn.query(
-        'app_local_outbox',
-        where: "status = 'sending'",
-        orderBy: 'local_seq DESC',
-      );
-      final root = _ref(rootTable, patientId);
-      final matches =
-          rows.where((row) {
-            final raw = jsonDecode(row['payload_json'] as String) as Map;
-            return (raw['payload'] as Map)['root_ref'] == root;
-          }).toList();
-      if (matches.length != 1) {
-        throw SyncProtocolException('protocol_error', '无法唯一定位断线操作，原队列已保留');
-      }
-      final task = matches.single;
-      final raw = jsonDecode(task['payload_json'] as String) as Map;
-      final command = SyncCommand(
-        protocolVersion: protocolVersion,
-        databaseUuid: databaseUuid,
-        deviceId: deviceId,
-        operationId: task['operation_id'] as String,
-        actorUserId: actorUserId,
-        commandType: CommandType.parse(raw['command_type'] as String),
-        payload: SyncPayload.parse(raw['payload']),
-      );
-      await txn.execute('PRAGMA defer_foreign_keys = ON');
-      if (task['local_applied'] == 0) await _applyLocalCommand(txn, command);
-      await txn.update(
-        'app_local_outbox',
-        {'status': 'pending', 'local_applied': 1},
-        where: 'operation_id = ?',
-        whereArgs: [command.operationId],
-      );
-    });
-  }
-
   Future<void> _replay(Map<String, Object?> task) async {
     final payload = jsonDecode(task['payload_json'] as String);
     if (payload is! Map) {
@@ -1597,10 +1561,17 @@ class PatientSyncSession implements SyncSession {
       payload: SyncPayload.parse(body),
     );
     final cursorBefore = await cursor();
+    SyncReceipt? confirmed;
+    if (payload['write_policy'] != _onlinePolicy &&
+        payload['write_policy'] != _emergencyPolicy) {
+      confirmed = await executor.findReceipt(command);
+      if (confirmed == null) await _requireRecoverableTask(task);
+    }
     final receipt =
-        command.commandType.onlineOnly
+        confirmed ??
+        (command.commandType.onlineOnly
             ? await executor.fence(command, auditActorId: actorUserId)
-            : await executor.execute(command);
+            : await executor.execute(command));
     if (receipt.outcome == 'cancelled') {
       await cache.update(
         'app_local_outbox',
@@ -1616,7 +1587,10 @@ class PatientSyncSession implements SyncSession {
     await _acknowledge(command.operationId, receipt);
   }
 
-  Future<void> _acknowledge(String operationId, SyncReceipt receipt) async {
+  Future<void> _acknowledgeLocal(
+    String operationId,
+    SyncReceipt receipt,
+  ) async {
     final remappedPatients = <(int, int)>[];
     final remappedAppointments = <(int, int)>[];
     await cache.transaction((txn) async {
@@ -1818,6 +1792,7 @@ class PatientSyncSession implements SyncSession {
       'protocol_version': protocolVersion,
       'command_type': command.commandType.wireName,
       'payload_json': jsonEncode({
+        'write_policy': localApplied == 1 ? _emergencyPolicy : _onlinePolicy,
         'command_type': command.commandType.wireName,
         'payload': command.payload.toWire(),
       }),
@@ -2071,15 +2046,6 @@ class PatientSyncSession implements SyncSession {
       for (final entry in fields.entries)
         if (names.contains(entry.key)) entry.key: entry.value,
     };
-  }
-
-  Future<bool> _queueBusy() async {
-    final rows = await cache.query(
-      'app_local_outbox',
-      where: activeOutboxWhere,
-      limit: 1,
-    );
-    return rows.isNotEmpty;
   }
 
   Future<List<String>> _openDependencies(Transaction txn, String root) async {

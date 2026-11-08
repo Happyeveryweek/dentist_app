@@ -1,6 +1,7 @@
 import '../../../models/financial_record.dart';
 import '../../../models/financial_item.dart';
 import '../../../utils/app_logger.dart';
+import '../../../utils/patient_search.dart';
 
 /// 财务计算服务类
 /// 职责：提供财务金额计算、患者统计、欠费计算等纯计算逻辑
@@ -122,20 +123,12 @@ class FinancialCalculator {
       // 获取匹配搜索条件的患者ID
       final Set<int> matchingPatientIds = {};
       for (final record in financialRecords) {
-        final patientName = record.patientName ?? '';
-        final patientNamePinyin = record.patientNamePinyin ?? '';
-        final patientNameInitials = record.patientNameInitials ?? '';
-        final lowercaseQuery = searchQuery.toLowerCase();
-        final noSpaceQuery = lowercaseQuery.replaceAll(' ', '');
-
-        if (patientName.toLowerCase().contains(lowercaseQuery) ||
-            patientNamePinyin.toLowerCase().contains(lowercaseQuery) ||
-            patientNamePinyin.toLowerCase().contains(noSpaceQuery) ||
-            patientNamePinyin
-                .replaceAll(' ', '')
-                .toLowerCase()
-                .contains(lowercaseQuery) ||
-            patientNameInitials.toLowerCase().contains(lowercaseQuery)) {
+        if (PatientSearch.matchesName(
+          record.patientName ?? '',
+          searchQuery,
+          pinyin: record.patientNamePinyin,
+          initials: record.patientNameInitials,
+        )) {
           matchingPatientIds.add(record.patientId);
         }
       }

@@ -68,11 +68,20 @@ class _PurchaseDetailDialogState extends State<PurchaseDetailDialog> {
 
     return ThemedDialogShell(
       width: 700,
-      header: const ThemedDialogHeader(
+      header: ThemedDialogHeader(
         icon: Icons.visibility_outlined,
         title: '采购记录详情',
         subtitle: '身份卡 + 汇总统计 + 明细表',
-        badge: '查看',
+        actions: [
+          if (widget.onExport != null)
+            IconButton(
+              tooltip: '导出图片',
+              onPressed: widget.onExport == null
+                  ? null
+                  : () => widget.onExport?.call(record, items),
+              icon: Icon(Icons.image_outlined, color: context.colors.onPrimary),
+            ),
+        ],
       ),
       body: Padding(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
@@ -164,10 +173,6 @@ class _PurchaseDetailDialogState extends State<PurchaseDetailDialog> {
       ),
       footer: ThemedDialogFooter(
         cancelLabel: '关闭',
-        secondaryLabel: widget.onExport != null ? '导出' : null,
-        onSecondary: widget.onExport == null
-            ? null
-            : () => widget.onExport!(widget.record, widget.purchaseItems),
         primaryLabel: '编辑',
         primaryEnabled: widget.onEdit != null,
         onPrimary: widget.onEdit,

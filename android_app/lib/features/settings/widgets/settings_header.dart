@@ -2,50 +2,36 @@ import 'package:flutter/material.dart';
 import 'package:dentist_app/theme/app_theme.dart';
 import 'package:dentist_app/widgets/unified_page_header.dart';
 
-/// 设置页面头部：统一色条标题 + TabBar
+/// 设置页标题与三个移动标签。
 class SettingsHeader extends StatelessWidget {
+  const SettingsHeader({super.key, this.tabController});
   final TabController? tabController;
-  final VoidCallback onLogout;
-
-  const SettingsHeader({super.key, this.tabController, required this.onLogout});
-
   @override
   Widget build(BuildContext context) {
-    return Container(
-      color: Colors.white,
-      padding: const EdgeInsets.fromLTRB(0, 4, 0, 0),
+    final theme = Theme.of(context);
+    return ColoredBox(
+      color: theme.cardTheme.color ?? theme.colorScheme.surface,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          UnifiedPageHeader(
-            title: '系统设置',
-            accent: AppTheme.pageSettings,
-            trailing: UnifiedHeaderActionButton(
-              icon: Icons.logout_rounded,
-              accent: AppTheme.secondaryText,
-              onPressed: onLogout,
-              tooltip: '退出登录',
-            ),
-          ),
-          const SizedBox(height: 8),
+          const UnifiedPageHeader(title: '设置', accent: AppTheme.pageSettings),
           TabBar(
+            isScrollable: MediaQuery.textScalerOf(context).scale(14) > 18.9,
             controller: tabController,
-            indicatorColor: AppTheme.pageSettings,
-            indicatorWeight: 2.5,
-            labelColor: AppTheme.pageSettings,
-            unselectedLabelColor: AppTheme.lightText,
+            indicatorColor: theme.colorScheme.primary,
+            indicatorWeight: 3,
+            indicatorSize: TabBarIndicatorSize.label,
+            labelColor: theme.colorScheme.primary,
+            unselectedLabelColor: theme.colorScheme.onSurfaceVariant,
             labelStyle: const TextStyle(
-              fontSize: 11.5,
+              fontSize: 14,
               fontWeight: FontWeight.w600,
             ),
-            unselectedLabelStyle: const TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
-            ),
+            unselectedLabelStyle: const TextStyle(fontSize: 14),
             tabs: const [
-              Tab(icon: Icon(Icons.storage_rounded, size: 18), text: '数据源'),
-              Tab(icon: Icon(Icons.backup_outlined, size: 18), text: '备份还原'),
-              Tab(icon: Icon(Icons.settings_rounded, size: 18), text: '系统设置'),
+              Tab(height: 49, text: '数据源'),
+              Tab(height: 49, text: '备份还原'),
+              Tab(height: 49, text: '系统设置'),
             ],
           ),
         ],

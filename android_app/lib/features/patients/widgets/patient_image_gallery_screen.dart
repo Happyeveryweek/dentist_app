@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:dentist_app/services/data_sync/write_entry_guard.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -82,8 +83,10 @@ class _PatientImageGalleryScreenState extends State<PatientImageGalleryScreen> {
   void _close() => Navigator.of(context).pop(_changed);
 
   Future<void> _edit() async {
+    if (!allowWriteEntry(context)) return;
     final text = await showEditImageDescriptionDialog(context, _description);
     if (text == null || text == _description || !mounted) return;
+    if (!allowWriteEntry(context)) return;
     setState(() => _busy = true);
     try {
       await widget.repository.updateDescription(widget.group.id, text);
@@ -101,6 +104,7 @@ class _PatientImageGalleryScreenState extends State<PatientImageGalleryScreen> {
   }
 
   Future<void> _delete() async {
+    if (!allowWriteEntry(context)) return;
     final last = _images.length == 1;
     final ok = await DeleteConfirmDialogManager.show(
       context,

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -243,18 +244,52 @@ class _Cross extends StatelessWidget {
   final TextStyle? digitStyle;
   final double? size;
 
-  static const _text = TextStyle(fontSize: 14, height: 1.1);
+  static const _text = TextStyle(fontSize: 12, height: 1.1);
+  static const _quadrantGap = 3.0;
+
+  double _verticalExtent(BuildContext context, double width, double height) {
+    final style = DefaultTextStyle.of(context).style.merge(digitStyle ?? _text);
+    final availableWidth = math.max(0.0, width / 2 - 4);
+    final availableHeight = math.max(0.0, height / 2 - _quadrantGap);
+    var textHeight = 0.0;
+    final values = [cross.tl, cross.tr, cross.bl, cross.br];
+    for (final value
+        in values.every((value) => value.isEmpty) ? ['0'] : values) {
+      if (value.isEmpty) continue;
+      final painter = TextPainter(
+        text: TextSpan(text: value, style: style),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout();
+      final scale = math.min(
+        1.0,
+        math.min(
+          painter.width > 0 ? availableWidth / painter.width : 1.0,
+          painter.height > 0 ? availableHeight / painter.height : 1.0,
+        ),
+      );
+      textHeight = math.max(textHeight, painter.height * scale);
+      painter.dispose();
+    }
+    // 两排文字靠近横线，竖线只需包住文字及少量留白。
+    return math.min(height / 2, textHeight + _quadrantGap + 2);
+  }
 
   Widget _q(String s, Alignment a, EdgeInsets pad) => Expanded(
     child: Container(
       alignment: a,
       padding: pad,
-      child: Text(
-        s,
-        textAlign: a.x > 0 ? TextAlign.right : TextAlign.left,
-        style: digitStyle ?? _text,
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: a,
+        child: Text(
+          s,
+          textAlign: a.x > 0 ? TextAlign.right : TextAlign.left,
+          style: digitStyle ?? _text,
+          maxLines: 1,
+          softWrap: false,
+        ),
       ),
     ),
   );
@@ -302,53 +337,75 @@ class _Cross extends StatelessWidget {
       children: [
         SizedBox(
           height: height,
-          child: Stack(
-            children: [
-              Center(child: Container(height: 1.6, color: _line)),
-              Center(
-                child: Container(
-                  width: 1.6,
-                  height: height * 0.7,
-                  color: _line,
+          child: LayoutBuilder(
+            builder:
+                (context, constraints) => Stack(
+                  children: [
+                    Center(child: Container(height: 1.6, color: _line)),
+                    Center(
+                      child: Container(
+                        key: const ValueKey('compact-cross-vertical-line'),
+                        width: 1.6,
+                        height:
+                            _verticalExtent(
+                              context,
+                              constraints.maxWidth,
+                              height,
+                            ) *
+                            2,
+                        color: _line,
+                      ),
+                    ),
+                    Column(
+                      children: [
+                        Expanded(
+                          child: Row(
+                            children: [
+                              _q(
+                                cross.tl,
+                                Alignment.bottomRight,
+                                const EdgeInsets.only(
+                                  right: 4,
+                                  bottom: _quadrantGap,
+                                ),
+                              ),
+                              _q(
+                                cross.tr,
+                                Alignment.bottomLeft,
+                                const EdgeInsets.only(
+                                  left: 4,
+                                  bottom: _quadrantGap,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Expanded(
+                          child: Row(
+                            children: [
+                              _q(
+                                cross.bl,
+                                Alignment.topRight,
+                                const EdgeInsets.only(
+                                  right: 4,
+                                  top: _quadrantGap,
+                                ),
+                              ),
+                              _q(
+                                cross.br,
+                                Alignment.topLeft,
+                                const EdgeInsets.only(
+                                  left: 4,
+                                  top: _quadrantGap,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
-              ),
-              Column(
-                children: [
-                  Expanded(
-                    child: Row(
-                      children: [
-                        _q(
-                          cross.tl,
-                          Alignment.bottomRight,
-                          const EdgeInsets.only(right: 4, bottom: 3),
-                        ),
-                        _q(
-                          cross.tr,
-                          Alignment.bottomLeft,
-                          const EdgeInsets.only(left: 4, bottom: 3),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Expanded(
-                    child: Row(
-                      children: [
-                        _q(
-                          cross.bl,
-                          Alignment.topRight,
-                          const EdgeInsets.only(right: 4, top: 3),
-                        ),
-                        _q(
-                          cross.br,
-                          Alignment.topLeft,
-                          const EdgeInsets.only(left: 4, top: 3),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ],
           ),
         ),
         if (showNote) ...[

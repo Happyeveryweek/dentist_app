@@ -3,7 +3,8 @@ import 'sync_runtime.dart';
 import 'sync_maintenance_page.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import '../../widgets/confirm_dialogs.dart';
+import '../../features/settings/widgets/settings_ui.dart';
+import '../../theme/app_theme.dart';
 import '../../widgets/toast_manager.dart';
 import 'sync_configuration.dart';
 import 'sync_protocol.dart';
@@ -17,10 +18,6 @@ int parseSyncPort(String text) {
   }
   return port;
 }
-
-const _blue = Color(0xFF1A73E8);
-const _muted = Color(0xFF888888);
-const _line = Color(0xFFE1E3E8);
 
 /// 全局数据源（安卓）：当前连接 → 连接配置（编辑锁、测试后保存）→ 断线重连 → 本机专属副本。
 class SyncConfigurationPage extends StatefulWidget {
@@ -61,13 +58,14 @@ class _SyncConfigurationPageState extends State<SyncConfigurationPage> {
   bool _busy = false;
   bool _restart = false;
   bool _editing = false;
-  bool _editingReconnect = false;
   bool _showPassword = false;
   String? _tested;
   String? _testResult;
   List<String> _testIssues = const [];
   String? _warning;
   Map<String, String> _savedFields = const {};
+  Map<String, String>? _activeFields;
+  String? _activeSource;
 
   @override
   void initState() {
@@ -124,6 +122,8 @@ class _SyncConfigurationPageState extends State<SyncConfigurationPage> {
     }
     _password.clear();
     _savedFields = _fields();
+    _activeFields ??= Map.of(_savedFields);
+    _activeSource ??= _savedSource;
     _editing = !_hasSaved;
     _loading = false;
     if (mounted) setState(() {});
@@ -252,12 +252,13 @@ class _SyncConfigurationPageState extends State<SyncConfigurationPage> {
     return '配置已保存，请按页面上的步骤重启应用';
   });
 
-  Future<bool> _confirmDiscard() => DeleteConfirmDialogManager.show(
+  Future<bool> _confirmDiscard() => showSyncMaintenanceSheet(
     context,
     title: '放弃修改？',
-    message: '连接配置还没有保存，放弃后恢复为已保存的内容。',
-    confirmText: '放弃',
-    cancelText: '继续编辑',
+    description: '连接配置还没有保存，放弃后恢复为已保存的内容。',
+    confirmLabel: '放弃',
+    icon: Icons.edit_outlined,
+    dangerous: true,
   );
 
   Future<void> _cancel() async {
@@ -288,20 +289,10 @@ class _SyncConfigurationPageState extends State<SyncConfigurationPage> {
     _sqlite.text = path;
   }
 
-  Future<void> _saveReconnect() => _run(() async {
-    await widget.service.setReconnectInterval(_seconds);
-    _savedSeconds = _seconds;
-    _editingReconnect = false;
+  Future<void> _saveReconnect(int seconds) => _run(() async {
+    await widget.service.setReconnectInterval(seconds);
+    _seconds = _savedSeconds = seconds;
     return '重连周期已保存并立即生效';
-  });
-
-  Future<void> _downloadReplica() => _run(() async {
-    final session = SyncRuntime.instance.session;
-    if (session is! PatientSyncSession) {
-      throw SyncProtocolException('not_ready', '请先保存 MySQL 配置，重新启动并登录');
-    }
-    final downloaded = await confirmAndDownloadReplica(context, session);
-    return downloaded ? '已从当前主库完整下载本地副本' : null;
   });
 
   @override
@@ -313,102 +304,128 @@ class _SyncConfigurationPageState extends State<SyncConfigurationPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return PopScope(
-      canPop: !_dirty,
-      onPopInvokedWithResult: (didPop, _) async {
-        if (didPop) return;
-        if (await _confirmDiscard() && context.mounted) {
-          setState(() => _editing = false);
-          Navigator.of(context).maybePop();
-        }
-      },
-      child: Scaffold(
-        backgroundColor: const Color(0xFFF6F7F9),
-        body:
-            _loading
-                ? const Center(child: CircularProgressIndicator())
-                : ListView(
-                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
-                  children: [
-                    if (_busy) const LinearProgressIndicator(minHeight: 2),
-                    _statusCard(),
-                    _connectionCard(),
-                    if (_savedSource == 'mysql_primary') ...[
-                      _reconnectCard(),
-                      _replicaCard(),
-                    ],
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_dirty,
+    onPopInvokedWithResult: (didPop, _) async {
+      if (didPop) return;
+      if (await _confirmDiscard() && context.mounted) {
+        setState(() => _editing = false);
+        Navigator.of(context).maybePop();
+      }
+    },
+    child: Scaffold(
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      body:
+          _loading
+              ? const Center(child: CircularProgressIndicator())
+              : SettingsPageLayout(
+                children: [
+                  const SettingsIntro('数据从哪里来', '管理当前连接，以及这台设备使用的数据。'),
+                  if (_busy) const LinearProgressIndicator(minHeight: 2),
+                  _statusCard(),
+                  const SizedBox(height: 16),
+                  _connectionCard(),
+                  const SizedBox(height: 16),
+                  if (_savedSource == 'mysql_primary') ...[
+                    _reconnectCard(),
+                    const SizedBox(height: 16),
+                    const SettingsSectionHeading('这台设备的数据'),
+                    _replicaCard(),
+                    const SizedBox(height: 8),
+                    const SettingsNote('副本下载与初始化统一在同步页面操作。'),
                   ],
+                ],
+              ),
+    ),
+  );
+
+  Widget _statusCard() {
+    final colors = Theme.of(context).colorScheme;
+    final session = SyncRuntime.instance.session;
+    final mysql = _activeSource == 'mysql_primary';
+    final fields = _activeFields ?? _savedFields;
+    final online = session is PatientSyncSession && !session.offline;
+    final label =
+        _restart
+            ? '待重启生效'
+            : !_hasSaved
+            ? '未配置'
+            : !mysql
+            ? '本机数据'
+            : online
+            ? '主库在线'
+            : '主库未连接';
+    final statusColor =
+        _restart || !_hasSaved || (mysql && !online)
+            ? AppTheme.warningColor
+            : AppTheme.successColor;
+    return SyncMaintenancePanel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Expanded(child: SettingsNote('当前数据源')),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: statusColor.withValues(alpha: .1),
+                  borderRadius: BorderRadius.circular(7),
                 ),
+                child: Text(
+                  label,
+                  style: TextStyle(fontSize: 11, color: statusColor),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            mysql ? 'MySQL 主库' : '独立 SQLite',
+            style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 4),
+          SettingsNote(mysql ? '在线保存，本机专属副本支持离线查看。' : '数据保存在选定的本地 SQLite 文件中。'),
+          const Divider(height: 30),
+          if (mysql)
+            Wrap(
+              spacing: 20,
+              runSpacing: 12,
+              children: [
+                _statusValue('数据库', fields['database'] ?? ''),
+                _statusValue(
+                  '服务器',
+                  '${fields['host'] ?? ''} : ${fields['port'] ?? ''}',
+                ),
+              ],
+            )
+          else
+            _statusValue('数据库文件', fields['sqlite'] ?? ''),
+          if (_warning != null) ...[
+            const SizedBox(height: 12),
+            SettingsNote(_warning ?? '', color: colors.error),
+          ],
+          if (_restart) ...[const SizedBox(height: 16), _restartCard()],
+        ],
       ),
     );
   }
 
-  Widget _card({required Widget child, Color? color}) => Container(
-    margin: const EdgeInsets.only(bottom: 10),
-    padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-    decoration: BoxDecoration(
-      color: color ?? Colors.white,
-      borderRadius: BorderRadius.circular(12),
-      boxShadow: const [
-        BoxShadow(
-          color: Color(0x0F000000),
-          blurRadius: 3,
-          offset: Offset(0, 1),
-        ),
-      ],
-    ),
-    child: child,
+  Widget _statusValue(String label, String value) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      SettingsNote(label),
+      const SizedBox(height: 3),
+      Text(value.isEmpty ? '未配置' : value, style: const TextStyle(fontSize: 13)),
+    ],
   );
 
-  Widget _chip(String text, {Color fg = const Color(0xFF2E8B57), Color? bg}) =>
-      Container(
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-        decoration: BoxDecoration(
-          color: bg ?? fg.withValues(alpha: 0.1),
-          borderRadius: BorderRadius.circular(9),
-        ),
-        child: Text(text, style: TextStyle(fontSize: 10, color: fg)),
-      );
-
-  static const _amber = Color(0xFFC76B00);
-
-  Widget _title(String text, {String? sub, List<Widget> trailing = const []}) =>
-      Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  text,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                if (sub != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      sub,
-                      style: const TextStyle(fontSize: 10.5, color: _muted),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          ...trailing,
-        ],
-      );
-
   Widget _restartCard() => Container(
-    width: double.infinity,
     padding: const EdgeInsets.all(12),
     decoration: BoxDecoration(
-      color: const Color(0xFFFFF7EC),
-      borderRadius: BorderRadius.circular(10),
+      color: AppTheme.warningColor.withValues(alpha: .1),
+      borderRadius: BorderRadius.circular(11),
     ),
     child: const Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -418,133 +435,56 @@ class _SyncConfigurationPageState extends State<SyncConfigurationPage> {
           style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
         ),
         SizedBox(height: 6),
-        Text(
-          '1. 返回桌面，在最近任务里把本应用划掉（完全关闭）\n'
-          '2. 重新打开应用\n'
-          '3. 用原账号登录；原数据库、配置和离线任务都保留',
-          style: TextStyle(fontSize: 11.5, height: 1.7),
-        ),
+        SettingsNote('在最近任务中完全关闭应用，再重新打开并登录。原数据库、配置与离线任务保留；当前会话仍使用原连接。'),
       ],
     ),
   );
 
-  Widget _statusCard() {
-    final session = SyncRuntime.instance.session;
-    final mysql = _savedSource == 'mysql_primary';
-    final (label, color) =
-        _restart
-            ? ('待重启生效', _amber)
-            : !_hasSaved
-            ? ('未配置', _amber)
-            : !mysql
-            ? ('独立 SQLite', const Color(0xFF2E8B57))
-            : session is PatientSyncSession
-            ? (session.offline
-                ? ('使用离线副本', _amber)
-                : ('已连接', const Color(0xFF2E8B57)))
-            : ('未连接', _amber);
-    final detail =
-        mysql
-            ? 'MySQL 主库 · ${_savedFields['host']}:${_savedFields['port']}/${_savedFields['database']}'
-            : '独立 SQLite · ${_savedFields['sqlite']}';
-    return _card(
-      child: Row(
-        children: [
-          CircleAvatar(
-            radius: 15,
-            backgroundColor: color.withValues(alpha: 0.12),
-            child: Icon(
-              label == '已连接' ? Icons.check : Icons.info_outline,
-              size: 16,
-              color: color,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Text(
-                      '当前连接',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    _chip(label, fg: color),
-                  ],
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  _hasSaved ? detail : '还没有保存数据源',
-                  style: const TextStyle(fontSize: 10.5, color: _muted),
-                ),
-                if (_warning != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(
-                      _warning!,
-                      style: const TextStyle(fontSize: 10.5, color: _amber),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _connectionCard() {
+    final colors = Theme.of(context).colorScheme;
     final locked = !_editing || _busy || _restart;
     final mysql = _source == 'mysql_primary';
-    return _card(
+    return SyncMaintenancePanel(
+      title: '连接配置',
+      icon: Icons.dns_outlined,
+      trailing:
+          !_editing
+              ? TextButton(
+                onPressed:
+                    _busy || _restart
+                        ? null
+                        : () => setState(() => _editing = true),
+                child: const Text('编辑'),
+              )
+              : Text(
+                _dirty ? '有未保存修改' : '编辑中',
+                style: TextStyle(fontSize: 11, color: colors.primary),
+              ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _title(
-            '连接配置',
-            sub: _editing ? '修改后需完整重启应用生效' : '所有业务模块共用此数据源',
-            trailing: [
-              if (!_editing) ...[
-                TextButton.icon(
-                  onPressed:
-                      _busy || _restart
-                          ? null
-                          : () => setState(() => _editing = true),
-                  icon: const Icon(Icons.edit_outlined, size: 15),
-                  label: const Text('编辑'),
-                ),
-              ] else
-                _chip(_dirty ? '有未保存修改' : '编辑中', fg: _amber),
-            ],
+          SettingsChoices<String>(
+            options: const {
+              'mysql_primary': 'MySQL 主库',
+              'sqlite_standalone': '独立 SQLite',
+            },
+            value: _source,
+            onChanged:
+                locked ? null : (value) => setState(() => _source = value),
           ),
           const SizedBox(height: 10),
-          Row(
-            children: [
-              _radio('mysql_primary', 'MySQL 主库', '支持离线副本', locked),
-              const SizedBox(width: 8),
-              _radio('sqlite_standalone', '独立 SQLite', '本地文件 · 不参与回传', locked),
-            ],
+          SettingsNote(
+            mysql ? '诊所多设备共享数据，设备各自保留专属副本。' : '仅使用选定的 SQLite 文件，不与 MySQL 同步。',
           ),
-          const SizedBox(height: 4),
+          const Divider(height: 30),
           if (mysql) ...[
             if (locked) ...[
-              _kv('主机 : 端口', '${_host.text} : ${_port.text}'),
-              _kv('数据库', _database.text),
-              _kv('账号', _user.text),
-              _kv('密码', _savedPassword.isEmpty ? '未保存' : '已保存 ••••••'),
+              _serverFields(locked: true),
+              _kv('数据库名', _database.text),
+              _kv('MySQL 账号', _user.text),
+              _kv('MySQL 密码', _savedPassword.isEmpty ? '未保存' : '已保存 ••••••'),
             ] else ...[
-              Row(
-                children: [
-                  Expanded(flex: 22, child: _input(_host, '主机地址')),
-                  const SizedBox(width: 8),
-                  Expanded(flex: 10, child: _input(_port, '端口', number: true)),
-                ],
-              ),
+              _serverFields(locked: false),
               _input(_database, '数据库名'),
               _input(_user, 'MySQL 账号'),
               _input(
@@ -561,22 +501,22 @@ class _SyncConfigurationPageState extends State<SyncConfigurationPage> {
                     size: 18,
                   ),
                   onPressed:
-                      () => setState(() => _showPassword = !_showPassword),
+                      _busy
+                          ? null
+                          : () =>
+                              setState(() => _showPassword = !_showPassword),
                 ),
               ),
             ],
           ] else ...[
             if (locked)
-              _kv('文件', _sqlite.text.isEmpty ? '未选择' : _sqlite.text)
+              _kv('独立 SQLite 文件', _sqlite.text)
             else ...[
               _input(_sqlite, '独立 SQLite 文件路径'),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: _pickSqlite,
-                  icon: const Icon(Icons.folder_open, size: 16),
-                  label: const Text('选择已有文件'),
-                ),
+              SyncMaintenanceAction(
+                label: '选择已有文件',
+                icon: Icons.folder_open_outlined,
+                onPressed: _busy ? null : _pickSqlite,
               ),
             ],
           ],
@@ -585,7 +525,10 @@ class _SyncConfigurationPageState extends State<SyncConfigurationPage> {
               type: MaterialType.transparency,
               child: ExpansionTile(
                 key: const ValueKey('connection-test-details'),
-                title: Text('连接检查详情（${_testIssues.length} 项）'),
+                title: Text(
+                  '连接检查详情（${_testIssues.length} 项）',
+                  style: const TextStyle(fontSize: 13),
+                ),
                 children: [
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxHeight: 220),
@@ -597,117 +540,70 @@ class _SyncConfigurationPageState extends State<SyncConfigurationPage> {
                 ],
               ),
             ),
-          if (_restart) ...[const SizedBox(height: 8), _restartCard()],
           if (_editing && !_restart) ...[
-            if (_testedNow && _testResult != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  '✓ $_testResult',
-                  style: const TextStyle(
-                    fontSize: 10.5,
-                    color: Color(0xFF2E8B57),
-                  ),
-                ),
-              ),
-            const SizedBox(height: 10),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton(
-                onPressed: _busy ? null : _test,
-                child: Text(_testedNow ? '已测试 ✓' : '测试连接'),
-              ),
+            const SizedBox(height: 4),
+            const SettingsNote('保存后需完整重启应用，新连接才会生效。'),
+            if (_testedNow && _testResult != null) ...[
+              const SizedBox(height: 10),
+              SettingsNote(_testResult ?? '', color: AppTheme.successColor),
+            ],
+            const SizedBox(height: 16),
+            SyncMaintenanceAction(
+              label: _testedNow ? '已测试 ✓' : '测试连接',
+              onPressed: _busy ? null : _test,
             ),
-            const SizedBox(height: 8),
-            Row(
+            const SizedBox(height: 10),
+            SettingsActions(
               children: [
                 if (_hasSaved)
-                  Expanded(
-                    child: TextButton(
-                      onPressed: _busy ? null : _cancel,
-                      child: const Text('取消修改'),
-                    ),
+                  SyncMaintenanceAction(
+                    label: '取消',
+                    onPressed: _busy ? null : _cancel,
                   ),
-                Expanded(
-                  child: FilledButton(
-                    onPressed: _busy || !_testedNow ? null : _save,
-                    child: const Text('保存并重启生效'),
-                  ),
+                SyncMaintenanceAction(
+                  label: '保存配置',
+                  primary: true,
+                  onPressed: _busy || !_testedNow ? null : _save,
                 ),
               ],
             ),
-            const Padding(
-              padding: EdgeInsets.only(top: 8),
-              child: Text(
-                'ⓘ 必须用当前填写的内容测试成功才能保存；有待回传任务时不能换库。'
-                '目标 MySQL 需已完成协议迁移，本页不迁移表或导入数据。',
-                style: TextStyle(fontSize: 10, height: 1.6, color: _muted),
-              ),
-            ),
+            const SizedBox(height: 10),
+            const SettingsNote('须用当前内容测试成功后保存；存在待回传任务时不能换库。本页不迁移表或导入数据。'),
           ],
         ],
       ),
     );
   }
 
-  Widget _radio(String value, String title, String sub, bool locked) {
-    final on = _source == value;
-    return Expanded(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: locked ? null : () => setState(() => _source = value),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
-          decoration: BoxDecoration(
-            color: on ? const Color(0xFFEEF4FE) : Colors.white,
-            border: Border.all(color: on ? _blue : _line),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: const TextStyle(fontSize: 12.5)),
-                    Text(
-                      sub,
-                      style: const TextStyle(fontSize: 9.5, color: _muted),
-                    ),
-                  ],
-                ),
-              ),
-              Icon(
-                on ? Icons.radio_button_checked : Icons.radio_button_off,
-                size: 16,
-                color: on ? _blue : _muted,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  Widget _serverFields({required bool locked}) => LayoutBuilder(
+    builder: (context, constraints) {
+      final host = locked ? _kv('主机地址', _host.text) : _input(_host, '主机地址');
+      final port =
+          locked ? _kv('端口', _port.text) : _input(_port, '端口', number: true);
+      if (MediaQuery.textScalerOf(context).scale(14) > 18.9) {
+        return Column(children: [host, port]);
+      }
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(flex: 3, child: host),
+          const SizedBox(width: 12),
+          Expanded(child: port),
+        ],
+      );
+    },
+  );
 
-  Widget _kv(String label, String value) => Container(
-    padding: const EdgeInsets.symmetric(vertical: 7),
-    decoration: const BoxDecoration(
-      border: Border(top: BorderSide(color: Color(0xFFF0F0F2))),
-    ),
-    child: Row(
+  Widget _kv(String label, String value) => Padding(
+    padding: const EdgeInsets.only(bottom: 13),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(
-          width: 76,
-          child: Text(
-            label,
-            style: const TextStyle(fontSize: 12, color: _muted),
-          ),
-        ),
-        Expanded(
-          child: Text(
-            value.isEmpty ? '未填写' : value,
-            style: const TextStyle(fontSize: 12),
-          ),
+        SettingsNote(label),
+        const SizedBox(height: 4),
+        SelectableText(
+          value.isEmpty ? '未填写' : value,
+          style: const TextStyle(fontSize: 14),
         ),
       ],
     ),
@@ -720,98 +616,69 @@ class _SyncConfigurationPageState extends State<SyncConfigurationPage> {
     bool number = false,
     String? hint,
     Widget? suffix,
-  }) => Padding(
-    padding: const EdgeInsets.only(top: 8),
-    child: TextField(
-      controller: controller,
-      obscureText: obscure,
-      readOnly: _busy,
-      keyboardType: number ? TextInputType.number : TextInputType.text,
-      decoration: InputDecoration(
-        labelText: label,
-        hintText: hint,
-        isDense: true,
-        border: const OutlineInputBorder(),
-        suffixIcon: suffix,
-      ),
-    ),
-  );
-
-  Widget _reconnectCard() => _card(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _title(
-          '断线重连',
-          sub: '离线后自动检测主库是否恢复，保存后立即生效',
-          trailing: [
-            if (!_editingReconnect)
-              TextButton.icon(
-                onPressed:
-                    _busy || !_hasSaved || _restart
-                        ? null
-                        : () => setState(() => _editingReconnect = true),
-                icon: const Icon(Icons.edit_outlined, size: 15),
-                label: const Text('编辑'),
-              )
-            else
-              _chip('编辑中', fg: _amber),
-          ],
-        ),
-        const SizedBox(height: 8),
-        SizedBox(
-          width: double.infinity,
-          child: SegmentedButton<int>(
-            style: ButtonStyle(
-              backgroundColor: WidgetStateProperty.resolveWith(
-                (states) =>
-                    states.contains(WidgetState.selected)
-                        ? _blue.withValues(alpha: 0.12)
-                        : Colors.transparent,
-              ),
-              foregroundColor: WidgetStateProperty.resolveWith(
-                (states) =>
-                    states.contains(WidgetState.selected) ? _blue : _muted,
-              ),
-              side: WidgetStateProperty.resolveWith(
-                (states) => BorderSide(
-                  color: states.contains(WidgetState.selected) ? _blue : _line,
+  }) {
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 13),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SettingsNote(label),
+          const SizedBox(height: 5),
+          Semantics(
+            label: label,
+            child: TextField(
+              key: ValueKey('sync-field-$label'),
+              controller: controller,
+              obscureText: obscure,
+              readOnly: _busy,
+              keyboardType: number ? TextInputType.number : TextInputType.text,
+              style: const TextStyle(fontSize: 14),
+              decoration: InputDecoration(
+                hintText: hint,
+                isDense: true,
+                filled: true,
+                fillColor: colors.surfaceContainerLow,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 13,
                 ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide(color: colors.outlineVariant),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide(
+                    color: colors.outlineVariant.withValues(alpha: .55),
+                  ),
+                ),
+                suffixIcon: suffix,
               ),
             ),
-            segments: [
-              for (final s in const [15, 30, 60])
-                ButtonSegment(value: s, label: Text(s == 60 ? '1 分钟' : '$s 秒')),
-            ],
-            selected: {_seconds},
-            showSelectedIcon: false,
-            onSelectionChanged:
-                _editingReconnect && !_busy
-                    ? (v) => setState(() => _seconds = v.single)
-                    : null,
           ),
-        ),
-        if (_editingReconnect)
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              TextButton(
-                onPressed:
-                    _busy
-                        ? null
-                        : () => setState(() {
-                          _seconds = _savedSeconds;
-                          _editingReconnect = false;
-                        }),
-                child: const Text('取消'),
-              ),
-              OutlinedButton(
-                onPressed: _busy ? null : _saveReconnect,
-                child: const Text('单独保存'),
-              ),
-            ],
-          ),
-      ],
+        ],
+      ),
+    );
+  }
+
+  Widget _reconnectCard() => SyncMaintenancePanel(
+    title: '断线自动重连',
+    icon: Icons.schedule_outlined,
+    child: SettingsPreference(
+      title: '重试间隔',
+      description: '连接中断后自动尝试恢复，保存后立即生效。',
+      control: SettingsDropdown<int>(
+        key: const ValueKey('reconnect_interval'),
+        value: _seconds,
+        options: const {15: '15 秒', 30: '30 秒', 60: '1 分钟'},
+        onChanged:
+            _busy || !_hasSaved || _restart
+                ? null
+                : (value) {
+                  if (value != null) _saveReconnect(value);
+                },
+      ),
     ),
   );
 
@@ -819,22 +686,13 @@ class _SyncConfigurationPageState extends State<SyncConfigurationPage> {
     final session = SyncRuntime.instance.session;
     final ready =
         session is PatientSyncSession && session.authenticatedForMaintenance;
-    return _card(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _title(
-            '本机专属副本',
-            sub: '断网时读取副本，录入在联网后自动回传。首次没有副本时会自动下载。',
-            trailing: [
-              _chip(
-                ready ? '已启用' : '未启用',
-                fg: ready ? const Color(0xFF2E8B57) : _amber,
-              ),
-            ],
-          ),
-          _link(
-            '同步与本地副本',
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: SyncMaintenanceListAction(
+        title: '同步与本地副本',
+        description: ready ? '查看同步状态、下载与维护本机副本' : '请先保存 MySQL 配置，完整重启并登录',
+        icon: Icons.sync_rounded,
+        onPressed:
             !ready || _busy || _restart
                 ? null
                 : () => Navigator.of(context).push(
@@ -842,88 +700,7 @@ class _SyncConfigurationPageState extends State<SyncConfigurationPage> {
                     builder: (_) => SyncMaintenancePage(session: session),
                   ),
                 ),
-            icon: Icons.sync_rounded,
-            description: '查看同步状态、待回传任务与本地空间',
-          ),
-          const SizedBox(height: 10),
-          _link(
-            '从主库重新下载完整副本',
-            _busy ||
-                    !ready ||
-                    _restart ||
-                    session.offline ||
-                    session.repairPending ||
-                    session.blockedMessage != null
-                ? null
-                : _downloadReplica,
-            icon: Icons.cloud_download_outlined,
-            description: '重新获取主库完整数据，下载前需确认',
-          ),
-          if (ready)
-            const Padding(
-              padding: EdgeInsets.only(top: 10),
-              child: Text(
-                '有待回传任务时，重新下载不会覆盖本地数据。',
-                style: TextStyle(fontSize: 10, color: _muted),
-              ),
-            ),
-        ],
       ),
     );
   }
-
-  Widget _link(
-    String text,
-    VoidCallback? onTap, {
-    required IconData icon,
-    required String description,
-  }) => Material(
-    color: Theme.of(context).colorScheme.surfaceContainerLow,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(12),
-      side: const BorderSide(color: _line),
-    ),
-    clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          children: [
-            Icon(icon, size: 24, color: onTap == null ? _muted : _blue),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    text,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color:
-                          onTap == null
-                              ? _muted
-                              : Theme.of(context).colorScheme.onSurface,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    description,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      height: 1.4,
-                      color: _muted,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            const Icon(Icons.chevron_right, size: 16, color: _muted),
-          ],
-        ),
-      ),
-    ),
-  );
 }

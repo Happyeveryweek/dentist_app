@@ -360,6 +360,32 @@ class SqliteFinancialDataSource implements FinancialDataSource {
   }
 
   @override
+  Future<Map<int, FinancialRecord>> getLatestRecordsForPatients(
+      List<int> patientIds) async {
+    final ids = patientIds.toSet().toList();
+    final result = <int, FinancialRecord>{};
+    const batchSize = 500;
+    for (var offset = 0; offset < ids.length; offset += batchSize) {
+      final batch = ids.skip(offset).take(batchSize).toList();
+      final placeholders = List.filled(batch.length, '?').join(',');
+      final rows = await _database.rawQuery('''
+        SELECT fr.* FROM (
+          SELECT DISTINCT patient_id FROM financial_records WHERE patient_id IN ($placeholders)
+        ) wanted JOIN financial_records fr ON fr.id = (
+          SELECT latest.id FROM financial_records latest
+          WHERE latest.patient_id = wanted.patient_id
+          ORDER BY latest.updated_at DESC, latest.id DESC LIMIT 1
+        )
+      ''', batch);
+      for (final row in rows) {
+        final record = FinancialRecord.fromMap(row);
+        result[record.patientId] = record;
+      }
+    }
+    return result;
+  }
+
+  @override
   Future<FinancialRecord?> getLatestRecordForPatient(int patientId) async {
     final res = await _database.query(
       'financial_records',

@@ -19,6 +19,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 const _actor = ClinicActor(userId: 1, role: 'admin', doctor: '测试医生');
 const _scopes = {AiScope.patient, AiScope.finance, AiScope.appointment};
+const _entryScopes = {AiScope.patient, AiScope.finance};
 const _first = PaperRow(
   imageId: 'img',
   rowIndex: 1,
@@ -40,11 +41,11 @@ const _second = PaperRow(
   paymentMethod: '微信',
 );
 
-EntryDraft _draft(List<PaperRow> rows) {
+EntryDraft _draft(List<PaperRow> rows, {Set<AiScope> scopes = _scopes}) {
   final scope = VisitScope(anchorDate: DateTime(2026, 10, 23), allDates: true);
   return buildPatientDraft(
     scoped: applyVisitScope(rows: rows, scope: scope),
-    scopes: _scopes,
+    scopes: scopes,
     visitScope: scope,
     matchOf: (_) => const PatientMatch(MatchKind.none, [], '无同名患者'),
     dentalJsonOf: (_) => null,
@@ -55,8 +56,10 @@ EntryDraft _draft(List<PaperRow> rows) {
 
 class _Store extends AiSessionStore {
   String snapshot = '';
+  bool fail = false;
   @override
   Future<void> save(AiSessionDocument doc) async {
+    if (fail) throw StateError('测试保存失败');
     snapshot = jsonEncode(doc.toJson());
   }
 
@@ -109,11 +112,11 @@ Future<(AiAssistantController, _Store)> _controller(List<PaperRow> rows) async {
           accountUserId: 1,
           databaseUuid: uuid,
           mode: AiSessionMode.patient,
-          scopes: _scopes,
+          scopes: _entryScopes,
           anchorDate: DateTime(2026, 10, 23),
           allDates: true,
           rows: rows,
-          draft: _draft(rows)..displayed = true,
+          draft: _draft(rows, scopes: _entryScopes)..displayed = true,
         );
   addTearDown(() async {
     controller.dispose();
@@ -127,6 +130,96 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
   databaseFactory = databaseFactoryFfi;
+
+  test('快捷跳过患者本条含牙位收费可撤销，重开保留，只录入其余患者且不重复', () async {
+    const first = PaperRow(
+      imageId: 'img',
+      rowIndex: 1,
+      rawText: '张红梅 女30 拔除100现金',
+      name: '张红梅',
+      gender: '女',
+      ageText: '30',
+      visitDate: '2026-10-08',
+      visitItem: '拔除',
+      tooth: ToothCross(bottomLeft: '6'),
+      receivableText: '100',
+      receivedText: '100',
+      paymentMethod: '现金',
+    );
+    final (controller, _) = await _controller([first, _second]);
+    expect(
+      await controller.setPatientSkipped('group-1', skipped: true),
+      isNull,
+    );
+    var doc = controller.document!;
+    expect(
+      doc.draft!.items
+          .where((item) => item.groupKey == 'group-1')
+          .every((item) => item.skipped),
+      isTrue,
+    );
+    await controller.resume('edit');
+    expect(
+      controller.document!.patientEdits['img#1']!['removePatient'],
+      isTrue,
+    );
+    await controller.confirm(refresh: () async {});
+    final session = controller.boundSession!;
+    expect((await session.cache.query('patients')).map((row) => row['name']), [
+      '患者乙',
+    ]);
+    expect(
+      (await session.cache.query(
+        'financial_items',
+      )).map((row) => row['total_price']),
+      [500.0],
+    );
+    expect(controller.document!.entryCompleted, isFalse);
+    expect(
+      await controller.setPatientSkipped('group-1', skipped: false),
+      isNull,
+    );
+    await controller.confirm(refresh: () async {});
+    expect(
+      controller.lastSubmitOutcome?.failed,
+      isEmpty,
+      reason:
+          '${controller.banner}; ${controller.document!.messages.last.text}',
+    );
+    expect(
+      (await session.cache.query('patients')).map((row) => row['name']),
+      unorderedEquals(['张红梅', '患者乙']),
+    );
+    expect(await session.cache.query('financial_items'), hasLength(2));
+    expect(
+      await controller.setPatientSkipped('group-1', skipped: true),
+      isNotNull,
+    );
+  });
+  test('快捷跳过患者保存失败回滚，任一子项已发起后禁止跳过且不写业务表', () async {
+    final (controller, store) = await _controller([_first, _second]);
+    final before = controller.document!.draft;
+    store.fail = true;
+    expect(
+      await controller.setPatientSkipped('group-2', skipped: true),
+      contains('失败'),
+    );
+    expect(controller.document!.draft, same(before));
+    expect(controller.document!.patientEdits, isEmpty);
+    store.fail = false;
+    controller
+        .document!
+        .draft!
+        .items
+        .firstWhere((item) => item.kind == 'charge')
+        .operationId = 'pending-original';
+    expect(
+      await controller.setPatientSkipped('group-2', skipped: true),
+      contains('不可更改'),
+    );
+    expect(controller.document!.patientEdits, isEmpty);
+    expect(await controller.boundSession!.cache.query('patients'), isEmpty);
+  });
 
   test('纸面第一行只有就诊项目、下一行500元，收费仅归属第二行；空年龄显示0', () {
     final draft = _draft([_first, _second]);
@@ -352,7 +445,202 @@ void main() {
     }
   });
 
-  test('人工清空治疗内容和支付方式不恢复旧文字；已发起预约的牙位不能通过旧入口更改', () async {
+  test('患者草稿分区独立收费日期经重建重开和实际录入保留，牙位日期不变', () async {
+    final rows = [
+      _first.copyWith(
+        tooth: const ToothCross(topLeft: '5'),
+        receivableText: '770',
+        receivedText: '0',
+        paymentMethod: '现金',
+      ),
+      _second.copyWith(
+        name: _first.name,
+        continuesPrevious: true,
+        tooth: const ToothCross(bottomRight: '5'),
+      ),
+    ];
+    final (controller, store) = await _controller(rows);
+    final doc = controller.document!;
+    expect(
+      await controller.savePatientEdits('group-1', doc.draft!.version, {
+        'img#2': {
+          'chargeDate': '2026-11-05',
+          'extras': [
+            {
+              'id': 'extra-charge',
+              'kind': 'charge',
+              'chargeDate': '2026-11-06',
+              'chargeItem': '复诊收费',
+              'receivableText': '30',
+              'receivedText': '30',
+              'paymentMethod': '现金',
+            },
+          ],
+        },
+      }),
+      isNull,
+    );
+    await controller.resume('edit');
+    final draft = controller.document!.draft!;
+    expect(
+      draft.items
+          .where((i) => i.kind == 'charge')
+          .map((i) => i.fields['chargeDate'])
+          .toSet(),
+      {'2026-10-08', '2026-11-05', '2026-11-06'},
+    );
+    expect(
+      draft.items
+          .where((i) => i.kind == 'tooth')
+          .map((i) => i.fields['date'])
+          .toSet(),
+      {'2026-10-08'},
+    );
+    final recovered = parseAiSession(store.snapshot)!;
+    expect(recovered.patientEdits['img#2']!['chargeDate'], '2026-11-05');
+    final explicit = rows.first.copyWith(chargeDate: '2026-11-07');
+    expect(
+      parseRecognition({
+        'rows': [paperRowJson(explicit)],
+      }).rows.single.chargeDate,
+      '2026-11-07',
+    );
+    expect(rebuildRow(explicit).chargeDate, '2026-11-07');
+    expect(validatePatientPatch({'chargeDate': ''}), isNotNull);
+    expect(validatePatientPatch({'chargeDate': 'invalid'}), isNotNull);
+    await controller.confirm(refresh: () async {});
+    expect(controller.lastSubmitOutcome?.failed, isEmpty);
+    final fees = await controller.boundSession!.cache.query('financial_items');
+    expect(
+      fees.map((f) => f['charge_date'].toString().substring(0, 10)).toSet(),
+      {'2026-10-08', '2026-11-05', '2026-11-06'},
+    );
+    expect(
+      await controller.savePatientEdits(
+        'group-1',
+        controller.document!.draft!.version,
+        {
+          'img#2': {'chargeDate': '2026-11-08'},
+        },
+      ),
+      isNotNull,
+    );
+  });
+  test('患者草稿多十字分别保存象限和横线，续行重开保留且已发起后不能修改', () async {
+    final rows = [
+      _first.copyWith(tooth: const ToothCross(topLeft: '5', note: '卡环')),
+      _second.copyWith(
+        name: _first.name,
+        continuesPrevious: true,
+        tooth: const ToothCross(bottomRight: '5', note: '镶牙'),
+      ),
+    ];
+    final (controller, store) = await _controller(rows);
+    final doc = controller.document!;
+    expect(
+      doc.draft!.items.where((item) => item.kind == 'patient'),
+      hasLength(1),
+    );
+    final before = jsonEncode(
+      await controller.boundSession!.cache.query('patients'),
+    );
+    expect(
+      await controller.savePatientEdits('group-1', doc.draft!.version, {
+        'img#1': {
+          'tooth': {'topLeft': '6'},
+          'visitItem': '隐形义齿',
+        },
+        'img#2': {
+          'tooth': {'bottomRight': '4'},
+          'visitItem': '拔除',
+        },
+      }),
+      isNull,
+    );
+    await controller.resume('edit');
+    final restored = controller.document!;
+    final effective = applyPatientEdits(restored.rows, restored.patientEdits);
+    expect(effective[0].tooth!.topLeft, '6');
+    expect(effective[0].tooth!.note, '隐形义齿');
+    expect(effective[1].tooth!.bottomRight, '4');
+    expect(effective[1].tooth!.note, '拔除');
+    expect(
+      parseAiSession(store.snapshot)!.patientEdits.keys,
+      containsAll(['img#1', 'img#2']),
+    );
+    final tooth = restored.draft!.items.firstWhere(
+      (item) => item.kind == 'tooth',
+    );
+    tooth.operationId = 'pending-multiple-teeth';
+    expect(
+      await controller.savePatientEdits('group-1', restored.draft!.version, {
+        'img#2': {'visitItem': '不能覆盖已发起内容'},
+      }),
+      isNotNull,
+    );
+    expect(controller.toothRowsOf(tooth).last.visitItem, '拔除');
+    expect(
+      jsonEncode(await controller.boundSession!.cache.query('patients')),
+      before,
+    );
+    expect(await controller.boundSession!.cache.query('appointments'), isEmpty);
+  });
+  test('牙位横线内容调整后跨重建和重开保留，清空不恢复原识别且不写入业务库', () async {
+    final row = _first.copyWith(
+      tooth: const ToothCross(topLeft: '2', note: '卡环'),
+    );
+    final (controller, store) = await _controller([row, _second]);
+    final session = controller.boundSession!;
+    final before = jsonEncode(await session.cache.query('patients'));
+    DraftItem tooth() => controller.document!.draft!.items.firstWhere(
+      (item) => item.kind == 'tooth' && item.source.contains('第 1 行'),
+    );
+    await controller.savePatientEdits(
+      'group-1',
+      controller.document!.draft!.version,
+      {
+        'img#1': {'visitItem': '表单修改过的旧文字'},
+      },
+    );
+    expect(
+      await controller.saveToothEdits(tooth(), {
+        'img#1': {'note': '树脂充填'},
+      }),
+      isTrue,
+    );
+    expect(controller.toothRowsOf(tooth()).single.visitItem, '树脂充填');
+    expect(controller.toothRowsOf(tooth()).single.tooth!.note, '树脂充填');
+    expect(controller.document!.patientEdits['img#1']!['visitItem'], '树脂充填');
+    expect(tooth().fields['dentalJson'].toString(), contains('树脂充填'));
+    expect(
+      parseAiSession(store.snapshot)!.patientEdits['img#1']!['visitItem'],
+      '树脂充填',
+    );
+    await controller.resume('edit');
+    expect(controller.toothRowsOf(tooth()).single.tooth!.note, '树脂充填');
+    expect(
+      await controller.saveToothEdits(tooth(), {
+        'img#1': {'note': ''},
+      }),
+      isTrue,
+    );
+    await controller.resume('edit');
+    expect(controller.toothRowsOf(tooth()).single.visitItem, isNull);
+    expect(controller.toothRowsOf(tooth()).single.tooth!.note, '');
+    expect(controller.document!.rows.last.visitItem, _second.visitItem);
+    expect(jsonEncode(await session.cache.query('patients')), before);
+    expect(await session.cache.query('financial_items'), isEmpty);
+    expect(await session.cache.query('appointments'), isEmpty);
+    final locked = tooth()..operationId = 'pending-note-edit';
+    expect(
+      await controller.saveToothEdits(locked, {
+        'img#1': {'note': '禁止修改'},
+      }),
+      isFalse,
+    );
+    expect(controller.toothRowsOf(locked).single.tooth!.note, '');
+  });
+  test('人工清空治疗和支付方式不恢复旧文字；就诊本不带预约，已发起牙位不可修改', () async {
     final row =
         parseRecognition({
           'rows': [
@@ -384,12 +672,13 @@ void main() {
     expect(pendingChecks(charge), isNot(contains('payment')));
     final tooth = doc.draft!.items.firstWhere((item) => item.kind == 'tooth');
     expect(controller.toothRowsOf(tooth).single.tooth!.note, '');
-    final appointment = doc.draft!.items.firstWhere(
-      (item) => item.kind == 'appointment',
+    expect(
+      doc.draft!.items.where((item) => item.kind == 'appointment'),
+      isEmpty,
     );
-    appointment.operationId = 'pending-appointment';
+    tooth.operationId = 'pending-tooth';
     expect(await controller.confirmTooth(tooth), isFalse);
-    expect(controller.banner, contains('关联预约已发起保存'));
+    expect(controller.banner, contains('已发起保存'));
     expect(
       await controller.savePatientEdits('group-1', doc.draft!.version, {
         'img#2': {
@@ -551,6 +840,352 @@ void main() {
           )
           .first;
 
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('患者草稿分区同日单日期十字切换收费独立，320宽$scale倍字体', (tester) async {
+      final result = await openSheet(
+        tester,
+        rows: [
+          _first.copyWith(
+            tooth: const ToothCross(topLeft: '5'),
+            receivableText: '770',
+            receivedText: '0',
+          ),
+          _second.copyWith(
+            name: _first.name,
+            continuesPrevious: true,
+            tooth: const ToothCross(bottomRight: '5'),
+          ),
+        ],
+      );
+      tester.view.physicalSize = const Size(320, 900);
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.tap(find.text('编辑'));
+      await tester.pumpAndSettle();
+      final tab = find.byKey(const ValueKey('edit-tooth-tab-img#2'));
+      await tester.scrollUntilVisible(
+        tab.hitTestable(),
+        150,
+        scrollable: scrollable(),
+      );
+      expect(
+        find.byKey(const ValueKey('edit-img#1-visitDate')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('edit-img#2-visitDate')), findsNothing);
+      expect(find.text('十字 1'), findsOneWidget);
+      expect(find.text('十字 2'), findsOneWidget);
+      expect(find.text('当前十字 · 第1行'), findsOneWidget);
+      await tester.tap(tab);
+      await tester.pumpAndSettle();
+      expect(find.text('当前十字 · 第2行'), findsOneWidget);
+      expect(find.byKey(const ValueKey('edit-img#2-cross')), findsOneWidget);
+      expect(find.byKey(const ValueKey('edit-img#1-cross')), findsNothing);
+      final charge = find.byKey(const ValueKey('edit-img#2-chargeDate'));
+      await tester.scrollUntilVisible(
+        charge.hitTestable(),
+        150,
+        scrollable: scrollable(),
+      );
+      final group = find.byKey(const ValueKey('edit-charge-group'));
+      expect(
+        find.descendant(
+          of: group,
+          matching: find.byKey(const ValueKey('edit-img#1-receivableText')),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: group,
+          matching: find.byKey(const ValueKey('edit-img#2-receivableText')),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.widget<TextField>(charge).controller!.text, '2026-10-08');
+      await tester.enterText(charge, '2026-11-05');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextField>(
+              find.byKey(const ValueKey('edit-img#1-chargeDate')),
+            )
+            .controller!
+            .text,
+        '2026-10-08',
+      );
+      await tester.tap(find.text('保存草稿'));
+      await tester.pumpAndSettle();
+      final saved = (await result())!;
+      expect(saved['img#2']!['chargeDate'], '2026-11-05');
+      expect(saved['img#2']!.containsKey('visitDate'), isFalse);
+      expect(saved['img#1']!.containsKey('chargeDate'), isFalse);
+      expect(tester.takeException(), isNull);
+    });
+  }
+  testWidgets('患者草稿分区不同就诊日期分组，改牙位日期不改收费或其它日期组', (tester) async {
+    final result = await openSheet(
+      tester,
+      rows: [
+        _first.copyWith(
+          tooth: const ToothCross(topLeft: '5'),
+          receivableText: '770',
+          receivedText: '0',
+        ),
+        _second.copyWith(
+          name: _first.name,
+          continuesPrevious: true,
+          tooth: const ToothCross(bottomRight: '5'),
+        ),
+        const PaperRow(
+          imageId: 'img',
+          rowIndex: 3,
+          name: '患者甲',
+          visitDate: '2026-10-09',
+          visitItem: '复诊',
+          tooth: ToothCross(bottomLeft: '6'),
+        ),
+      ],
+    );
+    await tester.tap(find.text('编辑'));
+    await tester.pumpAndSettle();
+    final date = find.byKey(const ValueKey('edit-img#1-visitDate'));
+    await tester.scrollUntilVisible(
+      date.hitTestable(),
+      150,
+      scrollable: scrollable(),
+    );
+    await tester.enterText(date, '2026-11-01');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    final other = find.byKey(const ValueKey('edit-img#3-visitDate'));
+    await tester.scrollUntilVisible(
+      other.hitTestable(),
+      150,
+      scrollable: scrollable(),
+    );
+    expect(tester.widget<TextField>(other).controller!.text, '2026-10-09');
+    await tester.tap(find.text('保存草稿'));
+    await tester.pumpAndSettle();
+    final saved = (await result())!;
+    expect(saved['img#1']!['visitDate'], '2026-11-01');
+    expect(saved['img#2']!['visitDate'], '2026-11-01');
+    expect(saved['img#1']!['chargeDate'], '2026-10-08');
+    expect(saved['img#2']!['chargeDate'], '2026-10-08');
+    expect(saved['img#3'], isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('患者草稿分区新增收费默认就诊日期，各笔日期独立保存', (tester) async {
+    final result = await openSheet(tester, rows: const [_second]);
+    await tester.tap(find.text('编辑'));
+    await tester.pumpAndSettle();
+    final add = find.byKey(const ValueKey('addCharge-img#2'));
+    await tester.scrollUntilVisible(
+      add.hitTestable(),
+      160,
+      scrollable: scrollable(),
+    );
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    final date = find.byWidgetPredicate(
+      (w) =>
+          w is TextField &&
+          w.key is ValueKey<String> &&
+          (w.key as ValueKey<String>).value.startsWith('extra-') &&
+          (w.key as ValueKey<String>).value.endsWith('-chargeDate'),
+    );
+    await tester.scrollUntilVisible(
+      date.hitTestable(),
+      160,
+      scrollable: scrollable(),
+    );
+    expect(tester.widget<TextField>(date).controller!.text, '2026-10-08');
+    await tester.enterText(date, '2026-11-06');
+    final id = (tester.widget<TextField>(date).key as ValueKey<String>).value
+        .replaceFirst('-chargeDate', '');
+    await tester.enterText(find.byKey(ValueKey('$id-receivableText')), '30');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保存草稿'));
+    await tester.pumpAndSettle();
+    final saved = (await result())!;
+    expect(
+      ((saved['img#2']!['extras'] as List).single as Map)['chargeDate'],
+      '2026-11-06',
+    );
+    expect(saved['img#2']!.containsKey('visitDate'), isFalse);
+    expect(saved['img#2']!.containsKey('chargeDate'), isFalse);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('患者草稿多十字各自调整横线内容，清空第二个后保存互不覆盖', (tester) async {
+    final result = await openSheet(
+      tester,
+      rows: [
+        _first.copyWith(tooth: const ToothCross(topLeft: '5', note: '卡环')),
+        _second.copyWith(
+          name: _first.name,
+          continuesPrevious: true,
+          tooth: const ToothCross(bottomRight: '5', note: '镶牙'),
+        ),
+      ],
+    );
+    await tester.tap(find.text('编辑'));
+    await tester.pumpAndSettle();
+    for (final (ref, text) in [('img#1', '隐形义齿'), ('img#2', '')]) {
+      final tab = find.byKey(ValueKey('edit-tooth-tab-$ref'));
+      await tester.scrollUntilVisible(tab, 180, scrollable: scrollable());
+      await tester.pumpAndSettle();
+      await tester.tap(tab);
+      await tester.pumpAndSettle();
+      final cross = find.byKey(ValueKey('edit-$ref-cross'));
+      await tester.scrollUntilVisible(
+        cross.hitTestable(),
+        180,
+        scrollable: scrollable(),
+      );
+      await tester.tap(cross);
+      await tester.pumpAndSettle();
+      final note = find.byKey(ValueKey('tooth-adjust-note-$ref'));
+      await tester.scrollUntilVisible(
+        note.hitTestable(),
+        100,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.enterText(note, text);
+      await tester.tap(find.byKey(const ValueKey('tooth-adjust-save')));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.text('保存草稿'));
+    await tester.pumpAndSettle();
+    final saved = (await result())!;
+    expect(saved['img#1']!['visitItem'], '隐形义齿');
+    expect(saved['img#2']!['visitItem'], isNull);
+    expect(saved['img#1']!['tooth'], {
+      'topLeft': '5',
+      'topRight': '',
+      'bottomLeft': '',
+      'bottomRight': '',
+    });
+    expect(saved['img#2']!['tooth'], {
+      'topLeft': '',
+      'topRight': '',
+      'bottomLeft': '',
+      'bottomRight': '5',
+    });
+    expect(
+      saved.values.every((patch) => validatePatientPatch(patch) == null),
+      isTrue,
+    );
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('患者草稿多十字的手动新增牙位也能在调整页修改横线并保存', (tester) async {
+    final result = await openSheet(
+      tester,
+      rows: const [_first],
+      edits: const {
+        'img#1': {
+          'extras': [
+            {
+              'id': 'manual-tooth',
+              'kind': 'tooth',
+              'visitItem': '新增项目',
+              'tooth': {'bottomLeft': '6'},
+            },
+          ],
+        },
+      },
+    );
+    await tester.tap(find.text('编辑'));
+    await tester.pumpAndSettle();
+    final cross = find.byKey(const ValueKey('extra-manual-tooth-cross'));
+    final tab = find.byKey(const ValueKey('edit-tooth-tab-extra:manual-tooth'));
+    await tester.scrollUntilVisible(
+      tab.hitTestable(),
+      180,
+      scrollable: scrollable(),
+    );
+    await tester.tap(tab);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      cross.hitTestable(),
+      180,
+      scrollable: scrollable(),
+    );
+    await tester.tap(cross);
+    await tester.pumpAndSettle();
+    final note = find.byKey(
+      const ValueKey('tooth-adjust-note-extra:manual-tooth'),
+    );
+    expect(tester.widget<TextFormField>(note).initialValue, '新增项目');
+    await tester.scrollUntilVisible(
+      note.hitTestable(),
+      100,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.enterText(note, '补牙');
+    await tester.tap(find.byKey(const ValueKey('tooth-adjust-save')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保存草稿'));
+    await tester.pumpAndSettle();
+    final saved = (await result())!;
+    final extra = (saved['img#1']!['extras'] as List).single as Map;
+    expect(extra['visitItem'], '补牙');
+    expect((extra['tooth'] as Map)['bottomLeft'], '6');
+    expect((extra['tooth'] as Map).containsKey('note'), isFalse);
+    expect(validatePatientPatch(saved['img#1']!), isNull);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('患者草稿多十字取消内层调整不写回横线，锁定项目不提供编辑入口', (tester) async {
+    final result = await openSheet(tester, rows: const [_first]);
+    await tester.tap(find.text('编辑'));
+    await tester.pumpAndSettle();
+    final cross = find.byKey(const ValueKey('edit-img#1-cross'));
+    await tester.scrollUntilVisible(
+      cross.hitTestable(),
+      180,
+      scrollable: scrollable(),
+    );
+    await tester.tap(cross);
+    await tester.pumpAndSettle();
+    final note = find.byKey(const ValueKey('tooth-adjust-note-img#1'));
+    await tester.scrollUntilVisible(
+      note.hitTestable(),
+      100,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.enterText(note, '取消的内容');
+    await tester.tap(find.byKey(const ValueKey('tooth-adjust-cancel')));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const ValueKey('edit-img#1-visitItem')))
+          .controller!
+          .text,
+      '卡环',
+    );
+    await tester.tap(find.text('保存草稿'));
+    await tester.pumpAndSettle();
+    expect((await result())!['img#1'], isEmpty);
+    await openSheet(
+      tester,
+      rows: const [_first],
+      locks: const {
+        'img#1': {'visitItem'},
+      },
+    );
+    await tester.tap(find.text('编辑'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      cross.hitTestable(),
+      180,
+      scrollable: scrollable(),
+    );
+    await tester.tap(cross);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('tooth-adjust-note-img#1')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
   testWidgets('纸上年龄为空时显示空白并提示库中年龄，不保存 0；病历号只读不回传', (tester) async {
     final result = await openSheet(
       tester,
@@ -620,6 +1255,8 @@ void main() {
       final finder = find.byKey(ValueKey(key));
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pump();
+      tester.state<ScrollableState>(scrollable()).position.jumpTo(0);
+      await tester.pumpAndSettle();
       await tester.scrollUntilVisible(finder, 200, scrollable: scrollable());
       await tester.ensureVisible(finder);
       await tester.pumpAndSettle();
@@ -630,17 +1267,26 @@ void main() {
     await tapKey('addCharge-img#2');
     await tapKey('addAppointment-img#2');
     await tapKey('addTooth-img#2');
-    String extraKey(String suffix) {
-      final key = tester
-          .widgetList(find.byType(TextField))
-          .map((w) => w.key)
-          .whereType<ValueKey<String>>()
-          .map((k) => k.value)
-          .firstWhere((k) => k.startsWith('extra-') && k.endsWith(suffix));
-      return key;
+    Future<String> extraKey(String suffix) async {
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      tester.state<ScrollableState>(scrollable()).position.jumpTo(0);
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 40; i++) {
+        final keys = tester
+            .widgetList(find.byType(TextField))
+            .map((w) => w.key)
+            .whereType<ValueKey<String>>()
+            .map((key) => key.value)
+            .where((key) => key.startsWith('extra-') && key.endsWith(suffix));
+        if (keys.isNotEmpty) return keys.first;
+        await tester.drag(scrollable(), const Offset(0, -200));
+        await tester.pumpAndSettle();
+      }
+      throw StateError('没有找到新增条目 $suffix');
     }
 
-    final receivable = extraKey('-receivableText');
+    final receivable = await extraKey('-receivableText');
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pump();
     await tester.scrollUntilVisible(
@@ -664,7 +1310,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.descendant(of: chips, matching: find.text('支付宝')));
     await tester.pumpAndSettle();
-    final date = extraKey('-appointmentDate');
+    final date = await extraKey('-appointmentDate');
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pump();
     await tester.scrollUntilVisible(
@@ -676,10 +1322,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(ValueKey(date)), '2026-11-01');
     await tester.enterText(
-      find.byKey(ValueKey(extraKey('-appointmentItem'))),
+      find.byKey(ValueKey(await extraKey('-appointmentItem'))),
       '复诊',
     );
-    final toothItem = extraKey('-visitItem');
+    final toothItem = await extraKey('-visitItem');
     final toothId = toothItem.substring(
       'extra-'.length,
       toothItem.length - '-visitItem'.length,
@@ -727,7 +1373,7 @@ void main() {
     expect(await result(), isNull);
   });
 
-  test('附加收费、预约（带时间）、牙位进入草稿并按时间录入；移除后恢复，已发起的附加项锁定', () async {
+  test('就诊本附加收费和牙位正常录入，预约字段及附加预约不生成任务', () async {
     final (controller, store) = await _controller([_second]);
     var doc = controller.document!;
     expect(
@@ -744,10 +1390,28 @@ void main() {
     );
     expect(
       await controller.savePatientEdits('group-1', doc.draft!.version, {
+        'img#2': {'appointmentDate': '2026-11-02'},
+      }),
+      contains('未启用'),
+    );
+    expect(
+      await controller.savePatientEdits('group-1', doc.draft!.version, {
         'img#2': {
-          'appointmentDate': '2026-10-30',
-          'appointmentTime': '15:20',
-          'appointmentItem': '取模',
+          'extras': [
+            {
+              'id': 'a1',
+              'kind': 'appointment',
+              'appointmentDate': '2026-11-02',
+              'appointmentItem': '复诊',
+            },
+          ],
+        },
+      }),
+      contains('未启用'),
+    );
+    expect(
+      await controller.savePatientEdits('group-1', doc.draft!.version, {
+        'img#2': {
           'extras': [
             {
               'id': 'c1',
@@ -756,13 +1420,6 @@ void main() {
               'receivableText': '120',
               'receivedText': '100',
               'paymentMethod': '现金',
-            },
-            {
-              'id': 'a1',
-              'kind': 'appointment',
-              'appointmentDate': '2026-11-02',
-              'appointmentTime': '14:30',
-              'appointmentItem': '复诊',
             },
             {
               'id': 't1',
@@ -787,10 +1444,7 @@ void main() {
     expect(items.where((i) => i.kind == 'patient'), hasLength(1));
     expect(items.where((i) => i.kind == 'charge'), hasLength(2));
     final appointments = items.where((i) => i.kind == 'appointment').toList();
-    expect(
-      appointments.map((i) => i.fields['time']),
-      unorderedEquals(['15:20', '14:30']),
-    );
+    expect(appointments, isEmpty);
     final tooth = items.singleWhere((i) => i.kind == 'tooth');
     expect(tooth.fields['count'], 2);
     expect(items.first.source, 'img 第 2 行');
@@ -800,11 +1454,7 @@ void main() {
     final charges = await cache.query('financial_items', orderBy: 'id');
     expect(charges.map((c) => c['total_price']), unorderedEquals([500, 100]));
     final saved = await cache.query('appointments', orderBy: 'id');
-    expect(saved, hasLength(2));
-    expect(
-      saved.map((a) => '${a['appointment_time']}'.substring(0, 5)),
-      unorderedEquals(['15:20', '14:30']),
-    );
+    expect(saved, isEmpty);
     final patient = (await cache.query('patients')).single;
     expect('${patient['dental_condition'] ?? ''}', contains('12'));
     expect(jsonDecode(store.snapshot), isA<Map<String, dynamic>>());

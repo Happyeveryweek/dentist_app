@@ -1,10 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:mysql1/mysql1.dart';
-import 'package:path/path.dart' as path;
 import 'sync_protocol.dart';
 import 'sync_session_factory.dart';
 import 'sync_table_registry.dart';
+import 'backup_file_name.dart';
 
 /// Structured full protocol backup. Restoration only creates an empty isolated
 /// target; no DROP, TRUNCATE, overwrite or source write is performed.
@@ -71,8 +71,9 @@ class PrimaryArchiveService {
         }
         await _identity(db, source.database, expectedUuid);
         await db.query('COMMIT');
-        final file =
-            File(path.join(directory, 'primary_${newSyncHexId()}.json'));
+        final file = File(await nextBackupFilePath(
+            directory, 'primary', DateTime.now(),
+            extension: '.json'));
         await file.parent.create(recursive: true);
         final bytes = utf8.encode(jsonEncode(archive));
         await file.writeAsBytes(bytes, flush: true);

@@ -20,9 +20,19 @@ import '../theme/brand_skin.dart';
 import '../widgets/brand/brand_login_backdrop.dart';
 import '../widgets/brand/brand_login_hero.dart';
 import '../widgets/success_toast.dart';
+import '../config/app_defaults.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({Key? key}) : super(key: key);
+  const LoginScreen(
+      {Key? key,
+      this.startupStatus,
+      this.startupFailed = false,
+      this.onRetryStartup})
+      : super(key: key);
+
+  final String? startupStatus;
+  final bool startupFailed;
+  final VoidCallback? onRetryStartup;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -112,6 +122,7 @@ class _LoginScreenState extends State<LoginScreen>
 
   // 登录方法
   Future<void> _login() async {
+    if (widget.startupStatus != null) return;
     if (_formKey.currentState?.validate() != true) {
       return;
     }
@@ -245,13 +256,14 @@ class _LoginScreenState extends State<LoginScreen>
 
   @override
   Widget build(BuildContext context) {
-    final settings = Provider.of<SettingsProvider>(context);
     // 登录配色跟随五套外观主题。
     final skinPalette = BrandSkinPalette.fromTokens(
       context.tokens,
       textPrimary: context.colors.onSurface,
     );
-    final appName = settings.appName;
+    final appName = widget.startupStatus != null
+        ? defaultAppName
+        : Provider.of<SettingsProvider>(context).appName;
 
     return Scaffold(
       backgroundColor: skinPalette.washBottom,
@@ -420,6 +432,7 @@ class _LoginScreenState extends State<LoginScreen>
                   _buildFieldLabel(context, '用户名', skinPalette),
                   const SizedBox(height: 10),
                   TextFormField(
+                    enabled: widget.startupStatus == null,
                     controller: _usernameController,
                     decoration: _buildInputDecoration(
                       context,
@@ -438,6 +451,7 @@ class _LoginScreenState extends State<LoginScreen>
                   _buildFieldLabel(context, '密码', skinPalette),
                   const SizedBox(height: 10),
                   TextFormField(
+                    enabled: widget.startupStatus == null,
                     controller: _passwordController,
                     obscureText: _obscurePassword,
                     decoration: _buildInputDecoration(
@@ -476,6 +490,7 @@ class _LoginScreenState extends State<LoginScreen>
                         child: Checkbox(
                           value: _rememberPassword,
                           onChanged: (value) {
+                            if (widget.startupStatus != null) return;
                             setState(() {
                               _rememberPassword = value ?? false;
                             });
@@ -493,6 +508,7 @@ class _LoginScreenState extends State<LoginScreen>
                       const SizedBox(width: 10),
                       Clickable(
                         onTap: () {
+                          if (widget.startupStatus != null) return;
                           setState(() {
                             _rememberPassword = !_rememberPassword;
                           });
@@ -513,29 +529,47 @@ class _LoginScreenState extends State<LoginScreen>
                     _buildErrorMessage(context),
                   ],
                   SizedBox(height: 28 * layoutScale),
-                  Consumer<AppState>(
-                    builder: (context, appState, child) {
-                      return Column(
+                  if (widget.startupStatus != null)
+                    Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           _buildLoginButton(
-                            context,
-                            layoutScale,
-                            appState.isInitializing,
-                            appState.initializationStatus,
-                            skinPalette,
-                          ),
-                          SizedBox(height: 20 * layoutScale),
-                          _buildFooterStatus(
-                            context,
-                            appState,
-                            updateText,
-                            skinPalette,
-                          ),
-                        ],
-                      );
-                    },
-                  ),
+                              context, layoutScale, true, skinPalette),
+                          const SizedBox(height: 14),
+                          Semantics(
+                              liveRegion: true,
+                              child: Text(widget.startupStatus!,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                      color: widget.startupFailed
+                                          ? tokens.error
+                                          : skinPalette.heroMuted,
+                                      fontSize: 12,
+                                      height: 1.5))),
+                        ])
+                  else
+                    Consumer<AppState>(
+                      builder: (context, appState, child) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _buildLoginButton(
+                              context,
+                              layoutScale,
+                              appState.isInitializing,
+                              skinPalette,
+                            ),
+                            SizedBox(height: 20 * layoutScale),
+                            _buildFooterStatus(
+                              context,
+                              appState,
+                              updateText,
+                              skinPalette,
+                            ),
+                          ],
+                        );
+                      },
+                    ),
                 ],
               ),
             ),
@@ -550,7 +584,9 @@ class _LoginScreenState extends State<LoginScreen>
     double layoutScale,
     BrandSkinPalette skinPalette,
   ) {
-    final appName = Provider.of<SettingsProvider>(context).appName;
+    final appName = widget.startupStatus != null
+        ? defaultAppName
+        : Provider.of<SettingsProvider>(context).appName;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -758,7 +794,6 @@ class _LoginScreenState extends State<LoginScreen>
     BuildContext context,
     double layoutScale,
     bool isSystemInitializing,
-    String initializationStatus,
     BrandSkinPalette skinPalette,
   ) {
     final colors = context.colors;
@@ -777,7 +812,11 @@ class _LoginScreenState extends State<LoginScreen>
         ],
       ),
       child: ElevatedButton(
-        onPressed: (_isLoading || isSystemInitializing) ? null : _login,
+        onPressed: widget.startupFailed
+            ? widget.onRetryStartup
+            : (_isLoading || isSystemInitializing)
+                ? null
+                : _login,
         style: ElevatedButton.styleFrom(
           backgroundColor: Colors.transparent,
           foregroundColor: colors.onPrimary,
@@ -811,37 +850,39 @@ class _LoginScreenState extends State<LoginScreen>
                   ),
                 ],
               )
-            : isSystemInitializing
-                ? Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          color: colors.onPrimary,
-                          strokeWidth: 2.4,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Text(
-                        initializationStatus,
+            : widget.startupFailed
+                ? const Text('重新初始化')
+                : isSystemInitializing
+                    ? Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              color: colors.onPrimary,
+                              strokeWidth: 2.4,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Text(
+                            '初始化中…',
+                            style: TextStyle(
+                              fontSize: (16 * layoutScale).clamp(15.0, 17.0),
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 1,
+                            ),
+                          ),
+                        ],
+                      )
+                    : Text(
+                        '登录',
                         style: TextStyle(
                           fontSize: (16 * layoutScale).clamp(15.0, 17.0),
                           fontWeight: FontWeight.w700,
                           letterSpacing: 1,
                         ),
                       ),
-                    ],
-                  )
-                : Text(
-                    '登录',
-                    style: TextStyle(
-                      fontSize: (16 * layoutScale).clamp(15.0, 17.0),
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 1,
-                    ),
-                  ),
       ),
     );
   }

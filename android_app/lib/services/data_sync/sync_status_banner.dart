@@ -50,23 +50,30 @@ class _SyncStatusBannerState extends State<SyncStatusBanner> {
     final message =
         SyncRuntime.instance.configurationRequiresRestart
             ? '配置或副本已改变，请关闭并重启应用。'
-            : session == null
-            ? (SyncRuntime.instance.requiresConfiguredSession
-                ? 'MySQL 会话未就绪，已禁止使用旧数据源写入，请检查配置。'
-                : null)
-            : visibleBlock ??
-                (session.repairPending
-                    ? '同步恢复未完成，请前往同步维护继续处理。'
-                    : session.offline
-                    ? 'MySQL 主库离线，请检查网络；离线勿编辑上传'
-                    : null);
+            : SyncRuntime.instance.sessionInitializationError ??
+                (session == null
+                    ? null
+                    : visibleBlock ??
+                        (session.repairPending
+                            ? '同步恢复未完成，请前往同步维护继续处理。'
+                            : session.offline
+                            ? 'MySQL 主库离线，普通保存及 AI 录入已暂停'
+                            : null));
+    final emergencyMessage =
+        session?.emergencyOfflineEnabled == true
+            ? '应急离线录入中 · 数据尚未保存到 MySQL · 待回传 ${session!.emergencyPendingCount} 项'
+            : session?.replicaRefreshPending == true
+            ? '主库已保存，本地副本待更新，请前往同步页处理'
+            : null;
+    final displayMessage = emergencyMessage ?? message;
     final conflicts = session == null ? 0 : session.openConflicts;
-    if (message == null && conflicts == 0) return widget.child;
+    if (displayMessage == null && conflicts == 0) return widget.child;
     final colors = Theme.of(context).colorScheme;
     final isOffline =
         session?.offline == true &&
         visibleBlock == null &&
         session?.repairPending != true &&
+        SyncRuntime.instance.sessionInitializationError == null &&
         !SyncRuntime.instance.configurationRequiresRestart;
     Widget strip(
       String text,
@@ -131,11 +138,26 @@ class _SyncStatusBannerState extends State<SyncStatusBanner> {
             );
           },
         ),
-      if (message != null)
+      if (displayMessage != null)
         strip(
-          message,
+          displayMessage,
           isOffline ? colors.surface : colors.errorContainer,
           isOffline ? const Color(0xFF8A5A00) : colors.onErrorContainer,
+          action: session == null ? null : '前往同步页 ›',
+          onTap:
+              session == null
+                  ? null
+                  : () {
+                    final navigator =
+                        widget.navigatorKey?.currentState ??
+                        Navigator.maybeOf(context);
+                    if (navigator == null) return;
+                    navigator.push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => SyncMaintenancePage(session: session),
+                      ),
+                    );
+                  },
         ),
     ];
     // 顶条背景延伸进状态栏；子树去掉 top padding，避免与各页

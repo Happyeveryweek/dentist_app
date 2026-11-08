@@ -6,6 +6,7 @@ import '../../../theme/app_theme.dart';
 import '../../../utils/permission_utils.dart';
 import '../../../widgets/home_tab_scope.dart';
 import 'appointment_card.dart';
+import '../../../widgets/app_color_icon.dart';
 
 /// 今日预约区域组件
 class TodayAppointmentsSection extends StatelessWidget {
@@ -108,9 +109,8 @@ class TodayAppointmentsSection extends StatelessWidget {
                         color: AppTheme.primaryColor.withValues(alpha: 0.1),
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(
-                        Icons.event_available_rounded,
-                        color: AppTheme.primaryColor,
+                      child: const AppColorIcon(
+                        kind: AppColorIconKind.calendar,
                         size: 40,
                       ),
                     ),

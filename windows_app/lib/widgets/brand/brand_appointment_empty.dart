@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../theme/brand_skin.dart';
 import '../../theme/theme_context_extensions.dart';
 import 'dental_decor_painter.dart';
+import 'brand_color_icon.dart';
 
 /// 今日预约空态：虚线圆环 + 牙椅插画 + 漂浮牙科装饰（对齐原型）。
 class BrandAppointmentEmpty extends StatelessWidget {
@@ -17,7 +18,6 @@ class BrandAppointmentEmpty extends StatelessWidget {
       textPrimary: Theme.of(context).colorScheme.onSurface,
     );
     final ringFill = [palette.orbC, palette.chipIconBg];
-    final chairColor = palette.decorAlt;
 
     return Stack(
       key: const ValueKey('brand-appointment-empty'),
@@ -52,13 +52,11 @@ class BrandAppointmentEmpty extends StatelessWidget {
                   painter: _DashedCirclePainter(
                     color: palette.decor.withValues(alpha: 0.7),
                   ),
-                  child: Center(
+                  child: const Center(
                     child: SizedBox(
                       width: 44,
                       height: 44,
-                      child: CustomPaint(
-                        painter: _ChairPainter(color: chairColor),
-                      ),
+                      child: BrandColorIcon(kind: BrandColorIconKind.chair),
                     ),
                   ),
                 ),
@@ -114,29 +112,5 @@ class _DashedCirclePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _DashedCirclePainter oldDelegate) =>
-      oldDelegate.color != color;
-}
-
-class _ChairPainter extends CustomPainter {
-  const _ChairPainter({required this.color});
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final stroke = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.2
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    canvas.save();
-    canvas.translate(size.width / 2, size.height / 2);
-    canvas.scale(size.shortestSide / 72);
-    DentalMotifs.chair(canvas, stroke);
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(covariant _ChairPainter oldDelegate) =>
       oldDelegate.color != color;
 }

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>安卓病历录入 · HTML 设计稿</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="../android_patient_statistics_redesign/icons.js" defer></script>
+  <script src="prototype.js" defer></script>
+</head>
+<body>
+  <main class="studio">
+    <header class="studio-header">
+      <div>
+        <p class="eyebrow">患者管理 / ANDROID</p>
+        <h1>把一次就诊，清楚地记录下来。</h1>
+        <p class="intro">病历录入五步与选择弹层重设计。沿用患者青绿色，统一字段、选择状态和底部操作。</p>
+      </div>
+      <div class="draft-stamp">HTML 设计稿<span>示例数据 · Flutter 已实施</span></div>
+    </header>
+
+    <nav class="preview-controls" aria-label="选择预览页面">
+      <div class="view-tabs">
+        <button type="button" data-view="all" aria-pressed="true">五页总览</button>
+        <button type="button" data-view="0" aria-pressed="false">基本信息</button>
+        <button type="button" data-view="1" aria-pressed="false">既往史</button>
+        <button type="button" data-view="2" aria-pressed="false">牙科检查</button>
+        <button type="button" data-view="3" aria-pressed="false">诊断治疗</button>
+        <button type="button" data-view="4" aria-pressed="false">医嘱与保存</button>
+      </div>
+      <div class="demo-tools">
+        <button type="button" data-demo="example">还原示例</button>
+        <button type="button" data-demo="empty">查看空表单</button>
+      </div>
+    </nav>
+
+    <div class="sheet-shortcuts" aria-label="选择弹层预览">
+      <span>直接看弹层</span>
+      <button type="button" data-preview-sheet="treatment">治疗方案模板</button>
+      <button type="button" data-preview-sheet="notes">医嘱模板</button>
+      <button type="button" data-preview-sheet="systemic">疾病选择</button>
+      <button type="button" data-preview-sheet="allergy">过敏史选择</button>
+      <button type="button" data-preview-sheet="teeth">牙齿记录关联</button>
+      <button type="button" data-preview-sheet="date">病历日期</button>
+    </div>
+
+    <div class="screens" id="screens" aria-label="五个病历录入步骤"></div>
+
+    <footer class="studio-footer">
+      <strong>交互范围</strong>
+      可切换步骤、编辑示例、选择疾病及子类型、关联牙齿记录、搜索与预览模板、取消或应用选择、查看摘要并演示保存。
+      内容只保留在本页内存中，不连接诊所数据库，不保存真实病历。统一主次按钮均为 48 px 高、10 px 圆角。
+      按要求未运行浏览器，当前未做浏览器视觉验收。
+    </footer>
+  </main>
+</body>
+</html>

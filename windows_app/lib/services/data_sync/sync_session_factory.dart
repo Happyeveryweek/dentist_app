@@ -6,6 +6,8 @@ import 'package:path/path.dart' as path;
 import 'package:sqflite/sqflite.dart';
 
 import 'mysql_primary_store.dart';
+import 'mysql_replica_path.dart';
+import 'replica_initialization_files.dart';
 import 'patient_sync_session.dart';
 import 'primary_store.dart';
 import 'reconnecting_primary_store.dart';
@@ -157,8 +159,10 @@ class SyncSessionFactory {
   static Future<String> Function(String reference)? readCredential;
   static String? standaloneSqlitePath;
   static String? configurationWarning;
+
   /// True when sync_profile_v2.json is missing — show first-run wizard, not diagnostics.
   static bool firstRunRequired = false;
+
   /// True when a profile exists but the session/structure cannot open.
   static bool diagnosticRequired = false;
 
@@ -232,11 +236,15 @@ class SyncSessionFactory {
     MysqlConnectionOpener? openMysql,
   }) async {
     final registry = SyncTableRegistry.instance;
-    final cachePath = path.join(
-      profile.dataDirectory,
-      'mysql_cache',
-      profile.databaseUuid,
-      'cache_v1.sqlite',
+    if (profile.primaryKind == 'mysql') {
+      await recoverReplicaInitialization(
+          profile.dataDirectory, profile.databaseUuid,
+          deviceId: profile.deviceId);
+    }
+    final cachePath = await resolveMysqlReplicaPath(
+      dataDirectory: profile.dataDirectory,
+      databaseUuid: profile.databaseUuid,
+      databaseName: profile.mysql?.database,
     );
     final PrimaryStore store;
     if (profile.primaryKind == 'mysql') {

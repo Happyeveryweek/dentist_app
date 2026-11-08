@@ -16,6 +16,7 @@ import '../features/ai_assistant/screens/assistant_screen.dart';
 import '../features/ai_assistant/widgets/assistant_fab.dart';
 import '../widgets/unified_page_header.dart';
 import '../widgets/home_tab_scope.dart';
+import '../widgets/app_color_icon.dart';
 
 class HomeScreen extends StatefulWidget {
   final int initialIndex;
@@ -149,31 +150,31 @@ class _HomeScreenState extends State<HomeScreen> {
                         mainAxisAlignment: MainAxisAlignment.spaceAround,
                         children: [
                           _buildNavItem(
-                            icon: Icons.dashboard_rounded,
+                            icon: AppColorIconKind.dashboard,
                             label: '仪表盘',
                             index: 0,
                             color: AppTheme.pageDashboard,
                           ),
                           _buildNavItem(
-                            icon: Icons.people_rounded,
+                            icon: AppColorIconKind.patients,
                             label: '患者',
                             index: 1,
                             color: AppTheme.pagePatient,
                           ),
                           _buildNavItem(
-                            icon: Icons.calendar_month_rounded,
+                            icon: AppColorIconKind.calendar,
                             label: '预约',
                             index: 2,
                             color: AppTheme.pageAppointment,
                           ),
                           _buildNavItem(
-                            icon: Icons.business_center_rounded,
+                            icon: AppColorIconKind.business,
                             label: '业务',
                             index: 3,
                             color: AppTheme.pageBusiness,
                           ),
                           _buildNavItem(
-                            icon: Icons.settings_rounded,
+                            icon: AppColorIconKind.settings,
                             label: '设置',
                             index: 4,
                             color: AppTheme.pageSettings,
@@ -193,7 +194,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildNavItem({
-    required IconData icon,
+    required AppColorIconKind icon,
     required String label,
     required int index,
     required Color color,
@@ -222,10 +223,10 @@ class _HomeScreenState extends State<HomeScreen> {
                           : Colors.transparent,
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: Icon(
-                  icon,
+                child: AppColorIcon(
+                  kind: icon,
                   size: isSelected ? 26 : 24,
-                  color: isSelected ? color : Colors.grey.shade600,
+                  muted: !isSelected,
                 ),
               ),
               const SizedBox(height: 4),
@@ -383,7 +384,7 @@ class BusinessManagementTabs extends StatelessWidget {
     return Row(
       children: [
         _buildCompactTab(
-          icon: Icons.account_balance_wallet_rounded,
+          icon: AppColorIconKind.finance,
           label: '财务',
           index: 0,
           selected: selectedIndex == 0,
@@ -391,7 +392,7 @@ class BusinessManagementTabs extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         _buildCompactTab(
-          icon: Icons.shopping_cart_rounded,
+          icon: AppColorIconKind.purchase,
           label: '采购',
           index: 1,
           selected: selectedIndex == 1,
@@ -399,7 +400,7 @@ class BusinessManagementTabs extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         _buildCompactTab(
-          icon: Icons.inventory_2_rounded,
+          icon: AppColorIconKind.materials,
           label: '材料',
           index: 2,
           selected: selectedIndex == 2,
@@ -410,7 +411,7 @@ class BusinessManagementTabs extends StatelessWidget {
   }
 
   Widget _buildCompactTab({
-    required IconData icon,
+    required AppColorIconKind icon,
     required String label,
     required int index,
     required bool selected,
@@ -449,11 +450,7 @@ class BusinessManagementTabs extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(
-                icon,
-                size: 20,
-                color: isSelected ? color : Colors.grey.shade600,
-              ),
+              AppColorIcon(kind: icon, size: 20, muted: !isSelected),
               const SizedBox(width: 6),
               Text(
                 label,

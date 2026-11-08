@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:dentist_app/services/data_sync/primary_store.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -279,6 +280,7 @@ void main() {
     });
 
     test('后台拉取了其他设备的新版本，保存仍使用表单原版本并报告冲突', () async {
+      fixture.transport.disconnected = false;
       session.offline = false;
       final id = await fixture.createPatient();
       final row = (await cache.query('patients')).single;
@@ -286,7 +288,7 @@ void main() {
         session,
         displayedRows: {'patients:$id': row},
       );
-      final primary = session.store as SqlitePrimaryStore;
+      final primary = fixture.transport.delegate;
       await primary.database.transaction((txn) async {
         await txn.update(
           'patients',
@@ -333,6 +335,7 @@ void main() {
         session,
         displayedRows: {'patients:$id': row},
       );
+      fixture.transport.disconnected = false;
       session.offline = false;
       expect((await session.synchronize()).ok, isTrue);
       final actual = await session.resolvePatientId(id);
@@ -414,10 +417,27 @@ void main() {
 
 const _stamp = '2026-10-26 09:00:00';
 
+class _OutageStore implements PrimaryStore {
+  _OutageStore(this.delegate);
+  final SqlitePrimaryStore delegate;
+  bool disconnected = false;
+  @override
+  Future<T> readCommitted<T>(Future<T> Function(PrimaryTransaction tx) action) {
+    if (disconnected) throw const SocketException('explicit test outage');
+    return delegate.readCommitted(action);
+  }
+
+  @override
+  Future<T> repeatableRead<T>(
+    Future<T> Function(PrimaryTransaction tx) action,
+  ) => delegate.repeatableRead(action);
+}
+
 class _Fixture {
-  _Fixture(this.root, this.session);
+  _Fixture(this.root, this.session, this.transport);
   final Directory root;
   final PatientSyncSession session;
+  final _OutageStore transport;
 
   static Future<_Fixture> open() async {
     final root = await Directory.systemTemp.createTemp('scoped-edit-snapshot-');
@@ -442,12 +462,25 @@ class _Fixture {
       }),
     );
     SyncRuntime.instance.configurationRequiresRestart = false;
-    final session =
+    final opened =
         await SyncSessionFactory.attachFromConfigDirectory(config.path)
             as PatientSyncSession;
+    final transport = _OutageStore(opened.store as SqlitePrimaryStore);
+    final session = PatientSyncSession(
+      store: transport,
+      cache: opened.cache,
+      databaseUuid: opened.databaseUuid,
+      deviceId: opened.deviceId,
+      actorUserId: 1,
+      registry: opened.registry,
+      reconnectSeconds: 30,
+    );
+    await session.restoreLocalState();
+    SyncRuntime.instance.bindSession(session);
     expect((await session.recoverAfterAuthentication(1)).ok, isTrue);
-    session.markOffline('隔离测试');
-    return _Fixture(root, session);
+    transport.disconnected = true;
+    await session.enableEmergencyOffline();
+    return _Fixture(root, session, transport);
   }
 
   PatientSyncSession reader(Database cache) => PatientSyncSession(
@@ -518,6 +551,7 @@ class _Fixture {
 
   Future<void> close() async {
     await SyncRuntime.instance.releaseSession();
+    await transport.delegate.database.close();
     await root.delete(recursive: true);
   }
 }

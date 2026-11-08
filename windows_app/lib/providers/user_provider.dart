@@ -1,5 +1,7 @@
 import '../services/data_sync/replica_provider_mixin.dart';
 import '../services/data_sync/replica_data_sources.dart';
+import '../services/data_sync/patient_sync_session.dart';
+import '../services/data_sync/sync_runtime.dart';
 import 'package:flutter/material.dart';
 
 import '../models/user.dart';
@@ -404,6 +406,8 @@ class UserProvider extends ChangeNotifier with ReplicaProviderMixin {
 
   /// 清除当前登录会话及用户、权限缓存。
   Future<void> clearSession() async {
+    final session = SyncRuntime.instance.session;
+    if (session is PatientSyncSession) session.revokeWriteAuthentication();
     _currentUser = null;
     _cacheHelper.clearCache();
     _cacheHelper.clearPermissionsCache();

@@ -61,8 +61,10 @@ class DentalQuadrantSelector extends StatelessWidget {
                           fit: BoxFit.scaleDown,
                           child: Text(
                             text.isEmpty ? (active ? '点选牙位' : '—') : text,
+                            maxLines: 1,
+                            softWrap: false,
                             style: TextStyle(
-                              fontSize: text.isEmpty ? 14 : 26,
+                              fontSize: text.isEmpty ? 14 : 20,
                               fontWeight: FontWeight.w600,
                               color:
                                   text.isEmpty

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:dentist_app/services/data_sync/write_entry_guard.dart';
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -16,8 +17,7 @@ import '../../../utils/datetime_formatter.dart';
 import '../../../utils/permission_utils.dart';
 import '../../../widgets/modern_date_picker.dart';
 import '../../medical_records/utils/dental_condition_integration.dart';
-import '../../medical_records/widgets/allergy_selection_widget.dart';
-import '../../medical_records/widgets/disease_selection_widget.dart';
+import 'medical_record_editor_widgets.dart';
 
 /// 安卓病历添加/编辑：对齐 Windows MedicalRecordFormDialog 能力
 ///（分步字段、疾病/过敏模板选择、牙齿状况关联、常用语模板、必填校验）。
@@ -39,6 +39,11 @@ class PatientMedicalRecordForm extends StatefulWidget {
 class _PatientMedicalRecordFormState extends State<PatientMedicalRecordForm>
     with ReplicaFormMixin<PatientMedicalRecordForm>, TickerProviderStateMixin {
   late final TabController _tabs;
+  final Set<int> _completedSteps = {};
+  int _previousStep = 0;
+  String? _initialFingerprint;
+  bool _allowPop = false;
+  bool _confirmingLeave = false;
   final _recordNumberController = TextEditingController();
   final _chiefComplaintController = TextEditingController();
   final _presentIllnessController = TextEditingController();
@@ -73,8 +78,16 @@ class _PatientMedicalRecordFormState extends State<PatientMedicalRecordForm>
     super.initState();
     _tabs = TabController(length: 5, vsync: this);
     _tabs.addListener(() {
-      if (!_tabs.indexIsChanging && mounted) setState(() {});
+      if (!mounted) return;
+      if (_tabs.index != _previousStep) {
+        if (_stepReady(_previousStep)) _completedSteps.add(_previousStep);
+        _previousStep = _tabs.index;
+      }
+      setState(() {});
     });
+    for (final controller in _textControllers) {
+      controller.addListener(_fieldsChanged);
+    }
     final record = widget.record;
     _date = record?.recordDate ?? DateTime.now();
     // Load local templates first, then capture edit snapshot (avoid cache_v1 lock)
@@ -116,6 +129,7 @@ class _PatientMedicalRecordFormState extends State<PatientMedicalRecordForm>
 
     // 2) capture edit baseline after template reads
     if (!mounted) return;
+    _initialFingerprint = _fingerprint();
     final editId = record?.id;
     initializeReplicaEdit(
       displayedRows: {
@@ -331,6 +345,7 @@ class _PatientMedicalRecordFormState extends State<PatientMedicalRecordForm>
   }
 
   Future<void> _save() async {
+    if (!allowWriteEntry(context)) return;
     if (_busy) return;
     final allowed = await PermissionUtils.canEdit(context, 'medical_records');
     if (!mounted) return;
@@ -446,520 +461,901 @@ class _PatientMedicalRecordFormState extends State<PatientMedicalRecordForm>
     });
   }
 
+  List<TextEditingController> get _textControllers => [
+    _recordNumberController,
+    _chiefComplaintController,
+    _presentIllnessController,
+    _oralExaminationController,
+    _diagnosisController,
+    _treatmentPlanController,
+    _notesController,
+    _customSystemicDiseaseController,
+    _customDentalDiseaseController,
+    _customAllergyController,
+  ];
+
+  bool _stepReady(int index) => switch (index) {
+    0 =>
+      _chiefComplaintController.text.trim().isNotEmpty &&
+          _presentIllnessController.text.trim().isNotEmpty,
+    3 =>
+      _diagnosisController.text.trim().isNotEmpty &&
+          _treatmentPlanController.text.trim().isNotEmpty,
+    _ => true,
+  };
+
+  void _fieldsChanged() {
+    if (!mounted) return;
+    setState(() => _completedSteps.removeWhere((step) => !_stepReady(step)));
+  }
+
+  String _fingerprint() {
+    List<String> sorted(Set<String> values) => values.toList()..sort();
+    return jsonEncode([
+      for (final c in _textControllers) c.text,
+      _date.toIso8601String(),
+      _doctorName,
+      sorted(_selectedSystemicDiseases),
+      sorted(_selectedDentalDiseases),
+      sorted(_selectedAllergies),
+      sorted(_selectedDentalConditionDates),
+    ]);
+  }
+
+  bool get _dirty =>
+      _initialFingerprint != null && _initialFingerprint != _fingerprint();
+
+  Future<void> _confirmLeave() async {
+    if (_busy || _confirmingLeave) return;
+    _confirmingLeave = true;
+    final leave = await confirmMedicalRecordAction(
+      context,
+      title: '离开病历录入？',
+      description: '尚有未保存的修改',
+      confirmLabel: '放弃并离开',
+    );
+    _confirmingLeave = false;
+    if (!mounted || !leave) return;
+    setState(() => _allowPop = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Navigator.pop(context);
+    });
+  }
+
+  Future<void> _requestSave() async {
+    if (!_stepReady(0) || !_stepReady(3)) {
+      _tabs.animateTo(!_stepReady(0) ? 0 : 3);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('请补全主诉、现病史、诊断结论和治疗方案')));
+      return;
+    }
+    final confirmed = await confirmMedicalRecordAction(
+      context,
+      title: '确认保存病历',
+      description:
+          '患者：${widget.patient.name} · ${DateFormat('yyyy-MM-dd').format(_date)}',
+      confirmLabel: '确认保存',
+    );
+    if (confirmed && mounted) await _save();
+  }
+
   Future<void> _pickClinicalTemplate({
     required String title,
     required List<Map<String, Object?>> rows,
     required void Function(Map<String, Object?>) onPick,
   }) async {
-    if (rows.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('当前没有文本模板，请先在 Windows 导入或维护')),
-      );
-      return;
-    }
-    final selected = await showModalBottomSheet<Map<String, Object?>>(
+    final selected = await showPickerSheet<Map<String, Object?>>(
       context: context,
-      isScrollControlled: true,
       builder:
-          (context) => SafeArea(
-            child: SizedBox(
-              height: MediaQuery.sizeOf(context).height * .7,
-              child: Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: ListView(
-                      children: [
-                        for (final row in rows)
-                          ListTile(
-                            title: Text(row['title'] as String? ?? ''),
-                            subtitle: Text(
-                              row['content'] as String? ?? '',
-                              maxLines: 3,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            onTap: () => Navigator.pop(context, row),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          (_) => MedicalRecordTemplateSheet(
+            title: title,
+            rows: rows,
+            append: title.contains('医嘱'),
           ),
     );
     if (selected != null && mounted) onPick(selected);
   }
 
-  Widget _sectionHeader(String title, String subtitle, IconData icon) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, color: AppTheme.primaryColor),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
+  Future<void> _chooseConditions(
+    String title,
+    Map<String, List<String>> options,
+    Set<String> selected,
+    void Function(Set<String>) onSelected, {
+    Map<String, String> labels = const {},
+    bool allowNone = false,
+  }) async {
+    final result = await showPickerSheet<Set<String>>(
+      context: context,
+      builder:
+          (_) => MedicalRecordChoiceSheet(
+            title: title,
+            options: options,
+            selected: selected,
+            labels: labels,
+            allowNone: allowNone,
           ),
-        ],
-      ),
     );
+    if (result != null && mounted) setState(() => onSelected(result));
   }
+
+  Widget _heading(String title, String description) => Padding(
+    padding: const EdgeInsets.only(bottom: 16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          description,
+          style: TextStyle(
+            fontSize: 12,
+            height: 1.7,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _page(List<Widget> children) => ListView(
+    padding: const EdgeInsets.fromLTRB(16, 18, 16, 20),
+    children: children,
+  );
 
   Widget _field({
     required TextEditingController controller,
     required String label,
     required String hint,
-    required IconData icon,
-    int maxLines = 3,
-    bool enabled = true,
-  }) {
-    return TextField(
-      controller: controller,
-      enabled: enabled && !_busy,
-      minLines: 1,
-      maxLines: maxLines,
-      decoration: InputDecoration(
-        labelText: label,
-        hintText: hint,
-        prefixIcon: Icon(icon),
-        border: const OutlineInputBorder(),
-        alignLabelWithHint: maxLines > 1,
+    int maxLines = 4,
+    int minLines = 3,
+    bool requiredField = false,
+  }) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        '$label${requiredField ? ' *' : ''}',
+        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
       ),
-    );
-  }
+      const SizedBox(height: 8),
+      TextField(
+        controller: controller,
+        enabled: !_busy,
+        minLines: maxLines == 1 ? 1 : minLines,
+        maxLines: maxLines,
+        decoration: InputDecoration(
+          hintText: hint,
+          filled: true,
+          fillColor: MedicalRecordUi.field,
+          contentPadding: const EdgeInsets.all(12),
+          hintStyle: TextStyle(
+            fontSize: 13,
+            color: Theme.of(context).hintColor,
+          ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: MedicalRecordUi.border),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: MedicalRecordUi.border),
+          ),
+        ),
+        style: const TextStyle(fontSize: 14, height: 1.65),
+      ),
+    ],
+  );
 
-  Widget _basicInfoStep() {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        _sectionHeader('基本信息', '填写病历编号、日期与主诉现病史', Icons.info_outline),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('病历日期'),
-          subtitle: Text(DateFormat('yyyy-MM-dd').format(_date)),
-          trailing: const Icon(Icons.calendar_today_outlined),
-          onTap: _busy ? null : _pickDate,
-        ),
-        const SizedBox(height: 8),
-        _field(
-          controller: _recordNumberController,
-          label: '病历编号',
-          hint: '自动生成，可修改',
-          icon: Icons.tag,
-          maxLines: 1,
-        ),
-        const SizedBox(height: 8),
-        InputDecorator(
-          decoration: const InputDecoration(
-            labelText: '接诊医生',
-            border: OutlineInputBorder(),
-            prefixIcon: Icon(Icons.person_outline),
-          ),
-          child: Text(_doctorName.isEmpty ? '未设置' : _doctorName),
-        ),
-        const SizedBox(height: 12),
-        _field(
-          controller: _chiefComplaintController,
-          label: '主诉',
-          hint: '患者主要不适或就诊原因',
-          icon: Icons.record_voice_over_outlined,
-          maxLines: 3,
-        ),
-        const SizedBox(height: 12),
-        _field(
-          controller: _presentIllnessController,
-          label: '现病史',
-          hint: '本次发病经过与相关情况',
-          icon: Icons.timeline,
-          maxLines: 5,
-        ),
-      ],
-    );
-  }
-
-  Widget _historyStep() {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        _sectionHeader('既往史和过敏史', '请选择患者的疾病史和过敏史', Icons.history_edu_rounded),
-        if (!_templatesLoaded)
-          const Padding(
-            padding: EdgeInsets.all(24),
-            child: Center(child: CircularProgressIndicator()),
-          )
-        else ...[
-          DiseaseSelectionWidget(
-            title: '全身疾病既往史',
-            icon: Icons.health_and_safety_rounded,
-            diseases: _systemicDiseaseOptions,
-            selectedDiseases: _selectedSystemicDiseases,
-            customController: _customSystemicDiseaseController,
-            onSelectionChanged:
-                (v) => setState(() => _selectedSystemicDiseases = v),
-            hasEditPermission: !_busy,
-          ),
-          const SizedBox(height: 24),
-          DiseaseSelectionWidget(
-            title: '口腔疾病既往史',
-            icon: Icons.medical_services_rounded,
-            diseases: _dentalDiseaseOptions,
-            selectedDiseases: _selectedDentalDiseases,
-            customController: _customDentalDiseaseController,
-            onSelectionChanged:
-                (v) => setState(() => _selectedDentalDiseases = v),
-            hasEditPermission: !_busy,
-          ),
-          const SizedBox(height: 24),
-          AllergySelectionWidget(
-            allergyOptions: _allergyOptions,
-            selectedAllergies: _selectedAllergies,
-            customController: _customAllergyController,
-            templatesLoaded: _templatesLoaded,
-            hasEditPermission: !_busy,
-            onAllergyChanged: (v) => setState(() => _selectedAllergies = v),
-          ),
-        ],
-      ],
-    );
-  }
-
-  Widget _examStep() {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        _sectionHeader(
-          '牙科专业检查',
-          '记录口腔检查结果并关联牙齿状况',
-          Icons.medical_services_rounded,
-        ),
-        if (!_templatesLoaded)
-          const Padding(
-            padding: EdgeInsets.all(24),
-            child: Center(child: CircularProgressIndicator()),
-          )
-        else
-          DiseaseSelectionWidget(
-            title: '牙科疾病',
-            icon: Icons.healing_rounded,
-            diseases: _dentalDiseaseOptions,
-            selectedDiseases: _selectedDentalDiseases,
-            customController: _customDentalDiseaseController,
-            onSelectionChanged:
-                (v) => setState(() => _selectedDentalDiseases = v),
-            hasEditPermission: !_busy,
-            accentColor: AppTheme.secondaryColor,
-          ),
-        const SizedBox(height: 16),
-        _field(
-          controller: _oralExaminationController,
-          label: '口腔检查记录',
-          hint: '详细记录口腔检查发现的问题',
-          icon: Icons.visibility_rounded,
-          maxLines: 5,
-        ),
-        const SizedBox(height: 16),
-        Text(
-          '关联牙齿状况',
-          style: TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w600,
-            color: Theme.of(context).colorScheme.onSurface,
-          ),
-        ),
-        const SizedBox(height: 8),
-        CheckboxListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('无关联牙齿状况'),
-          value: _selectedDentalConditionDates.isEmpty,
-          onChanged:
-              _busy
-                  ? null
-                  : (v) {
-                    if (v == true) {
-                      setState(() => _selectedDentalConditionDates.clear());
-                    }
-                  },
-        ),
-        if (_availableDentalConditionDates.isEmpty)
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: AppTheme.warningColor.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: const Text('该患者暂无牙齿状况记录'),
-          )
-        else
-          ..._availableDentalConditionDates.map(
-            (date) => CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(
-                '牙齿状况记录 - ${DentalConditionIntegration.formatDateForDisplay(date)}',
-              ),
-              value: _selectedDentalConditionDates.contains(date),
-              onChanged:
-                  _busy
-                      ? null
-                      : (v) {
-                        setState(() {
-                          if (v == true) {
-                            _selectedDentalConditionDates.add(date);
-                          } else {
-                            _selectedDentalConditionDates.remove(date);
-                          }
-                        });
-                      },
-            ),
-          ),
-      ],
-    );
-  }
-
-  Widget _diagnosisStep() {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        _sectionHeader('诊断和治疗', '记录诊断结论和治疗方案', Icons.assignment_rounded),
-        _field(
-          controller: _diagnosisController,
-          label: '诊断结论',
-          hint: '根据检查结果给出明确的诊断',
-          icon: Icons.assignment_turned_in_rounded,
-          maxLines: 4,
-        ),
-        const SizedBox(height: 12),
-        _field(
-          controller: _treatmentPlanController,
-          label: '治疗方案',
-          hint: '详细描述治疗计划和步骤',
-          icon: Icons.healing_rounded,
-          maxLines: 5,
-        ),
-        Align(
-          alignment: Alignment.centerRight,
-          child: TextButton.icon(
-            onPressed:
-                _busy
-                    ? null
-                    : () => _pickClinicalTemplate(
-                      title: '选择治疗方案模板',
-                      rows: _treatmentTemplates,
-                      onPick: _applyTreatmentTemplate,
-                    ),
-            icon: const Icon(Icons.playlist_add_check),
-            label: const Text('选择治疗方案模板'),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _notesStep() {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        _sectionHeader('注意事项和医嘱', '记录特殊注意事项和医嘱', Icons.note_add_rounded),
-        _field(
-          controller: _notesController,
-          label: '注意事项和医嘱',
-          hint: '记录患者需要注意的事项、用药指导、复诊安排等',
-          icon: Icons.note_rounded,
-          maxLines: 6,
-        ),
-        Align(
-          alignment: Alignment.centerRight,
-          child: TextButton.icon(
-            onPressed:
-                _busy
-                    ? null
-                    : () => _pickClinicalTemplate(
-                      title: '选择医嘱模板',
-                      rows: _notesTemplates,
-                      onPick: _applyNotesTemplate,
-                    ),
-            icon: const Icon(Icons.playlist_add),
-            label: const Text('选择医嘱模板'),
-          ),
-        ),
-        const SizedBox(height: 16),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  '病历摘要',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
-                ),
-                const SizedBox(height: 8),
-                _summary('病历编号', _recordNumberController.text),
-                _summary('日期', DateFormat('yyyy-MM-dd').format(_date)),
-                _summary('医生', _doctorName),
-                _summary('主诉', _chiefComplaintController.text),
-                _summary('诊断', _diagnosisController.text),
-                _summary(
-                  '牙齿状况',
-                  _selectedDentalConditionDates.isEmpty
-                      ? '无'
-                      : _selectedDentalConditionDates.join(', '),
-                ),
-                _summary(
-                  '全身既往史',
-                  _joinSelection(
-                    _selectedSystemicDiseases,
-                    _customSystemicDiseaseController,
-                  ),
-                ),
-                _summary(
-                  '口腔既往史',
-                  _joinSelection(
-                    _selectedDentalDiseases,
-                    _customDentalDiseaseController,
-                  ),
-                ),
-                _summary(
-                  '过敏史',
-                  _joinSelection(_selectedAllergies, _customAllergyController),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _summary(String label, String value) {
-    final text = value.trim().isEmpty ? '—' : value.trim();
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Row(
+  Widget _meta(
+    String label,
+    String value, {
+    IconData? icon,
+    VoidCallback? onTap,
+  }) => InkWell(
+    onTap: onTap,
+    borderRadius: BorderRadius.circular(10),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            width: 88,
-            child: Text(
-              label,
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-                fontSize: 13,
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 7),
+          Row(
+            children: [
+              Expanded(
+                child: Text(value, style: const TextStyle(fontSize: 14)),
+              ),
+              if (icon != null)
+                Icon(icon, color: MedicalRecordUi.accent, size: 18),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _basicInfoStep() => _page([
+    _heading('基本信息', '记录本次就诊信息，带 * 的项目为必填'),
+    MedicalRecordCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _meta(
+                  '病历日期',
+                  DateFormat('yyyy-MM-dd').format(_date),
+                  icon: Icons.calendar_today_outlined,
+                  onTap: _busy ? null : _pickDate,
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: _meta(
+                  '接诊医生',
+                  _doctorName.isEmpty ? '未设置' : _doctorName,
+                  icon: Icons.person_outline,
+                ),
+              ),
+            ],
+          ),
+          const Divider(height: 24, color: MedicalRecordUi.border),
+          Row(
+            children: [
+              const Expanded(
+                child: Text('病历编号', style: TextStyle(fontSize: 12)),
+              ),
+              Icon(
+                Icons.lock_outline,
+                size: 12,
+                color: Theme.of(context).hintColor,
+              ),
+              const SizedBox(width: 4),
+              const Text('系统生成 · 只读', style: TextStyle(fontSize: 11)),
+            ],
+          ),
+          const SizedBox(height: 8),
+          SelectableText(
+            _recordNumberController.text,
+            style: const TextStyle(fontSize: 13),
+          ),
+        ],
+      ),
+    ),
+    MedicalRecordCard(
+      child: _field(
+        controller: _chiefComplaintController,
+        label: '主诉',
+        hint: '患者主要不适或本次就诊原因',
+        requiredField: true,
+      ),
+    ),
+    MedicalRecordCard(
+      child: _field(
+        controller: _presentIllnessController,
+        label: '现病史',
+        hint: '本次发病经过、持续时间及相关处理',
+        maxLines: 6,
+        requiredField: true,
+      ),
+    ),
+  ]);
+
+  Widget _selectionCard({
+    required String title,
+    required Set<String> selected,
+    required TextEditingController other,
+    required VoidCallback onChoose,
+    String empty = '尚未选择，可补充其他情况',
+  }) => MedicalRecordCard(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: _busy || !_templatesLoaded ? null : onChoose,
+              child: const Text(
+                '选择',
+                style: TextStyle(color: MedicalRecordUi.accent),
+              ),
+            ),
+          ],
+        ),
+        if (selected.isEmpty)
+          Text(
+            empty,
+            style: TextStyle(
+              fontSize: 12,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          )
+        else
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final value in selected)
+                Chip(
+                  label: Text(value, style: const TextStyle(fontSize: 12)),
+                  backgroundColor: MedicalRecordUi.soft,
+                  side: const BorderSide(color: MedicalRecordUi.border),
+                  deleteIcon: const Icon(Icons.close, size: 16),
+                  onDeleted:
+                      _busy
+                          ? null
+                          : () => setState(() => selected.remove(value)),
+                ),
+            ],
+          ),
+        const SizedBox(height: 14),
+        _field(
+          controller: other,
+          label: '其他情况',
+          hint: '模板中没有的情况可填写在这里',
+          maxLines: 3,
+          minLines: 1,
+        ),
+      ],
+    ),
+  );
+
+  Widget _historyStep() => _page([
+    _heading('既往史与过敏史', '选项支持多选；未填写不代表已确认无相关病史'),
+    if (!_templatesLoaded) const LinearProgressIndicator(),
+    _selectionCard(
+      title: '全身疾病既往史',
+      selected: _selectedSystemicDiseases,
+      other: _customSystemicDiseaseController,
+      onChoose:
+          () => _chooseConditions(
+            '选择全身疾病',
+            _systemicDiseaseOptions,
+            _selectedSystemicDiseases,
+            (v) => _selectedSystemicDiseases = v,
+          ),
+    ),
+    _selectionCard(
+      title: '口腔疾病既往史',
+      selected: _selectedDentalDiseases,
+      other: _customDentalDiseaseController,
+      onChoose:
+          () => _chooseConditions(
+            '选择口腔疾病',
+            _dentalDiseaseOptions,
+            _selectedDentalDiseases,
+            (v) => _selectedDentalDiseases = v,
+          ),
+    ),
+    _selectionCard(
+      title: '过敏史',
+      selected: _selectedAllergies,
+      other: _customAllergyController,
+      onChoose:
+          () => _chooseConditions(
+            '选择过敏史',
+            _allergyOptions,
+            _selectedAllergies,
+            (v) => _selectedAllergies = v,
+          ),
+    ),
+  ]);
+
+  Widget _examStep() => _page([
+    _heading('牙科检查', '记录口腔检查发现，可关联患者已有的牙齿记录'),
+    _selectionCard(
+      title: '牙科疾病',
+      selected: _selectedDentalDiseases,
+      other: _customDentalDiseaseController,
+      onChoose:
+          () => _chooseConditions(
+            '选择牙科疾病',
+            _dentalDiseaseOptions,
+            _selectedDentalDiseases,
+            (v) => _selectedDentalDiseases = v,
+          ),
+    ),
+    MedicalRecordCard(
+      child: _field(
+        controller: _oralExaminationController,
+        label: '口腔检查记录',
+        hint: '记录牙体、牙周、黏膜等检查结果',
+        maxLines: 6,
+      ),
+    ),
+    MedicalRecordCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  '关联牙齿记录',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                ),
+              ),
+              TextButton(
+                onPressed:
+                    _busy
+                        ? null
+                        : () => _chooseConditions(
+                          '关联牙齿记录',
+                          {
+                            for (final date in _availableDentalConditionDates)
+                              date: <String>[],
+                          },
+                          _selectedDentalConditionDates,
+                          (v) => _selectedDentalConditionDates = v,
+                          labels: {
+                            for (final date in _availableDentalConditionDates)
+                              date:
+                                  DentalConditionIntegration.formatDateForDisplay(
+                                    date,
+                                  ),
+                          },
+                          allowNone: true,
+                        ),
+                child: const Text(
+                  '选择',
+                  style: TextStyle(color: MedicalRecordUi.accent),
+                ),
+              ),
+            ],
+          ),
+          Text(
+            _selectedDentalConditionDates.isEmpty
+                ? (_availableDentalConditionDates.isEmpty
+                    ? '患者暂无牙齿记录，可稍后补充'
+                    : '暂不关联牙齿记录')
+                : _selectedDentalConditionDates
+                    .map(DentalConditionIntegration.formatDateForDisplay)
+                    .join('、'),
+            style: const TextStyle(fontSize: 13, height: 1.7),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            '可关联多条，也可不关联；不会修改患者原有牙齿资料。',
+            style: TextStyle(fontSize: 11),
+          ),
+        ],
+      ),
+    ),
+  ]);
+
+  Widget _templateAction(
+    String label,
+    List<Map<String, Object?>> rows,
+    void Function(Map<String, Object?>) onPick,
+  ) => Padding(
+    padding: const EdgeInsets.only(top: 12),
+    child: SizedBox(
+      width: double.infinity,
+      child: OutlinedButton.icon(
+        style: MedicalRecordUi.button(context),
+        onPressed:
+            _busy
+                ? null
+                : () => _pickClinicalTemplate(
+                  title: label,
+                  rows: rows,
+                  onPick: onPick,
+                ),
+        icon: const Icon(Icons.library_books_outlined, size: 18),
+        label: Text(label),
+      ),
+    ),
+  );
+
+  Widget _diagnosisStep() => _page([
+    _heading('诊断与治疗', '结合检查结果填写诊断，并制定本次治疗方案'),
+    MedicalRecordCard(
+      child: _field(
+        controller: _diagnosisController,
+        label: '诊断结论',
+        hint: '填写明确的诊断结论',
+        requiredField: true,
+      ),
+    ),
+    MedicalRecordCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _field(
+            controller: _treatmentPlanController,
+            label: '治疗方案',
+            hint: '填写治疗计划、步骤及后续安排',
+            maxLines: 7,
+            requiredField: true,
+          ),
+          _templateAction(
+            '选择治疗方案模板',
+            _treatmentTemplates,
+            _applyTreatmentTemplate,
+          ),
+          const SizedBox(height: 8),
+          const Text('模板应用前可预览全文，应用后将替换当前方案。', style: TextStyle(fontSize: 11)),
+        ],
+      ),
+    ),
+  ]);
+
+  Widget _notesStep() => _page([
+    _heading('注意事项与医嘱', '补充用药、护理和复诊安排，保存前核对病历摘要'),
+    MedicalRecordCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _field(
+            controller: _notesController,
+            label: '注意事项和医嘱',
+            hint: '填写注意事项、用药指导或复诊时间',
+            maxLines: 8,
+          ),
+          _templateAction('选择医嘱模板', _notesTemplates, _applyNotesTemplate),
+          const SizedBox(height: 8),
+          const Text('医嘱模板将追加到已有内容末尾。', style: TextStyle(fontSize: 11)),
+        ],
+      ),
+    ),
+    MedicalRecordCard(
+      child: ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        title: const Text(
+          '保存前核对',
+          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+        ),
+        subtitle: Text(
+          '患者：${widget.patient.name}',
+          style: const TextStyle(fontSize: 12),
+        ),
+        children: [
+          _summary('病历编号', _recordNumberController.text),
+          _summary('日期', DateFormat('yyyy-MM-dd').format(_date)),
+          _summary('医生', _doctorName),
+          _summary('主诉', _chiefComplaintController.text),
+          _summary('现病史', _presentIllnessController.text),
+          _summary('诊断', _diagnosisController.text),
+          _summary('治疗方案', _treatmentPlanController.text),
+          _summary('口腔检查', _oralExaminationController.text),
+          _summary('医嘱', _notesController.text),
+          _summary(
+            '牙齿记录',
+            _selectedDentalConditionDates.isEmpty
+                ? '未关联'
+                : _selectedDentalConditionDates
+                    .map(DentalConditionIntegration.formatDateForDisplay)
+                    .join('、'),
+          ),
+          _summary(
+            '全身既往史',
+            _joinSelection(
+              _selectedSystemicDiseases,
+              _customSystemicDiseaseController,
+            ),
+          ),
+          _summary(
+            '口腔既往史',
+            _joinSelection(
+              _selectedDentalDiseases,
+              _customDentalDiseaseController,
+            ),
+          ),
+          _summary(
+            '过敏史',
+            _joinSelection(_selectedAllergies, _customAllergyController),
+          ),
+        ],
+      ),
+    ),
+  ]);
+
+  Widget _summary(String label, String value) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 76,
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        Expanded(
+          child: Text(
+            value.trim().isEmpty ? '未填写' : value.trim(),
+            style: const TextStyle(fontSize: 13, height: 1.6),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _steps() {
+    const labels = ['基本信息', '既往史', '牙科检查', '诊断治疗', '注意事项'];
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var i = 0; i < labels.length; i++)
+          Expanded(
+            child: Semantics(
+              selected: _tabs.index == i,
+              label: '${labels[i]}${_completedSteps.contains(i) ? '，已完成' : ''}',
+              child: InkWell(
+                onTap: _busy ? null : () => _tabs.animateTo(i),
+                child: Container(
+                  key: ValueKey('record-step-$i'),
+                  padding: const EdgeInsets.fromLTRB(1, 8, 1, 10),
+                  decoration: BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(
+                        color:
+                            _tabs.index == i
+                                ? MedicalRecordUi.accent
+                                : Colors.transparent,
+                        width: 3,
+                      ),
+                    ),
+                  ),
+                  child: Column(
+                    children: [
+                      CircleAvatar(
+                        radius: 11,
+                        backgroundColor:
+                            _completedSteps.contains(i) || _tabs.index == i
+                                ? MedicalRecordUi.soft
+                                : MedicalRecordUi.field,
+                        child:
+                            _completedSteps.contains(i)
+                                ? Icon(
+                                  Icons.check,
+                                  key: ValueKey('record-step-complete-$i'),
+                                  size: 15,
+                                  color: MedicalRecordUi.accent,
+                                )
+                                : Text(
+                                  '${i + 1}',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color:
+                                        _tabs.index == i
+                                            ? MedicalRecordUi.accent
+                                            : Theme.of(context).hintColor,
+                                  ),
+                                ),
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        labels[i],
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight:
+                              _tabs.index == i
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                          color:
+                              _tabs.index == i || _completedSteps.contains(i)
+                                  ? MedicalRecordUi.accent
+                                  : Theme.of(
+                                    context,
+                                  ).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
-          Expanded(child: Text(text, style: const TextStyle(fontSize: 13))),
-        ],
-      ),
+      ],
     );
   }
 
   @override
   void dispose() {
     _tabs.dispose();
-    _recordNumberController.dispose();
-    _chiefComplaintController.dispose();
-    _presentIllnessController.dispose();
-    _oralExaminationController.dispose();
-    _diagnosisController.dispose();
-    _treatmentPlanController.dispose();
-    _notesController.dispose();
-    _customSystemicDiseaseController.dispose();
-    _customDentalDiseaseController.dispose();
-    _customAllergyController.dispose();
+    for (final controller in _textControllers) {
+      controller.dispose();
+    }
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) {
-    return PopScope(
-      canPop: !_busy,
+  Widget build(BuildContext context) => Theme(
+    data: AppTheme.patientTheme(Theme.of(context)),
+    child: PopScope(
+      canPop: !_busy && (!_dirty || _allowPop),
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop && !_busy) _confirmLeave();
+      },
       child: Scaffold(
+        backgroundColor: MedicalRecordUi.background,
         appBar: AppBar(
+          centerTitle: false,
+          backgroundColor: MedicalRecordUi.surface(context),
+          surfaceTintColor: Colors.transparent,
           title: Text(widget.record == null ? '添加病历' : '编辑病历'),
-          bottom: TabBar(
-            controller: _tabs,
-            isScrollable: true,
-            tabs: const [
-              Tab(text: '基本信息'),
-              Tab(text: '既往史'),
-              Tab(text: '牙科检查'),
-              Tab(text: '诊断治疗'),
-              Tab(text: '注意事项'),
-            ],
-          ),
-        ),
-        body: TabBarView(
-          controller: _tabs,
-          children: [
-            _basicInfoStep(),
-            _historyStep(),
-            _examStep(),
-            _diagnosisStep(),
-            _notesStep(),
-          ],
-        ),
-        bottomNavigationBar: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-            child: Row(
-              children: [
-                if (_tabs.index > 0)
-                  OutlinedButton(
-                    onPressed:
-                        _busy ? null : () => _tabs.animateTo(_tabs.index - 1),
-                    child: const Text('上一步'),
-                  ),
-                const Spacer(),
-                FilledButton(
-                  onPressed:
-                      _busy
-                          ? null
-                          : () {
-                            if (_tabs.index < 4) {
-                              _tabs.animateTo(_tabs.index + 1);
-                            } else {
-                              _save();
-                            }
-                          },
-                  child: Text(
-                    _busy ? '保存中…' : (_tabs.index < 4 ? '下一步' : '保存'),
+          actions: [
+            Padding(
+              padding: const EdgeInsets.only(right: 16),
+              child: Center(
+                child: Text(
+                  '${_tabs.index + 1} / 5',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Theme.of(context).hintColor,
                   ),
                 ),
-              ],
+              ),
+            ),
+          ],
+        ),
+        body: Column(
+          children: [
+            Material(
+              color: MedicalRecordUi.surface(context),
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 4, 18, 12),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(9),
+                          decoration: BoxDecoration(
+                            color: MedicalRecordUi.soft,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Icon(
+                            Icons.person_outline,
+                            size: 20,
+                            color: MedicalRecordUi.accent,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                widget.patient.name,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 14,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                '${widget.patient.gender} · ${widget.patient.age} 岁',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color:
+                                      Theme.of(
+                                        context,
+                                      ).colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Divider(height: 1, color: MedicalRecordUi.border),
+                  _steps(),
+                ],
+              ),
+            ),
+            Expanded(
+              child: TabBarView(
+                controller: _tabs,
+                physics: _busy ? const NeverScrollableScrollPhysics() : null,
+                children: [
+                  _basicInfoStep(),
+                  _historyStep(),
+                  _examStep(),
+                  _diagnosisStep(),
+                  _notesStep(),
+                ],
+              ),
+            ),
+          ],
+        ),
+        bottomNavigationBar: Material(
+          color: MedicalRecordUi.surface(context),
+          child: SafeArea(
+            top: false,
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              decoration: const BoxDecoration(
+                border: Border(top: BorderSide(color: MedicalRecordUi.border)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      style: MedicalRecordUi.button(context),
+                      onPressed:
+                          _busy
+                              ? null
+                              : () {
+                                if (_tabs.index == 0) {
+                                  if (_dirty) {
+                                    _confirmLeave();
+                                  } else {
+                                    Navigator.maybePop(context);
+                                  }
+                                } else {
+                                  _tabs.animateTo(_tabs.index - 1);
+                                }
+                              },
+                      child: Text(_tabs.index == 0 ? '取消' : '上一步'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: FilledButton(
+                      style: MedicalRecordUi.button(context, primary: true),
+                      onPressed:
+                          _busy
+                              ? null
+                              : () {
+                                FocusManager.instance.primaryFocus?.unfocus();
+                                if (_tabs.index == 4) {
+                                  _requestSave();
+                                  return;
+                                }
+                                if (!_stepReady(_tabs.index)) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('请先补全本步骤的必填信息'),
+                                    ),
+                                  );
+                                  return;
+                                }
+                                _tabs.animateTo(_tabs.index + 1);
+                              },
+                      child: Text(
+                        _busy
+                            ? '保存中…'
+                            : _tabs.index == 4
+                            ? '保存病历'
+                            : '下一步',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
 }

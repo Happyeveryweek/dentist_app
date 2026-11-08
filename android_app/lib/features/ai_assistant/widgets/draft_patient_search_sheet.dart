@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../models/database_models.dart';
 import 'assistant_visual.dart';
+import '../services/patient_phone_rules.dart';
 
 /// 编辑患者草稿里：按姓名／病历号／电话搜本地库，点选后返回 [Patient]。
 ///
@@ -15,10 +16,12 @@ class DraftPatientSearchSheet extends StatefulWidget {
     required this.onSearch,
     this.initialQuery = '',
     this.onConfirm,
+    this.helpText = '点选后将按「更新」关联该患者；搜不到则保持新增。',
   });
 
   final Future<List<Patient>> Function(String query) onSearch;
   final String initialQuery;
+  final String helpText;
 
   /// 点选某位患者后执行绑定；返回 true 关闭并带回该患者，false 留在搜索页。
   final Future<bool> Function(Patient patient)? onConfirm;
@@ -28,6 +31,7 @@ class DraftPatientSearchSheet extends StatefulWidget {
     required Future<List<Patient>> Function(String query) onSearch,
     String initialQuery = '',
     Future<bool> Function(Patient patient)? onConfirm,
+    String helpText = '点选后将按「更新」关联该患者；搜不到则保持新增。',
   }) {
     return showModalBottomSheet<Patient>(
       context: context,
@@ -39,6 +43,7 @@ class DraftPatientSearchSheet extends StatefulWidget {
             onSearch: onSearch,
             initialQuery: initialQuery,
             onConfirm: onConfirm,
+            helpText: helpText,
           ),
     );
   }
@@ -124,7 +129,7 @@ class _DraftPatientSearchSheetState extends State<DraftPatientSearchSheet> {
       }
       setState(() {
         _picking = false;
-        _error = '关联失败：未找到该患者，请重试或保持新增';
+        _error = '关联失败：未找到该患者，请重试或重新选择';
       });
     } catch (_) {
       if (!mounted) return;
@@ -237,13 +242,13 @@ class _DraftPatientSearchSheetState extends State<DraftPatientSearchSheet> {
                           ),
                         ),
                       ),
-                      const Padding(
-                        padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                         child: Align(
                           alignment: Alignment.centerLeft,
                           child: Text(
-                            '点选后将按「更新」关联该患者；搜不到则保持新增。',
-                            style: TextStyle(
+                            widget.helpText,
+                            style: const TextStyle(
                               fontSize: 11,
                               height: 1.5,
                               color: AssistantVisual.muted,
@@ -342,7 +347,7 @@ class _DraftPatientSearchSheetState extends State<DraftPatientSearchSheet> {
                                               ),
                                               const SizedBox(height: 4),
                                               Text(
-                                                '病历号 ${_shown(patient.medicalRecordNumber)} · 电话 ${_shown(patient.phone)}',
+                                                '病历号 ${_shown(patient.medicalRecordNumber)} · 电话 ${patientPhoneDisplay(patient.phone)}',
                                                 style: const TextStyle(
                                                   fontSize: 12,
                                                   color: AssistantVisual.muted,

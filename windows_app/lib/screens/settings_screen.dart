@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../widgets/brand/brand_color_icon.dart';
+import '../widgets/brand/brand_module_icon.dart';
 import 'package:provider/provider.dart';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
@@ -83,14 +85,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   // 选择备份目录
-  Future<void> _selectBackupDirectory(bool isSecondPath) async {
+  Future<String?> _selectBackupDirectory(bool isSecondPath) async {
     try {
       String? selectedDirectory = await FilePicker.platform.getDirectoryPath(
         dialogTitle: '选择备份目录${isSecondPath ? '2' : '1'}',
+        lockParentWindow: true,
       );
 
       if (selectedDirectory == null) {
-        return;
+        return null;
       }
 
       // 验证目录是否存在
@@ -99,39 +102,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
         try {
           await directory.create(recursive: true);
         } catch (e) {
-          if (!mounted) return;
+          if (!mounted) return null;
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text('无法创建目录: $e')),
           );
-          return;
+          return null;
         }
       }
 
-      // 更新文本框和设置
-      setState(() {
-        if (isSecondPath) {
-          _backupPath2Controller.text = selectedDirectory;
-        } else {
-          _backupPathController.text = selectedDirectory;
-        }
-      });
-
-      // 更新设置
-      if (!mounted) return;
-      final settingsProvider = Provider.of<SettingsProvider>(
-        context,
-        listen: false,
-      );
-      if (isSecondPath) {
-        settingsProvider.setBackupPath2(selectedDirectory);
-      } else {
-        settingsProvider.setBackupPath(selectedDirectory);
-      }
+      return selectedDirectory;
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted) return null;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('选择目录时出错: $e')),
       );
+      return null;
     }
   }
 
@@ -229,30 +214,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
       key: _scaffoldKey,
       backgroundColor: tokens.pageBackground,
       appBar: AppBar(
-        title: Row(
+        title: const Row(
           children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                gradient: tokens.primaryHeaderGradient,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(
-                Icons.settings_rounded,
-                color: tokens.cardBackground,
-                size: 24,
-              ),
-            ),
-            const SizedBox(width: 12),
-            const Text(
+            BrandModuleIcon.header(kind: BrandColorIconKind.settings),
+            SizedBox(width: 12),
+            Text(
               '系统设置',
               style: TextStyle(
                 fontWeight: FontWeight.bold,
                 fontSize: 20,
               ),
             ),
-            const SizedBox(width: 16),
-            const Expanded(
+            SizedBox(width: 16),
+            Expanded(
               child: Align(
                 alignment: Alignment.centerRight,
                 child: SettingsStatusChips(),

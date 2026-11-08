@@ -37,6 +37,20 @@ class SyncRuntime {
 
   bool requiresConfiguredSession = false;
   bool configurationRequiresRestart = false;
+
+  /// 无会话可能只是正在初始化或等待首次配置，只有已确认失败才展示故障。
+  String? sessionInitializationError;
+
+  void beginSessionInitialization() {
+    sessionInitializationError = null;
+    _notify();
+  }
+
+  void failSessionInitialization() {
+    sessionInitializationError = '所选数据源初始化失败，请检查连接或数据源配置。';
+    _notify();
+  }
+
   String lastMessage = '同步协议尚未绑定数据库会话';
   Future<void> _queue = Future<void>.value();
 
@@ -94,6 +108,7 @@ class SyncRuntime {
   /// 绑定正式会话。不激活全局切换，其他模块仍走原路径。
   void bindSession(SyncSession value) {
     session = value;
+    sessionInitializationError = null;
     coordinator.reconnectProbe = value.probe;
     lastMessage = '同步会话已绑定';
     _notify();

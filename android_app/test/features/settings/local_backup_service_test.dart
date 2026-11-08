@@ -124,6 +124,33 @@ void main() {
       throwsArgumentError,
     );
   });
+  test('新分组与旧平铺同时读取，旧备份仍可校验和还原', () async {
+    final s = service();
+    final first = await s.backup(LocalBackupTarget.standalone);
+    final group = Directory(p.dirname(first.path));
+    final flat = group.parent;
+    await for (final file in group.list()) {
+      if (file is File) {
+        await file.copy(p.join(flat.path, p.basename(file.path)));
+      }
+    }
+    await group.delete(recursive: true);
+    clock = clock.add(const Duration(minutes: 1));
+    final second = await s.backup(LocalBackupTarget.standalone);
+    expect(
+      p.basename(p.dirname(second.path)),
+      p.basenameWithoutExtension(second.path),
+    );
+    final all = await s.list(LocalBackupTarget.standalone, verify: true);
+    expect(all, hasLength(2));
+    expect(all.every((entry) => entry.verified), isTrue);
+    expect(p.dirname(all.last.path), flat.path);
+    final db = await openDatabase(dbPath, singleInstance: false);
+    await db.insert('patients', {'name': '新增数据'});
+    await db.close();
+    expect(await s.restore(all.last), contains('已还原'));
+    expect(await names(), ['张三']);
+  });
 
   test('同秒备份追加序号，旧随机文件名不进入列表，配套文件不覆盖', () async {
     final s = service();

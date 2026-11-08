@@ -37,6 +37,9 @@ class AggregateEditSnapshot {
     Map<String, Map<String, Object?>> displayedRows = const {},
     Set<String> childTables = const {},
   }) async {
+    if (session.replicaRefreshPending) {
+      throw SyncProtocolException('not_ready', '主库已保存，本地副本尚未更新，请先同步后重新打开编辑页面');
+    }
     // New forms have no existing edit baseline. Their references are checked
     // by saveAggregate when the user saves, without locking the cache on open.
     if (displayedRows.isEmpty) {
@@ -266,6 +269,7 @@ extension AggregateSyncSession on PatientSyncSession {
     List<String>? expectedMembers,
     String? operationId,
     SavedOperationCapture? capture,
+    bool requireOnline = false,
   }) {
     return SyncRuntime.instance.enqueue(() async {
       _requireWritable();
@@ -301,7 +305,9 @@ extension AggregateSyncSession on PatientSyncSession {
         throw SyncProtocolException('identity_mismatch', '表单所属会话已变化，请重新打开');
       }
       final resolved = id == null ? null : await _resolveId(table, id);
-      final stageOffline = offline || await _queueBusy();
+      final stageOffline = await _prepareWrite(
+        onlineOnly: type.onlineOnly || requireOnline,
+      );
       if (type.onlineOnly && stageOffline) {
         throw SyncProtocolException('online_required', '此操作需要连接 MySQL，离线时不能执行');
       }
@@ -565,7 +571,7 @@ extension AggregateSyncSession on PatientSyncSession {
         await _persistCommand(
           txn,
           command,
-          stageOffline ? 'pending' : 'sending',
+          stageOffline ? 'pending' : 'prepared',
           stageOffline ? 1 : 0,
         );
         for (final dependency in dependencies) {
@@ -574,14 +580,25 @@ extension AggregateSyncSession on PatientSyncSession {
             'depends_on_operation_id': dependency,
           });
         }
-        if (stageOffline) await _applyLocalCommand(txn, command);
+        if (stageOffline) {
+          await _authorizeEmergency(command, db: txn);
+          await _applyLocalCommand(txn, command);
+        }
       });
       if (stageOffline) {
+        await _refreshEmergencyCount();
         note('pending');
         _notifyStateChanged();
         return localId;
       }
       try {
+        await _checkOnlineDependencies(command);
+        await cache.update(
+          'app_local_outbox',
+          {'status': 'sending'},
+          where: 'operation_id = ?',
+          whereArgs: [command.operationId],
+        );
         final receipt = await executor.execute(command);
         await _acknowledge(command.operationId, receipt);
       } on SyncProtocolException catch (error) {
@@ -607,23 +624,8 @@ extension AggregateSyncSession on PatientSyncSession {
         rethrow;
       } catch (error) {
         if (!isSyncConnectionFailure(error)) rethrow;
-        if (type.onlineOnly) {
-          note('uncertain');
-          markOffline('连接已中断，在线操作结果待确认；恢复后将核对原操作回执');
-          throw SyncProtocolException(
-            'online_required',
-            '连接中断，操作结果待恢复后确认，请勿重复提交',
-          );
-        }
-        await _keepInputAfterDisconnect(
-          mutation: kind,
-          fields: fields,
-          patientId: localId,
-          rootTable: table,
-        );
-        note('pending');
-        markOffline('已回退到本地 SQLite，尽量暂停录入；本次操作已持久保存');
-        return localId;
+        note('uncertain');
+        throw _unknownCommit(error);
       }
       note('acknowledged');
       await _convergeAfterCommit();

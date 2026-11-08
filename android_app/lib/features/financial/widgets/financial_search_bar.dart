@@ -1,5 +1,7 @@
 import 'finance_ui_style.dart';
 import 'package:flutter/material.dart';
+import '../../../theme/app_theme.dart';
+import '../../../widgets/equal_height_search_row.dart';
 
 /// 财务搜索栏组件
 /// 职责：显示财务记录的搜索栏，包括搜索框、排序按钮、时间筛选
@@ -41,7 +43,7 @@ class FinancialSearchBar extends StatelessWidget {
       margin: const EdgeInsets.symmetric(horizontal: 16),
       child: Column(
         children: [
-          Row(
+          EqualHeightSearchRow(
             children: [
               Expanded(
                 child: TextField(
@@ -278,13 +280,13 @@ class _StatsChip extends StatelessWidget {
       message: tooltip,
       child: Material(
         color: color.withValues(alpha: .08),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(AppTheme.smallBorderRadius),
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(AppTheme.smallBorderRadius),
           child: Container(
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: BorderRadius.circular(AppTheme.smallBorderRadius),
               border: Border.all(color: color.withValues(alpha: .2)),
             ),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),

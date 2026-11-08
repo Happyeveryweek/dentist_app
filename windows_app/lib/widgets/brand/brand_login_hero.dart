@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../theme/brand_skin.dart';
 import 'brand_tooth_mark.dart';
-import 'dental_decor_painter.dart';
+import 'brand_color_icon.dart';
 
 /// 登录页左侧品牌栏：标志、口号、功能芯片、器械行（对齐原型）。
 class BrandLoginHero extends StatelessWidget {
@@ -94,10 +94,10 @@ class _FeatureChips extends StatelessWidget {
   final BrandSkinPalette palette;
   final double scale;
 
-  static const _items = <(IconData, String, bool)>[
-    (Icons.verified_user_outlined, '数据安全', false),
-    (Icons.cloud_upload_outlined, '云端备份', true),
-    (Icons.bar_chart_rounded, '智能分析', false),
+  static const _items = <(BrandColorIconKind, String)>[
+    (BrandColorIconKind.safe, '数据安全'),
+    (BrandColorIconKind.cloud, '云端备份'),
+    (BrandColorIconKind.chart, '智能分析'),
   ];
 
   @override
@@ -111,7 +111,6 @@ class _FeatureChips extends StatelessWidget {
           _FeatCard(
             icon: item.$1,
             label: item.$2,
-            purpleTint: item.$3,
             palette: palette,
             scale: scale,
           ),
@@ -124,32 +123,17 @@ class _FeatCard extends StatelessWidget {
   const _FeatCard({
     required this.icon,
     required this.label,
-    required this.purpleTint,
     required this.palette,
     required this.scale,
   });
 
-  final IconData icon;
+  final BrandColorIconKind icon;
   final String label;
-  final bool purpleTint;
   final BrandSkinPalette palette;
   final double scale;
 
   @override
   Widget build(BuildContext context) {
-    final isNight = palette.chipBorder.a < 0.4;
-    final Color resolvedIconBg;
-    final Color resolvedIconFg;
-    if (purpleTint) {
-      resolvedIconBg =
-          isNight ? const Color(0x33A78BCA) : const Color(0xFFE8DFF5);
-      resolvedIconFg =
-          isNight ? const Color(0xFFC4B0E0) : const Color(0xFF8E6BB8);
-    } else {
-      resolvedIconBg = palette.chipIconBg;
-      resolvedIconFg = palette.chipIconFg;
-    }
-
     return Container(
       width: (112 * scale).clamp(96.0, 128.0),
       padding: EdgeInsets.symmetric(
@@ -170,14 +154,10 @@ class _FeatCard extends StatelessWidget {
       ),
       child: Column(
         children: [
-          Container(
+          SizedBox(
             width: 40 * scale,
             height: 40 * scale,
-            decoration: BoxDecoration(
-              color: resolvedIconBg,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, size: 20 * scale, color: resolvedIconFg),
+            child: BrandColorIcon(kind: icon),
           ),
           SizedBox(height: 8 * scale),
           Text(
@@ -200,31 +180,23 @@ class _InstrumentGallery extends StatelessWidget {
   final BrandSkinPalette palette;
   final double scale;
 
-  static const _kinds = <_KindSlot>[
-    _KindSlot.tooth,
-    _KindSlot.mirror,
-    _KindSlot.explorer,
-    _KindSlot.forceps,
-    _KindSlot.chair,
-    _KindSlot.brush,
+  static const _assets = <BrandColorIconKind>[
+    BrandColorIconKind.tooth,
+    BrandColorIconKind.mirror,
+    BrandColorIconKind.probe,
+    BrandColorIconKind.forceps,
+    BrandColorIconKind.chair,
+    BrandColorIconKind.brush,
   ];
 
   @override
   Widget build(BuildContext context) {
-    final colors = <Color>[
-      palette.decor,
-      palette.decorAlt,
-      palette.orbA,
-      palette.orbB,
-      palette.decor,
-      palette.orbC,
-    ];
     return Wrap(
       key: const ValueKey('brand-login-instrument-gallery'),
       spacing: 8 * scale,
       runSpacing: 8 * scale,
       children: [
-        for (var i = 0; i < _kinds.length; i++)
+        for (final asset in _assets)
           Container(
             width: (52 * scale).clamp(44.0, 58.0),
             height: (52 * scale).clamp(44.0, 58.0),
@@ -240,61 +212,9 @@ class _InstrumentGallery extends StatelessWidget {
                 ),
               ],
             ),
-            child: CustomPaint(
-              painter: _MiniMotifPainter(
-                kind: _kinds[i],
-                color: colors[i].withValues(alpha: 0.92),
-              ),
-            ),
+            child: BrandColorIcon(kind: asset),
           ),
       ],
     );
   }
-}
-
-enum _KindSlot { tooth, mirror, explorer, forceps, chair, brush }
-
-class _MiniMotifPainter extends CustomPainter {
-  const _MiniMotifPainter({required this.kind, required this.color});
-
-  final _KindSlot kind;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final stroke = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.0
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    canvas.save();
-    canvas.translate(size.width / 2, size.height / 2);
-    canvas.scale(size.shortestSide / 78);
-    switch (kind) {
-      case _KindSlot.tooth:
-        DentalMotifs.tooth(canvas, stroke);
-        break;
-      case _KindSlot.mirror:
-        DentalMotifs.mirror(canvas, stroke);
-        break;
-      case _KindSlot.explorer:
-        DentalMotifs.explorer(canvas, stroke);
-        break;
-      case _KindSlot.forceps:
-        DentalMotifs.forceps(canvas, stroke);
-        break;
-      case _KindSlot.chair:
-        DentalMotifs.chair(canvas, stroke);
-        break;
-      case _KindSlot.brush:
-        DentalMotifs.brush(canvas, stroke);
-        break;
-    }
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(covariant _MiniMotifPainter oldDelegate) =>
-      oldDelegate.kind != kind || oldDelegate.color != color;
 }

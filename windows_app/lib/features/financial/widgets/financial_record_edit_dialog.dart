@@ -1,4 +1,3 @@
-import '../../../widgets/desktop_picker.dart';
 import '../../../services/data_sync/replica_form_mixin.dart';
 import '../../../services/data_sync/replica_data_sources.dart';
 import 'package:flutter/material.dart';
@@ -10,13 +9,13 @@ import '../../../models/financial_record.dart';
 import '../../../models/financial_item.dart';
 import '../../../models/patient.dart';
 import '../../../providers/financial_provider.dart';
-import '../../../widgets/compact_dropdown_form_field.dart';
-import '../../../widgets/modern_date_picker.dart';
 import '../../../widgets/success_toast.dart'
     show DeleteConfirmDialogManager, InlineSuccessMessage, AppToastManager;
 import '../../../theme/theme_context_extensions.dart';
-import '../helpers/amount_input_formatter.dart';
 import '../helpers/financial_payment_method_helper.dart';
+import '../helpers/financial_item_input.dart';
+import 'financial_item_editor.dart';
+import 'financial_payment_method_icon.dart';
 import 'financial_detail_table_layout.dart';
 import '../../../utils/log_manager.dart';
 
@@ -343,8 +342,7 @@ class _FinancialRecordEditDialogState extends State<FinancialRecordEditDialog>
                             if (_isAddingItem)
                               _buildFinancialItemRow(
                                 tokens: tokens,
-                                child:
-                                    _buildEditingItemRow(null, tokens, colors),
+                                child: _buildEditingItemRow(),
                                 isEditing: true,
                               ),
                             ...List.generate(_financialItems.length, (index) {
@@ -355,7 +353,7 @@ class _FinancialRecordEditDialogState extends State<FinancialRecordEditDialog>
                                 isEditing: isEditing,
                                 alternate: index.isOdd,
                                 child: isEditing
-                                    ? _buildEditingItemRow(item, tokens, colors)
+                                    ? _buildEditingItemRow()
                                     : _buildDisplayItemRow(
                                         item, tokens, colors),
                               );
@@ -409,6 +407,9 @@ class _FinancialRecordEditDialogState extends State<FinancialRecordEditDialog>
         decoration: InputDecoration(
           labelText: '备注',
           hintText: '可选备注…',
+          hintStyle: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: tokens.textMuted,
+              ),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(tokens.borderRadius),
             borderSide: BorderSide(color: tokens.border),
@@ -421,10 +422,10 @@ class _FinancialRecordEditDialogState extends State<FinancialRecordEditDialog>
           fillColor: tokens.cardBackground,
           contentPadding:
               const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          labelStyle: TextStyle(
-            color: colors.onSurfaceVariant,
-            fontWeight: FontWeight.w500,
-          ),
+          labelStyle: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+                fontWeight: FontWeight.w500,
+              ),
         ),
       ),
     );
@@ -440,7 +441,7 @@ class _FinancialRecordEditDialogState extends State<FinancialRecordEditDialog>
       _editChargeDate = DateTime.now();
       _editChargeDateController.text =
           DateFormat('yyyy-MM-dd').format(_editChargeDate);
-      _editItemNameController.text = '综合收费';
+      _editItemNameController.text = FinancialItemInput.defaultName;
       _editPaymentMethod = FinancialPaymentMethodHelper.defaultPaymentMethod;
       _editItemPriceController.text = '0';
       _editProcessingFeeController.text = '0';
@@ -494,8 +495,10 @@ class _FinancialRecordEditDialogState extends State<FinancialRecordEditDialog>
     }
 
     // 验证表单
-    if (_editItemNameController.text.trim().isEmpty) {
-      AppToastManager.showError(context, message: '请输入收费项目名称');
+    final itemError =
+        FinancialItemInput.validateName(_editItemNameController.text);
+    if (itemError != null) {
+      AppToastManager.showError(context, message: itemError);
       return false;
     }
 
@@ -514,18 +517,13 @@ class _FinancialRecordEditDialogState extends State<FinancialRecordEditDialog>
             itemName: _editItemNameController.text.trim(),
             paymentMethod:
                 FinancialPaymentMethodHelper.toStorageValue(_editPaymentMethod),
-            itemPrice: double.tryParse(
-                    _editItemPriceController.text.replaceAll('¥', '').trim()) ??
-                0,
-            processingFee: double.tryParse(_editProcessingFeeController.text
-                    .replaceAll('¥', '')
-                    .trim()) ??
-                0,
+            itemPrice:
+                FinancialItemInput.parseAmount(_editItemPriceController.text),
+            processingFee: FinancialItemInput.parseAmount(
+                _editProcessingFeeController.text),
             quantity: original?.quantity ?? 1,
-            totalPrice: double.tryParse(_editTotalPriceController.text
-                    .replaceAll('¥', '')
-                    .trim()) ??
-                0,
+            totalPrice:
+                FinancialItemInput.parseAmount(_editTotalPriceController.text),
             chargeDate: _editChargeDate,
             createdAt: original?.createdAt ?? now,
             updatedAt: now);
@@ -559,17 +557,13 @@ class _FinancialRecordEditDialogState extends State<FinancialRecordEditDialog>
           paymentMethod: FinancialPaymentMethodHelper.toStorageValue(
             _editPaymentMethod,
           ),
-          itemPrice: double.tryParse(
-                  _editItemPriceController.text.replaceAll('¥', '').trim()) ??
-              0.0,
-          processingFee: double.tryParse(_editProcessingFeeController.text
-                  .replaceAll('¥', '')
-                  .trim()) ??
-              0.0,
+          itemPrice:
+              FinancialItemInput.parseAmount(_editItemPriceController.text),
+          processingFee:
+              FinancialItemInput.parseAmount(_editProcessingFeeController.text),
           quantity: 1,
-          totalPrice: double.tryParse(
-                  _editTotalPriceController.text.replaceAll('¥', '').trim()) ??
-              0.0,
+          totalPrice:
+              FinancialItemInput.parseAmount(_editTotalPriceController.text),
           chargeDate: _editChargeDate,
           createdAt: DateTime.now(),
           updatedAt: DateTime.now(),
@@ -600,15 +594,12 @@ class _FinancialRecordEditDialogState extends State<FinancialRecordEditDialog>
         final newPaymentMethod = FinancialPaymentMethodHelper.toStorageValue(
           _editPaymentMethod,
         );
-        final newItemPrice = double.tryParse(
-                _editItemPriceController.text.replaceAll('¥', '').trim()) ??
-            0.0;
-        final newProcessingFee = double.tryParse(
-                _editProcessingFeeController.text.replaceAll('¥', '').trim()) ??
-            0.0;
-        final newTotalPrice = double.tryParse(
-                _editTotalPriceController.text.replaceAll('¥', '').trim()) ??
-            0.0;
+        final newItemPrice =
+            FinancialItemInput.parseAmount(_editItemPriceController.text);
+        final newProcessingFee =
+            FinancialItemInput.parseAmount(_editProcessingFeeController.text);
+        final newTotalPrice =
+            FinancialItemInput.parseAmount(_editTotalPriceController.text);
 
         // 检查是否有任何变化
         final hasChanges = originalItem.itemName != newItemName ||
@@ -703,29 +694,8 @@ class _FinancialRecordEditDialogState extends State<FinancialRecordEditDialog>
           textAlign: TextAlign.center,
         ),
         Center(
-          child: Builder(
-            builder: (context) {
-              final iconPath = FinancialPaymentMethodHelper.iconAssetPathOrNull(
-                  item.paymentMethod);
-              if (iconPath == null) {
-                return const SizedBox.shrink();
-              }
-              return Tooltip(
-                message: FinancialPaymentMethodHelper.displayNameOrDefault(
-                    item.paymentMethod),
-                child: SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: Image.asset(
-                    iconPath,
-                    fit: BoxFit.contain,
-                    alignment: Alignment.center,
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
+            child:
+                FinancialPaymentMethodIcon(paymentMethod: item.paymentMethod)),
         Text(
           '¥${(item.itemPrice * item.quantity).toStringAsFixed(0)}',
           style: TextStyle(
@@ -782,299 +752,22 @@ class _FinancialRecordEditDialogState extends State<FinancialRecordEditDialog>
     );
   }
 
-  // 构建编辑模式的收费项行
-  Widget _buildEditingItemRow(
-      FinancialItem? item, AppThemeTokens tokens, ColorScheme colors) {
-    return FinancialDetailTableLayout.buildRow(
-      children: [
-        Builder(
-            builder: (anchorContext) => InkWell(
-                  mouseCursor: SystemMouseCursors.click,
-                  onTap: () => DesktopPicker.at(anchorContext, () async {
-                    final date = await ModernDatePickerDialog.show(
-                      context,
-                      initialDate: _editChargeDate,
-                      firstDate: DateTime(2020),
-                      lastDate: DateTime.now().add(const Duration(days: 365)),
-                      title: '选择收费日期',
-                    );
-                    if (date != null) {
-                      setState(() {
-                        _editChargeDate = date;
-                        _editChargeDateController.text =
-                            DateFormat('yyyy-MM-dd').format(date);
-                      });
-                    }
-                  }),
-                  child: Container(
-                    height: 32,
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    decoration: BoxDecoration(
-                      color: tokens.cardBackground,
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: tokens.primaryAccent),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.calendar_today,
-                            size: 12, color: tokens.primaryAccent),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(
-                            _editChargeDateController.text,
-                            style: const TextStyle(fontSize: 12),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                )),
-        Container(
-          height: 32,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          decoration: BoxDecoration(
-            color: tokens.cardBackground,
-            borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: tokens.border),
-          ),
-          child: TextField(
-            controller: _editItemNameController,
-            onTap: () {
-              if (_editItemNameController.text == '综合收费') {
-                _editItemNameController.selection = TextSelection(
-                  baseOffset: 0,
-                  extentOffset: _editItemNameController.text.length,
-                );
-              }
-            },
-            decoration: const InputDecoration(
-              hintText: '收费项目',
-              border: InputBorder.none,
-              focusedBorder: InputBorder.none,
-              enabledBorder: InputBorder.none,
-              isDense: true,
-              contentPadding: EdgeInsets.symmetric(vertical: 8),
-            ),
-            style: const TextStyle(fontSize: 12),
-            textAlign: TextAlign.center,
-            textAlignVertical: TextAlignVertical.center,
-          ),
-        ),
-        Container(
-          height: 32,
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          decoration: BoxDecoration(
-            color: tokens.cardBackground,
-            borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: tokens.border),
-          ),
-          child: CompactDropdownFormField<String>(
-            key: const Key('financial-payment-method-editor'),
-            value: FinancialPaymentMethodHelper.uiValue(_editPaymentMethod),
-            centerSelectedItem: true,
-            menuWidth: 140,
-            menuMaxHeight: 160,
-            borderRadius: 6,
-            hint: Text(
-              '未选',
-              style: TextStyle(color: tokens.textMuted, fontSize: 11),
-            ),
-            decoration: const InputDecoration(
-              border: InputBorder.none,
-              focusedBorder: InputBorder.none,
-              enabledBorder: InputBorder.none,
-              isDense: true,
-              contentPadding: EdgeInsets.fromLTRB(2, 0, 2, 4),
-            ),
-            selectedItemBuilder: (context, method) => Center(
-              child: method == FinancialPaymentMethodHelper.nonePaymentMethod
-                  ? Icon(
-                      Icons.do_not_disturb_alt,
-                      size: 16,
-                      color: tokens.textMuted,
-                    )
-                  : SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: Image.asset(
-                        FinancialPaymentMethodHelper.iconAssetPath(method),
-                        fit: BoxFit.contain,
-                        alignment: Alignment.center,
-                      ),
-                    ),
-            ),
-            items: FinancialPaymentMethodHelper.dropdownMethods
-                .map(
-                  (method) => CompactDropdownItem<String>(
-                    value: method,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8.0),
-                      child: Row(
-                        children: [
-                          if (method ==
-                              FinancialPaymentMethodHelper.nonePaymentMethod)
-                            Icon(
-                              Icons.do_not_disturb_alt,
-                              size: 14,
-                              color: tokens.textMuted,
-                            )
-                          else
-                            SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: Image.asset(
-                                FinancialPaymentMethodHelper.iconAssetPath(
-                                    method),
-                                fit: BoxFit.contain,
-                              ),
-                            ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              method ==
-                                      FinancialPaymentMethodHelper
-                                          .nonePaymentMethod
-                                  ? '无'
-                                  : FinancialPaymentMethodHelper
-                                      .displayNameOrDefault(method),
-                              style: const TextStyle(fontSize: 12),
-                              maxLines: 1,
-                              softWrap: false,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                )
-                .toList(),
-            onChanged: (value) {
-              setState(() {
-                _editPaymentMethod = value;
-              });
-            },
-          ),
-        ),
-        Container(
-          height: 32,
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          decoration: BoxDecoration(
-            color: tokens.cardBackground,
-            borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: tokens.border),
-          ),
-          child: TextField(
-            controller: _editItemPriceController,
-            keyboardType: TextInputType.number,
-            inputFormatters: [amountInputFormatter],
-            textAlign: TextAlign.center,
-            onTap: () {
-              if (_editItemPriceController.text == '0') {
-                _editItemPriceController.selection = TextSelection(
-                  baseOffset: 0,
-                  extentOffset: _editItemPriceController.text.length,
-                );
-              }
-            },
-            decoration: const InputDecoration(
-              hintText: '0',
-              border: InputBorder.none,
-              focusedBorder: InputBorder.none,
-              enabledBorder: InputBorder.none,
-              isDense: true,
-              contentPadding: EdgeInsets.symmetric(vertical: 8),
-            ),
-            style: const TextStyle(fontSize: 12),
-          ),
-        ),
-        Container(
-          height: 32,
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          decoration: BoxDecoration(
-            color: tokens.cardBackground,
-            borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: tokens.border),
-          ),
-          child: TextField(
-            controller: _editTotalPriceController,
-            keyboardType: TextInputType.number,
-            inputFormatters: [amountInputFormatter],
-            textAlign: TextAlign.center,
-            onTap: () {
-              if (_editTotalPriceController.text == '0') {
-                _editTotalPriceController.selection = TextSelection(
-                  baseOffset: 0,
-                  extentOffset: _editTotalPriceController.text.length,
-                );
-              }
-            },
-            decoration: const InputDecoration(
-              hintText: '0',
-              border: InputBorder.none,
-              focusedBorder: InputBorder.none,
-              enabledBorder: InputBorder.none,
-              isDense: true,
-              contentPadding: EdgeInsets.symmetric(vertical: 8),
-            ),
-            style: const TextStyle(fontSize: 12),
-          ),
-        ),
-        Container(
-          height: 32,
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          decoration: BoxDecoration(
-            color: tokens.cardBackground,
-            borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: tokens.border),
-          ),
-          child: TextField(
-            controller: _editProcessingFeeController,
-            keyboardType: TextInputType.number,
-            inputFormatters: [amountInputFormatter],
-            textAlign: TextAlign.center,
-            onTap: () {
-              if (_editProcessingFeeController.text == '0') {
-                _editProcessingFeeController.selection = TextSelection(
-                  baseOffset: 0,
-                  extentOffset: _editProcessingFeeController.text.length,
-                );
-              }
-            },
-            decoration: const InputDecoration(
-              hintText: '0',
-              border: InputBorder.none,
-              focusedBorder: InputBorder.none,
-              enabledBorder: InputBorder.none,
-              isDense: true,
-              contentPadding: EdgeInsets.symmetric(vertical: 8),
-            ),
-            style: const TextStyle(fontSize: 12),
-          ),
-        ),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            IconButton(
-              onPressed: _saveEditingItem,
-              icon: Icon(Icons.check, color: tokens.success, size: 16),
-              tooltip: '保存',
-              padding: const EdgeInsets.all(2),
-              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-            ),
-            IconButton(
-              onPressed: _cancelEditing,
-              icon: Icon(Icons.close, color: tokens.iconMuted, size: 16),
-              tooltip: '取消',
-              padding: const EdgeInsets.all(2),
-              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
+  // 收费项字段、日期、付款方式及行内操作与其他入口共用。
+  Widget _buildEditingItemRow() => FinancialItemEditor(
+        layout: FinancialItemEditorLayout.table,
+        chargeDateController: _editChargeDateController,
+        itemNameController: _editItemNameController,
+        itemPriceController: _editItemPriceController,
+        totalPriceController: _editTotalPriceController,
+        processingFeeController: _editProcessingFeeController,
+        chargeDate: _editChargeDate,
+        onDateChanged: (date) => setState(() => _editChargeDate = date),
+        paymentMethod: _editPaymentMethod,
+        onPaymentMethodChanged: (value) =>
+            setState(() => _editPaymentMethod = value),
+        onSave: _saveEditingItem,
+        onCancel: _cancelEditing,
+      );
 
   // 更新财务记录的收费项数量和更新时间
   Future<void> _updateFinancialRecordAfterItemChange() async {

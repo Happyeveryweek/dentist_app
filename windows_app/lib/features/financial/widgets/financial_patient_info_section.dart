@@ -8,11 +8,13 @@ import '../../../widgets/themed_dialog_shell.dart';
 class FinancialPatientInfoSection extends StatelessWidget {
   final Patient patient;
   final String notes;
+  final VoidCallback? onPatientTap;
 
   const FinancialPatientInfoSection({
     super.key,
     required this.patient,
     required this.notes,
+    this.onPatientTap,
   });
 
   @override
@@ -21,6 +23,7 @@ class FinancialPatientInfoSection extends StatelessWidget {
         notes.trim().isEmpty || notes == '暂无备注' ? '暂无备注' : notes.trim();
     return ThemedPatientIdentityCard(
       name: patient.name,
+      onNameTap: onPatientTap,
       medicalRecordNumber: patient.medicalRecordNumber?.toString(),
       firstVisitLabel:
           '初诊 ${DateFormat('yyyy-MM-dd').format(patient.firstVisitDate)}',

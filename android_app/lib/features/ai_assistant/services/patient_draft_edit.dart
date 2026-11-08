@@ -9,6 +9,7 @@ const patientEditFields = {
   'phone',
   'address',
   'visitDate',
+  'chargeDate',
   'visitItem',
   'tooth',
   'chargeItem',
@@ -28,6 +29,7 @@ const patientEditFields = {
 const patientSectionFields = {
   'patient': {'name', 'gender', 'ageText', 'phone', 'address'},
   'charge': {
+    'chargeDate',
     'chargeItem',
     'receivableText',
     'receivedText',
@@ -46,7 +48,13 @@ const patientSectionFields = {
 /// 编辑表单“+ 添加”的附加条目：每种条目可写的字段。
 const patientExtraFields = {
   'tooth': {'tooth', 'visitItem'},
-  'charge': {'chargeItem', 'receivableText', 'receivedText', 'paymentMethod'},
+  'charge': {
+    'chargeDate',
+    'chargeItem',
+    'receivableText',
+    'receivedText',
+    'paymentMethod',
+  },
   'appointment': {'appointmentDate', 'appointmentTime', 'appointmentItem'},
 };
 
@@ -99,7 +107,9 @@ PaperRow _extraRow(PaperRow base, Map<String, Object?> extra) {
     imageId: base.imageId,
     rowIndex: base.rowIndex,
     name: base.name,
+    recordNumber: base.recordNumber,
     visitDate: base.visitDate,
+    chargeDate: kind == 'charge' ? text('chargeDate') ?? base.visitDate : null,
     tooth: kind == 'tooth' ? _extraTooth(extra) : null,
     visitItem: kind == 'tooth' ? text('visitItem') : null,
     chargeItem: kind == 'charge' ? text('chargeItem') : null,
@@ -173,11 +183,13 @@ PaperRow _apply(PaperRow row, Map<String, Object?> patch, bool showRemoved) {
     rowIndex: row.rowIndex,
     rawText: row.rawText,
     name: value('name', row.name),
+    recordNumber: row.recordNumber,
     gender: value('gender', row.gender),
     ageText: value('ageText', row.ageText),
     phone: value('phone', row.phone),
     address: value('address', row.address),
     visitDate: value('visitDate', row.visitDate),
+    chargeDate: value('chargeDate', row.chargeDate),
     tooth: removeTooth ? null : tooth,
     visitItem: removeTooth ? null : value('visitItem', row.visitItem),
     chargeItem: removeCharge ? null : value('chargeItem', row.chargeItem),
@@ -344,12 +356,15 @@ String? validatePatientPatch(Map<String, Object?> patch) {
       final error = invalidPatientPhoneMessage(text);
       if (error != null) return error;
     }
-    if ((key == 'visitDate' || key == 'appointmentDate') &&
+    if ((key == 'visitDate' ||
+            key == 'appointmentDate' ||
+            key == 'chargeDate') &&
         text != null &&
         parseDateOnly(text) == null) {
       return '日期格式应为 YYYY-MM-DD';
     }
     if (key == 'visitDate' && text == null) return '就诊日期不能为空';
+    if (key == 'chargeDate' && text == null) return '收费日期不能为空';
     if (key == 'appointmentTime' &&
         text != null &&
         parseAppointmentTime(text) == null) {

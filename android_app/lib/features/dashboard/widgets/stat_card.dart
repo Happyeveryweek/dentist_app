@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 import '../../../theme/app_theme.dart';
+import '../../../widgets/app_color_icon.dart';
 
 /// 仪表盘 KPI 卡片：左色条 + 标签/图标 + 大数字
 class StatCard extends StatelessWidget {
   final String title;
   final String value;
-  final IconData icon;
+  final AppColorIconKind icon;
   final Color color;
   final VoidCallback onTap;
 
@@ -70,7 +71,7 @@ class StatCard extends StatelessWidget {
                                   color: color.withValues(alpha: 0.14),
                                   borderRadius: BorderRadius.circular(10),
                                 ),
-                                child: Icon(icon, size: 14, color: color),
+                                child: AppColorIcon(kind: icon, size: 28),
                               ),
                             ],
                           ),

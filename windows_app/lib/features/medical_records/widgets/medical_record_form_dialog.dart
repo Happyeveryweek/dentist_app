@@ -713,6 +713,7 @@ class _MedicalRecordFormDialogState extends State<MedicalRecordFormDialog>
     required IconData icon,
     int maxLines = 1,
     bool enabled = true,
+    bool readOnly = false,
     String? Function(String?)? validator,
   }) {
     return ThemedDialogLabeledField(
@@ -722,6 +723,7 @@ class _MedicalRecordFormDialogState extends State<MedicalRecordFormDialog>
         controller: controller,
         maxLines: maxLines,
         enabled: enabled,
+        readOnly: readOnly,
         validator: validator,
         style: TextStyle(
           fontSize: 13,
@@ -1236,10 +1238,11 @@ class _MedicalRecordFormDialogState extends State<MedicalRecordFormDialog>
                   Expanded(
                     child: _buildInputField(
                       controller: _recordNumberController,
-                      label: '病历编号',
+                      label: '病历编号（自动生成）',
                       hint: '自动生成',
                       icon: Icons.tag_rounded,
                       enabled: _hasEditPermission(),
+                      readOnly: true,
                     ),
                   ),
                 ],
